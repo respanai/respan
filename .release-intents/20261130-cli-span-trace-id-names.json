@@ -1,0 +1,6 @@
+{
+  "summary": "The CLI uses MCP's ID names: respan spans list, get and summary alias the logs commands, logs get takes a SPAN-ID and traces get a TRACE-ID, and evaluators run takes --span-ids (--log-ids still works).",
+  "packages": {
+    "@respan/cli": "minor"
+  }
+}
