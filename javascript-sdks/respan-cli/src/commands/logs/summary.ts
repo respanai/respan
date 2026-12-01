@@ -3,7 +3,8 @@ import { BaseCommand } from '../../lib/base-command.js';
 import { parseFilters, FILTER_SYNTAX_HELP, LOG_FIELDS_HELP, FILTER_EXAMPLES } from '../../lib/filters.js';
 
 export default class LogsSummary extends BaseCommand {
-  static description = `Get aggregated summary statistics for log spans in a time range.
+  static aliases = ['spans:summary'];
+  static description = `Get aggregated summary statistics for spans in a time range. Also: respan spans summary.
 
 Returns total cost, total tokens, request count, and score summaries.
 
