@@ -63,7 +63,7 @@
   "devDependencies": {
     "@opentelemetry/sdk-trace-base": "^2.10.0",
     "@respan/tracing": "^1.6.1",
-    "@types/node": "^22.15.29",
+    "@types/node": "^26.6.11",
     "@types/pngjs": "^6.0.5",
     "puppeteer-core": "25.14.0",
     "typescript": "^5.7.3"

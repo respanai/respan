@@ -41,7 +41,7 @@
     "@arizeai/openinference-instrumentation-openai": "^4.4.1",
     "@opentelemetry/context-async-hooks": "^2.10.0",
     "@respan/respan": "^2.5.0",
-    "@types/node": "^22.15.29",
+    "@types/node": "^26.6.11",
     "openai": "^7.32.0",
     "typescript": "^5.7.3"
   },
