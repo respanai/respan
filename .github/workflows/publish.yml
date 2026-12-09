@@ -45,7 +45,7 @@ jobs:
           fetch-depth: 0
           ref: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || inputs.head_ref || github.sha }}
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.11"
 
@@ -279,7 +279,7 @@ jobs:
         with:
           ref: ${{ needs.discover.outputs.head_ref }}
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: ${{ matrix.python_version || '3.11' }}
 
@@ -327,7 +327,7 @@ jobs:
         with:
           ref: ${{ needs.discover.outputs.head_ref }}
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: ${{ matrix.python_version || '3.11' }}
 
@@ -418,7 +418,7 @@ jobs:
         with:
           ref: main
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.11"
 
