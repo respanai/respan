@@ -45,7 +45,7 @@
     }
   },
   "devDependencies": {
-    "@anthropic-ai/sdk": "0.133.0",
+    "@anthropic-ai/sdk": "1.16.0",
     "@opentelemetry/context-async-hooks": "^2.10.0",
     "@types/node": "^22.15.29",
     "typescript": "^5.7.3"
