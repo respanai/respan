@@ -32,7 +32,7 @@
     "@respan/respan-sdk": "workspace:*"
   },
   "devDependencies": {
-    "@types/node": "^22.15.29",
+    "@types/node": "^26.6.11",
     "tsx": "^4.20.3",
     "typescript": "^5.0.0"
   },
