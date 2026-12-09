@@ -260,7 +260,7 @@ jobs:
           PY
 
       - name: Upload published JavaScript versions artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: published-versions-javascript
           path: .release-sync/versions.json
@@ -294,14 +294,14 @@ jobs:
           python3 -m build
 
       - name: Upload distribution artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: python-${{ matrix.slug }}
           path: ${{ matrix.path }}/dist/*
           if-no-files-found: error
 
       - name: Upload release version artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: python-version-${{ matrix.slug }}
           path: ${{ matrix.path }}/dist.release-version
@@ -398,7 +398,7 @@ jobs:
           PACKAGE_VERSION: ${{ steps.release_version.outputs.value }}
 
       - name: Upload published version artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: published-version-python-${{ matrix.slug }}
           path: .release-sync/version.json
