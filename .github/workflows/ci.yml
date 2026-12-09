@@ -27,7 +27,7 @@ jobs:
       python_matrix: ${{ steps.python_matrix.outputs.value }}
       python_count: ${{ steps.python_count.outputs.value }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
 
@@ -117,7 +117,7 @@ jobs:
       matrix:
         include: ${{ fromJson(needs.discover.outputs.javascript_matrix) }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - uses: actions/setup-node@v4
         with:
@@ -161,7 +161,7 @@ jobs:
       matrix:
         include: ${{ fromJson(needs.discover.outputs.python_matrix) }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - uses: actions/setup-python@v5
         with:
