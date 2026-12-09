@@ -65,7 +65,7 @@
     "@respan/tracing": "^1.6.1",
     "@types/node": "^22.15.29",
     "@types/pngjs": "^6.0.5",
-    "puppeteer-core": "25.14.0",
+    "puppeteer-core": "26.0.0",
     "typescript": "^5.7.3"
   }
 }
