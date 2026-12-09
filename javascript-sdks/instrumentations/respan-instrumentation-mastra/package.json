@@ -32,7 +32,7 @@
     "@opentelemetry/sdk-trace-base": "^2.10.0",
     "@opentelemetry/semantic-conventions": "^1.43.0",
     "@respan/respan-sdk": "^1.1.7",
-    "@traceloop/ai-semantic-conventions": "^0.13.0"
+    "@traceloop/ai-semantic-conventions": "^0.27.0"
   },
   "peerDependencies": {
     "@mastra/core": ">=1.36.0",
@@ -47,8 +47,8 @@
     }
   },
   "devDependencies": {
-    "@mastra/core": "1.36.0",
-    "@mastra/observability": "1.13.0",
+    "@mastra/core": "1.87.0",
+    "@mastra/observability": "1.24.4",
     "@opentelemetry/context-async-hooks": "^2.10.0",
     "@types/node": "^22.15.29",
     "typescript": "^5.7.3"

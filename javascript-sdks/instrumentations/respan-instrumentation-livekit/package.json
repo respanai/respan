@@ -32,7 +32,7 @@
     "@opentelemetry/semantic-conventions": "^1.43.0",
     "@respan/respan-sdk": "workspace:^",
     "@respan/tracing": "workspace:^",
-    "@traceloop/ai-semantic-conventions": "^0.13.0"
+    "@traceloop/ai-semantic-conventions": "^0.27.0"
   },
   "peerDependencies": {
     "@livekit/agents": ">=1.4.0"
@@ -43,8 +43,8 @@
     }
   },
   "devDependencies": {
-    "@livekit/agents": "1.9.2",
-    "@livekit/agents-plugin-openai": "1.9.2",
+    "@livekit/agents": "1.11.1",
+    "@livekit/agents-plugin-openai": "1.11.0",
     "@livekit/rtc-node": "^1.1.0",
     "@opentelemetry/context-async-hooks": "^2.10.0",
     "@opentelemetry/sdk-trace-base": "^2.10.0",
