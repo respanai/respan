@@ -32,6 +32,7 @@
     "typescript": "^5.9.2"
   },
   "resolutions": {
-    "hono": "4.13.19"
+    "hono": "4.13.19",
+    "tar": "8.1.7"
   }
 }
