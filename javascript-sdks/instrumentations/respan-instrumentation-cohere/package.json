@@ -45,7 +45,7 @@
   },
   "devDependencies": {
     "@opentelemetry/sdk-trace-node": "^2.10.0",
-    "@types/node": "^22.15.29",
+    "@types/node": "^26.6.11",
     "cohere-ai": "^8.1.0",
     "typescript": "^5.7.3"
   },

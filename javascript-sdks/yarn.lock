@@ -5794,7 +5794,7 @@ __metadata:
     "@opentelemetry/api": "npm:^1.9.0"
     "@opentelemetry/context-async-hooks": "npm:^2.10.0"
     "@opentelemetry/sdk-trace-base": "npm:^2.10.0"
-    "@types/node": "npm:^22.15.29"
+    "@types/node": "npm:^26.6.11"
     ai: "npm:^7.0.136"
     typescript: "npm:^5.7.3"
   peerDependencies:
@@ -5832,7 +5832,7 @@ __metadata:
     "@respan/cli": "npm:^0.5.2"
     "@respan/respan-api": "npm:0.1.16"
     "@respan/respan-sdk": "npm:^1.1.4"
-    "@types/node": "npm:^18"
+    "@types/node": "npm:^26"
     esbuild: "npm:^0.25"
     oclif: "npm:^4"
     ts-node: "npm:^10.9.2"
@@ -5855,7 +5855,7 @@ __metadata:
     "@respan/respan-sdk": "npm:^1.2.0"
     "@respan/tracing": "npm:^1.3.2"
     "@traceloop/ai-semantic-conventions": "npm:^0.13.0"
-    "@types/node": "npm:^22.15.29"
+    "@types/node": "npm:^26.6.11"
     typescript: "npm:^5.7.3"
   peerDependencies:
     "@anthropic-ai/sdk": ">=0.30.0 <1.0.0"
@@ -5874,7 +5874,7 @@ __metadata:
     "@opentelemetry/sdk-trace-base": "npm:^2.10.0"
     "@respan/instrumentation-openinference": "npm:^1.1.3"
     "@traceloop/ai-semantic-conventions": "npm:^0.13.0"
-    "@types/node": "npm:^22.15.29"
+    "@types/node": "npm:^26.6.11"
     typescript: "npm:^5.7.3"
   peerDependencies:
     "@arizeai/phoenix-otel": ^2.1.0
@@ -5896,7 +5896,7 @@ __metadata:
     "@smithy/eventstream-codec": "npm:^4.5.2"
     "@smithy/util-utf8": "npm:^4.5.2"
     "@traceloop/ai-semantic-conventions": "npm:^0.13.0"
-    "@types/node": "npm:^22.15.29"
+    "@types/node": "npm:^26.6.11"
     typescript: "npm:^5.7.3"
   peerDependencies:
     "@aws-sdk/client-bedrock-runtime": ">=3.700.0"
@@ -5918,7 +5918,7 @@ __metadata:
     "@opentelemetry/semantic-conventions": "npm:^1.43.0"
     "@respan/respan-sdk": "npm:^1.3.2"
     "@traceloop/ai-semantic-conventions": "npm:^0.14.0"
-    "@types/node": "npm:^22.15.29"
+    "@types/node": "npm:^26.6.11"
     azure-openai-legacy: "npm:@azure/openai@1.0.0-beta.12"
     azure-openai-legacy-min: "npm:@azure/openai@1.0.0-beta.1"
     openai: "npm:7.32.0"
@@ -5947,7 +5947,7 @@ __metadata:
     "@opentelemetry/semantic-conventions": "npm:^1.43.0"
     "@respan/respan-sdk": "npm:^1.0.0"
     "@traceloop/ai-semantic-conventions": "npm:^0.13.0"
-    "@types/node": "npm:^22.15.29"
+    "@types/node": "npm:^26.6.11"
     beeai-framework: "npm:0.1.31"
     typescript: "npm:^5.7.3"
     uuid: "npm:^11.1.1"
@@ -5969,7 +5969,7 @@ __metadata:
     "@respan/respan-sdk": "npm:^1.1.7"
     "@respan/tracing": "npm:^1.1.6"
     "@traceloop/ai-semantic-conventions": "npm:^0.13.0"
-    "@types/node": "npm:^22.15.29"
+    "@types/node": "npm:^26.6.11"
     braintrust: "npm:^3.37.2"
     openai: "npm:^7.32.0"
     typescript: "npm:^5.7.3"
@@ -5997,7 +5997,7 @@ __metadata:
     "@respan/respan-sdk": "npm:^1.1.7"
     "@respan/tracing": "npm:^1.1.6"
     "@traceloop/ai-semantic-conventions": "npm:^0.13.0"
-    "@types/node": "npm:^22.15.29"
+    "@types/node": "npm:^26.6.11"
     typescript: "npm:^5.7.3"
   peerDependencies:
     "@anthropic-ai/claude-agent-sdk": ">=0.2.0"
@@ -6020,7 +6020,7 @@ __metadata:
     "@respan/respan-sdk": "npm:^1.3.4"
     "@respan/tracing": "npm:^1.6.1"
     "@traceloop/ai-semantic-conventions": "npm:^0.13.0"
-    "@types/node": "npm:^22.15.29"
+    "@types/node": "npm:^26.6.11"
     typescript: "npm:^5.7.3"
   peerDependencies:
     "@openai/codex-sdk": ">=0.141.0 <1"
@@ -6041,7 +6041,7 @@ __metadata:
     "@respan/respan-sdk": "npm:^1.1.7"
     "@respan/tracing": "npm:^1.1.6"
     "@traceloop/ai-semantic-conventions": "npm:^0.13.0"
-    "@types/node": "npm:^22.15.29"
+    "@types/node": "npm:^26.6.11"
     cohere-ai: "npm:^8.1.0"
     typescript: "npm:^5.7.3"
   peerDependencies:
@@ -6065,7 +6065,7 @@ __metadata:
     "@respan/respan-sdk": "npm:^1.3.4"
     "@respan/tracing": "npm:^1.6.1"
     "@traceloop/ai-semantic-conventions": "npm:^0.13.0"
-    "@types/node": "npm:^22.15.29"
+    "@types/node": "npm:^26.6.11"
     typescript: "npm:^5.7.3"
   peerDependencies:
     "@cursor/sdk": ">=1.0.7"
@@ -6087,7 +6087,7 @@ __metadata:
     "@respan/respan-sdk": "npm:^1.2.0"
     "@respan/tracing": "npm:^1.6.0"
     "@traceloop/ai-semantic-conventions": "npm:^0.13.0"
-    "@types/node": "npm:^22.15.29"
+    "@types/node": "npm:^26.6.11"
     ai: "npm:^7.0.136"
     eve: "npm:^0.75.1"
     typescript: "npm:^5.7.3"
@@ -6117,7 +6117,7 @@ __metadata:
     "@respan/respan-sdk": "npm:^1.1.7"
     "@respan/tracing": "npm:^1.1.6"
     "@traceloop/ai-semantic-conventions": "npm:^0.13.0"
-    "@types/node": "npm:^22.15.29"
+    "@types/node": "npm:^26.6.11"
     typescript: "npm:^5.7.3"
     valibot: "npm:^1.1.0"
   peerDependencies:
@@ -6141,7 +6141,7 @@ __metadata:
     "@respan/respan-sdk": "npm:^1.1.7"
     "@respan/tracing": "npm:^1.3.2"
     "@traceloop/ai-semantic-conventions": "npm:^0.13.0"
-    "@types/node": "npm:^22.15.29"
+    "@types/node": "npm:^26.6.11"
     typescript: "npm:^5.7.3"
   peerDependencies:
     "@google/adk": ">=1.2.0 <3.0.0"
@@ -6165,7 +6165,7 @@ __metadata:
     "@respan/respan-sdk": "npm:^1.3.4"
     "@respan/tracing": "npm:^1.6.1"
     "@traceloop/ai-semantic-conventions": "npm:^0.13.0"
-    "@types/node": "npm:^22.15.29"
+    "@types/node": "npm:^26.6.11"
     typescript: "npm:^5.7.3"
   peerDependencies:
     "@langchain/core": ">=0.2.0"
@@ -6190,7 +6190,7 @@ __metadata:
     "@respan/respan-sdk": "workspace:^"
     "@respan/tracing": "workspace:^"
     "@traceloop/ai-semantic-conventions": "npm:^0.13.0"
-    "@types/node": "npm:^22.15.29"
+    "@types/node": "npm:^26.6.11"
     typescript: "npm:^5.7.3"
     zod: "npm:^4.1.12"
   peerDependencies:
@@ -6215,7 +6215,7 @@ __metadata:
     "@respan/respan-sdk": "npm:^1.3.4"
     "@respan/tracing": "npm:^1.6.1"
     "@traceloop/ai-semantic-conventions": "npm:^0.13.0"
-    "@types/node": "npm:^22.15.29"
+    "@types/node": "npm:^26.6.11"
     llamaindex: "npm:^0.12.1"
     typescript: "npm:^5.7.3"
   peerDependencies:
@@ -6245,7 +6245,7 @@ __metadata:
     "@opentelemetry/semantic-conventions": "npm:^1.43.0"
     "@respan/respan-sdk": "npm:^1.1.7"
     "@traceloop/ai-semantic-conventions": "npm:^0.13.0"
-    "@types/node": "npm:^22.15.29"
+    "@types/node": "npm:^26.6.11"
     typescript: "npm:^5.7.3"
   peerDependencies:
     "@mastra/core": ">=1.36.0"
@@ -6272,7 +6272,7 @@ __metadata:
     "@opentelemetry/sdk-trace-node": "npm:^2.10.0"
     "@respan/respan-sdk": "npm:^1.1.7"
     "@traceloop/ai-semantic-conventions": "npm:^0.13.0"
-    "@types/node": "npm:^22.15.29"
+    "@types/node": "npm:^26.6.11"
     typescript: "npm:^5.7.3"
   peerDependencies:
     "@modelcontextprotocol/client": ">=2.0.0 <3"
@@ -6301,7 +6301,7 @@ __metadata:
     "@respan/respan-sdk": "npm:^1.1.7"
     "@respan/tracing": "workspace:^"
     "@traceloop/ai-semantic-conventions": "npm:^0.13.0"
-    "@types/node": "npm:^24.10.1"
+    "@types/node": "npm:^26.6.11"
     typescript: "npm:^5.7.3"
   peerDependencies:
     n8n: ">=2.19.0 <2.38.0"
@@ -6322,7 +6322,7 @@ __metadata:
     "@opentelemetry/semantic-conventions": "npm:^1.43.0"
     "@respan/respan-sdk": "npm:^1.1.7"
     "@traceloop/ai-semantic-conventions": "npm:^0.13.0"
-    "@types/node": "npm:^22.15.29"
+    "@types/node": "npm:^26.6.11"
     typescript: "npm:^5.7.3"
     zod: "npm:^4.1.8"
   peerDependencies:
@@ -6344,7 +6344,7 @@ __metadata:
     "@opentelemetry/semantic-conventions": "npm:^1.43.0"
     "@respan/respan-sdk": "npm:^1.3.2"
     "@traceloop/ai-semantic-conventions": "npm:^0.14.0"
-    "@types/node": "npm:^22.15.29"
+    "@types/node": "npm:^26.6.11"
     openai: "npm:7.23.0"
     openai-v4: "npm:openai@4.0.0"
     openai-v4-last: "npm:openai@4.104.0"
@@ -6377,7 +6377,7 @@ __metadata:
     "@respan/respan-sdk": "npm:^1.3.4"
     "@respan/tracing": "npm:^1.6.1"
     "@traceloop/ai-semantic-conventions": "npm:^0.27.0"
-    "@types/node": "npm:^22.15.29"
+    "@types/node": "npm:^26.6.11"
     openai: "npm:^7.32.0"
     typescript: "npm:^5.7.3"
   peerDependencies:
@@ -6417,7 +6417,7 @@ __metadata:
     "@respan/respan-sdk": "npm:^1.1.7"
     "@respan/tracing": "npm:^1.3.0"
     "@traceloop/ai-semantic-conventions": "npm:^0.27.0"
-    "@types/node": "npm:^22.15.29"
+    "@types/node": "npm:^26.6.11"
     rimraf: "npm:^6.0.1"
     typescript: "npm:^5.8.3"
     zod: "npm:^4.0.0"
@@ -6439,7 +6439,7 @@ __metadata:
     "@respan/respan-sdk": "npm:^1.4.0"
     "@respan/tracing": "npm:^1.3.0"
     "@traceloop/ai-semantic-conventions": "npm:^0.13.0"
-    "@types/node": "npm:^22.15.29"
+    "@types/node": "npm:^26.6.11"
     typescript: "npm:^5.7.3"
   peerDependencies:
     "@earendil-works/pi-coding-agent": ">=0.74.0"
@@ -6459,7 +6459,7 @@ __metadata:
     "@respan/respan-sdk": "npm:^1.4.0"
     "@respan/tracing": "npm:^1.6.1"
     "@traceloop/ai-semantic-conventions": "npm:^0.13.0"
-    "@types/node": "npm:^22.15.29"
+    "@types/node": "npm:^26.6.11"
     playwright-core: "npm:1.64.1"
     typescript: "npm:^5.7.3"
   peerDependencies:
@@ -6480,7 +6480,7 @@ __metadata:
     "@respan/respan-sdk": "npm:^1.4.0"
     "@respan/tracing": "npm:^1.6.1"
     "@traceloop/ai-semantic-conventions": "npm:^0.13.0"
-    "@types/node": "npm:^22.15.29"
+    "@types/node": "npm:^26.6.11"
     "@types/pngjs": "npm:^6.0.5"
     jpeg-js: "npm:^0.4.4"
     pngjs: "npm:^7.0.0"
@@ -6506,7 +6506,7 @@ __metadata:
     "@respan/respan-sdk": "workspace:^"
     "@respan/tracing": "workspace:^"
     "@traceloop/ai-semantic-conventions": "npm:^0.13.0"
-    "@types/node": "npm:^22.15.29"
+    "@types/node": "npm:^26.6.11"
     typescript: "npm:^5.7.3"
   languageName: unknown
   linkType: soft
@@ -6522,7 +6522,7 @@ __metadata:
     "@respan/respan-sdk": "npm:^1.4.0"
     "@respan/tracing": "npm:^1.6.1"
     "@traceloop/ai-semantic-conventions": "npm:^0.13.0"
-    "@types/node": "npm:^22.15.29"
+    "@types/node": "npm:^26.6.11"
     typescript: "npm:^5.7.3"
     zod: "npm:4.6.7"
   peerDependencies:
@@ -6542,7 +6542,7 @@ __metadata:
     "@respan/tracing": "npm:^1.6.1"
     "@strands-agents/sdk": "npm:^1.20.0"
     "@traceloop/ai-semantic-conventions": "npm:^0.13.0"
-    "@types/node": "npm:^22.15.29"
+    "@types/node": "npm:^26.6.11"
     typescript: "npm:^5.7.3"
     zod: "npm:^4.1.12"
   peerDependencies:
@@ -6565,7 +6565,7 @@ __metadata:
     "@respan/respan-sdk": "npm:^1.2.0"
     "@respan/tracing": "npm:^1.3.2"
     "@traceloop/ai-semantic-conventions": "npm:^0.13.0"
-    "@types/node": "npm:^22.15.29"
+    "@types/node": "npm:^26.6.11"
     safety-agent: "npm:0.1.7"
     typescript: "npm:^5.7.3"
     ws: "npm:^8.18.3"
@@ -6590,7 +6590,7 @@ __metadata:
     "@respan/respan-sdk": "npm:^1.1.7"
     "@respan/tracing": "npm:^1.1.6"
     "@traceloop/ai-semantic-conventions": "npm:^0.13.0"
-    "@types/node": "npm:^22.15.29"
+    "@types/node": "npm:^26.6.11"
     together-ai: "npm:^0.58.0"
     typescript: "npm:^5.9.3"
   peerDependencies:
@@ -6611,7 +6611,7 @@ __metadata:
     "@respan/respan-sdk": "npm:^1.4.0"
     "@respan/tracing": "workspace:^"
     "@traceloop/ai-semantic-conventions": "npm:^0.13.0"
-    "@types/node": "npm:^22.15.29"
+    "@types/node": "npm:^26.6.11"
     typescript: "npm:^5.7.3"
   peerDependencies:
     "@ai-sdk/otel": ">=1.0.0 <2.0.0"
@@ -6636,7 +6636,7 @@ __metadata:
     "@respan/respan-sdk": "npm:^1.1.7"
     "@respan/tracing": "npm:^1.1.4"
     "@traceloop/ai-semantic-conventions": "npm:^0.13.0"
-    "@types/node": "npm:^22.15.29"
+    "@types/node": "npm:^26.6.11"
     typescript: "npm:^5.9.3"
   peerDependencies:
     "@google-cloud/vertexai": ">=1.1.0"
@@ -6681,7 +6681,7 @@ __metadata:
     "@respan/respan-sdk": "npm:^1.1.7"
     "@respan/tracing": "npm:^1.3.2"
     "@traceloop/ai-semantic-conventions": "npm:^0.13.0"
-    "@types/node": "npm:^22.15.29"
+    "@types/node": "npm:^26.6.11"
     typescript: "npm:^5.7.3"
     writer-sdk: "npm:^3.0.0"
     zod: "npm:^3.25.76"
@@ -6714,7 +6714,7 @@ __metadata:
     "@opentelemetry/api": "npm:^1.9.0"
     "@opentelemetry/core": "npm:^2.10.0"
     "@opentelemetry/sdk-trace-base": "npm:^2.10.0"
-    "@types/node": "npm:^22.15.29"
+    "@types/node": "npm:^26.6.11"
     typescript: "npm:^5.8.3"
     zod: "npm:^4.1.12"
   languageName: unknown
@@ -6775,7 +6775,7 @@ __metadata:
     "@respan/instrumentation-writer": "npm:^0.1.0"
     "@respan/respan-sdk": "npm:^1.0.0"
     "@respan/tracing": "npm:^1.0.0"
-    "@types/node": "npm:^24.2.1"
+    "@types/node": "npm:^26.6.11"
     typescript: "npm:^5.7.3"
   dependenciesMeta:
     "@respan/instrumentation-anthropic":
@@ -8241,21 +8241,12 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@types/node@npm:^18, @types/node@npm:^18.11.18":
+"@types/node@npm:^18.11.18":
   version: 18.19.130
   resolution: "@types/node@npm:18.19.130"
   dependencies:
     undici-types: "npm:~5.26.4"
   checksum: 10c0/22ba2bc9f8863101a7e90a56aaeba1eb3ebdc51e847cef4a6d188967ab1acbce9b4f92251372fd0329ecb924bbf610509e122c3dfe346c04dbad04013d4ad7d0
-  languageName: node
-  linkType: hard
-
-"@types/node@npm:^22.15.29":
-  version: 22.19.11
-  resolution: "@types/node@npm:22.19.11"
-  dependencies:
-    undici-types: "npm:~6.21.0"
-  checksum: 10c0/4b274acf27ec31aa83b50ef22088f83c783e6bcd7dcb40b4834f64f44868b6bf68725214220f15a0c776928f7c0f7f26f03c05cd5868f0526340af3f4af4b58b
   languageName: node
   linkType: hard
 
@@ -8277,21 +8268,12 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@types/node@npm:^24.10.1":
-  version: 24.13.3
-  resolution: "@types/node@npm:24.13.3"
+"@types/node@npm:^26, @types/node@npm:^26.6.11":
+  version: 26.6.11
+  resolution: "@types/node@npm:26.6.11"
   dependencies:
-    undici-types: "npm:~7.18.0"
-  checksum: 10c0/a5bc08f49b9581dcdca90e02cd77197a3c799840807664942e5cd5161a553d4d2ae8064f7e3294410d748d7d098b5c1848be7fa50c06f29c4193ab16be4e59eb
-  languageName: node
-  linkType: hard
-
-"@types/node@npm:^24.2.1":
-  version: 24.12.2
-  resolution: "@types/node@npm:24.12.2"
-  dependencies:
-    undici-types: "npm:~7.16.0"
-  checksum: 10c0/710050c42f89075c4479e4e1e4c2532486b0c41b1e2a8a13ad88641c88b88cdaea87414e19224f30028719737bd70e327edcaa184d50e86b9418941edd7eb02b
+    undici-types: "npm:~8.9.0"
+  checksum: 10c0/9771f1140557ee98f65de05fdc50a4da8d0e602bbbedf206b41f679f95fb52c9a39d854ad813dc3e4f1fb9a4c22f1b4d324607eb299670c515d3ab093701e815
   languageName: node
   linkType: hard
 
@@ -15627,6 +15609,13 @@ __metadata:
   version: 7.18.2
   resolution: "undici-types@npm:7.18.2"
   checksum: 10c0/85a79189113a238959d7a647368e4f7c5559c3a404ebdb8fc4488145ce9426fcd82252a844a302798dfc0e37e6fb178ff481ed03bc4caf634c5757d9ef43521d
+  languageName: node
+  linkType: hard
+
+"undici-types@npm:~8.9.0":
+  version: 8.9.0
+  resolution: "undici-types@npm:8.9.0"
+  checksum: 10c0/51c712c20c087368f62c6fc0f2bc49fa76bfe5dec28ff01584bb677ff29b0622569783c02d43e151143808c48c0503f804093bd2c491b10f2a830138034cb451
   languageName: node
   linkType: hard
 
