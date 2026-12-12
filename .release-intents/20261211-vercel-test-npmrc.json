@@ -1,0 +1,6 @@
+{
+  "summary": "Add .npmrc with ignore-scripts=true to Vercel instrumentation test fixture directory (no published package changes)",
+  "packages": {
+    "@respan/instrumentation-vercel": "none"
+  }
+}
