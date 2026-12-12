@@ -49,7 +49,7 @@
     "@modelcontextprotocol/sdk": "^1.25.1",
     "@oclif/core": "^4",
     "@oclif/plugin-autocomplete": "^3",
-    "@oclif/plugin-help": "^6",
+    "@oclif/plugin-help": "^7",
     "@oclif/plugin-not-found": "^3",
     "@respan/cli": "^0.5.2",
     "@respan/respan-api": "0.1.16",
