@@ -33,14 +33,14 @@
   "dependencies": {
     "@opentelemetry/api": "^1.9.0",
     "@opentelemetry/core": "^2.10.0",
-    "@opentelemetry/exporter-trace-otlp-http": "^0.221.0",
+    "@opentelemetry/exporter-trace-otlp-http": "^0.302.0",
     "@opentelemetry/resources": "^2.10.0",
-    "@opentelemetry/sdk-node": "^0.221.0",
+    "@opentelemetry/sdk-node": "^0.302.0",
     "@opentelemetry/sdk-trace-base": "^2.10.0",
     "@opentelemetry/sdk-trace-node": "^2.10.0",
     "@opentelemetry/semantic-conventions": "^1.43.0",
     "@respan/respan-sdk": "^1.0.0",
-    "@traceloop/ai-semantic-conventions": "^0.13.0"
+    "@traceloop/ai-semantic-conventions": "^0.27.0"
   },
   "devDependencies": {
     "@ai-sdk/openai": "^4.0.30",
@@ -48,25 +48,25 @@
     "@vercel/otel": "^2.1.3",
     "ai": "^7.0.65",
     "dotenv": "^16.4.7",
-    "openai": "^4.80.1",
+    "openai": "^7.69.0",
     "ts-node": "^10.9.2",
     "tsx": "^4.19.2",
     "typescript": "^5.7.3",
     "zod": "^3.24.2"
   },
   "optionalDependencies": {
-    "@traceloop/instrumentation-anthropic": "^0.22.2",
-    "@traceloop/instrumentation-azure": "^0.13.0",
-    "@traceloop/instrumentation-bedrock": "^0.13.0",
-    "@traceloop/instrumentation-chromadb": "^0.13.0",
-    "@traceloop/instrumentation-cohere": "^0.13.0",
-    "@traceloop/instrumentation-langchain": "^0.13.0",
-    "@traceloop/instrumentation-llamaindex": "^0.13.0",
-    "@traceloop/instrumentation-openai": "^0.14.4",
-    "@traceloop/instrumentation-pinecone": "^0.13.0",
-    "@traceloop/instrumentation-qdrant": "^0.13.0",
-    "@traceloop/instrumentation-together": "^0.13.0",
-    "@traceloop/instrumentation-vertexai": "^0.13.0"
+    "@traceloop/instrumentation-anthropic": "^0.27.0",
+    "@traceloop/instrumentation-azure": "^0.14.0",
+    "@traceloop/instrumentation-bedrock": "^0.27.0",
+    "@traceloop/instrumentation-chromadb": "^0.27.0",
+    "@traceloop/instrumentation-cohere": "^0.27.0",
+    "@traceloop/instrumentation-langchain": "^0.27.0",
+    "@traceloop/instrumentation-llamaindex": "^0.27.0",
+    "@traceloop/instrumentation-openai": "^0.27.0",
+    "@traceloop/instrumentation-pinecone": "^0.27.0",
+    "@traceloop/instrumentation-qdrant": "^0.27.0",
+    "@traceloop/instrumentation-together": "^0.27.0",
+    "@traceloop/instrumentation-vertexai": "^0.27.0"
   },
   "os": [
     "darwin",

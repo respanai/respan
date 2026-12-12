@@ -27,7 +27,7 @@
     "release": "yarn build && yarn version patch && yarn publish:package"
   },
   "dependencies": {
-    "@openai/agents": "^0.8.1",
+    "@openai/agents": "^0.23.1",
     "@respan/respan-sdk": "^1.0.0",
     "zod": "^4.1.8"
   },

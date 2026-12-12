@@ -33,7 +33,7 @@
     "@opentelemetry/semantic-conventions": "^1.43.0",
     "@respan/respan-sdk": "^1.1.7",
     "@respan/tracing": "^1.1.6",
-    "@traceloop/ai-semantic-conventions": "^0.13.0"
+    "@traceloop/ai-semantic-conventions": "^0.27.0"
   },
   "peerDependencies": {
     "@aws-sdk/client-bedrock-runtime": ">=3.700.0"

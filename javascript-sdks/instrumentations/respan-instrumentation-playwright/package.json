@@ -47,7 +47,7 @@
   "dependencies": {
     "@opentelemetry/api": "^1.9.0",
     "@respan/respan-sdk": "^1.4.0",
-    "@traceloop/ai-semantic-conventions": "^0.13.0"
+    "@traceloop/ai-semantic-conventions": "^0.27.0"
   },
   "peerDependencies": {
     "@respan/tracing": ">=1.5.0",
@@ -60,10 +60,10 @@
   },
   "devDependencies": {
     "@opentelemetry/sdk-trace-base": "^2.10.0",
-    "@playwright/test": "1.64.1",
+    "@playwright/test": "1.65.2",
     "@respan/tracing": "^1.6.1",
     "@types/node": "^22.15.29",
-    "playwright-core": "1.64.1",
+    "playwright-core": "1.65.2",
     "typescript": "^5.7.3"
   }
 }
