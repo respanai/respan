@@ -157,7 +157,7 @@ function withEntity<
         }
 
         // STEP 10: Capture input parameters if tracing is enabled
-        if (shouldSendTraces()) {
+        if (shouldSendTraces(entityContext)) {
           try {
             const hasDisplayInput = inputParameters !== undefined;
             const input = inputParameters ?? args;
@@ -204,7 +204,7 @@ function withEntity<
               .then((resolvedRes) => {
                 // Capture successful async result
                 try {
-                  if (shouldSendTraces()) {
+                  if (shouldSendTraces(entityContext)) {
                     span.setAttribute(
                       SpanAttributes.TRACELOOP_ENTITY_OUTPUT,
                       serialize(resolvedRes)
@@ -240,7 +240,7 @@ function withEntity<
 
           // STEP 13: Handle synchronous functions
           try {
-            if (shouldSendTraces()) {
+            if (shouldSendTraces(entityContext)) {
               span.setAttribute(
                 SpanAttributes.TRACELOOP_ENTITY_OUTPUT,
                 serialize(res)

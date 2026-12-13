@@ -1,0 +1,6 @@
+{
+  "summary": "@respan/tracing: withWorkflow/withTask/withAgent/withTool honor traceContent: false and the TRACELOOP_/RESPAN_TRACE_CONTENT off values (0/false/no/off), the same content policy as the Python SDK",
+  "packages": {
+    "@respan/tracing": "patch"
+  }
+}
