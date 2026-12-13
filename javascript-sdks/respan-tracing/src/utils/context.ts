@@ -1,5 +1,8 @@
 import { context, Context, createContextKey } from "@opentelemetry/api";
-import { SpanAttributes } from "@traceloop/ai-semantic-conventions";
+import {
+  CONTEXT_KEY_ALLOW_TRACE_CONTENT,
+  SpanAttributes,
+} from "@traceloop/ai-semantic-conventions";
 import { RespanParams } from "@respan/respan-sdk";
 
 /**
@@ -69,6 +72,15 @@ export const getPropagatedAttributes = (
  *
  * @returns true if traces should include content, false otherwise
  */
-export const shouldSendTraces = (): boolean => {
-  return process.env.RESPAN_TRACE_CONTENT !== "false";
+const TRACE_CONTENT_ENV_VARS = ["TRACELOOP_TRACE_CONTENT", "RESPAN_TRACE_CONTENT"];
+const TRACE_CONTENT_OFF_VALUES = new Set(["0", "false", "no", "off"]);
+
+export const shouldSendTraces = (ctx: Context = context.active()): boolean => {
+  if (ctx.getValue(CONTEXT_KEY_ALLOW_TRACE_CONTENT) === false) {
+    return false;
+  }
+  return TRACE_CONTENT_ENV_VARS.every(
+    (name) =>
+      !TRACE_CONTENT_OFF_VALUES.has((process.env[name] ?? "").trim().toLowerCase())
+  );
 }; 
