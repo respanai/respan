@@ -1,0 +1,6 @@
+{
+  "summary": "The CLI's --csv output escapes formula-like cells and column names with a leading ', so a spreadsheet shows them as text.",
+  "packages": {
+    "@respan/cli": "patch"
+  }
+}
