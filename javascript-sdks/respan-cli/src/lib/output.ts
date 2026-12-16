@@ -29,7 +29,7 @@ function formatCsv(data: unknown, columns?: string[]): string {
   const rows = normalizeToArray(data);
   if (rows.length === 0) return '';
   const cols = columns || Object.keys(rows[0] as Record<string, unknown>);
-  const header = cols.join(',');
+  const header = cols.map(escapeCsvValue).join(',');
   const body = rows
     .map((row) => {
       const record = row as Record<string, unknown>;
@@ -39,10 +39,16 @@ function formatCsv(data: unknown, columns?: string[]): string {
   return `${header}\n${body}`;
 }
 
+// A spreadsheet runs a cell that starts with one of these as a formula, quoted or not.
+const CSV_FORMULA_PREFIX = /^(?:\s*[=+\-@]|[\t\r\n])/;
+const PLAIN_NUMBER = /^-?\d+(?:\.\d+)?(?:e[+-]?\d+)?$/i;
+
 function escapeCsvValue(value: unknown): string {
   if (value === null || value === undefined) return '';
-  const str = String(value);
-  if (str.includes(',') || str.includes('"') || str.includes('\n')) {
+  const text = String(value);
+  const isFormulaLike = CSV_FORMULA_PREFIX.test(text) && !PLAIN_NUMBER.test(text);
+  const str = isFormulaLike ? `'${text}` : text;
+  if (/[",\r\n]/.test(str)) {
     return `"${str.replace(/"/g, '""')}"`;
   }
   return str;
