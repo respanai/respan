@@ -77,8 +77,7 @@ function setStringAttr(attrs: OtlpAttr[], key: string, value: string): void {
  * resolver: append `/v2/traces`, inserting `/api` when the base lacks it. */
 function resolveTracesEndpoint(baseUrl: string): string {
   const raw = baseUrl || 'https://api.respan.ai';
-  validateSafeUrl(raw, 'Base URL');
-  const normalized = raw.trim().replace(/\/+$/, '');
+  const normalized = validateSafeUrl(raw, 'Base URL').toString().replace(/\/+$/, '');
   return normalized.endsWith('/api')
     ? `${normalized}/v2/traces`
     : `${normalized}/api/v2/traces`;
@@ -139,8 +138,8 @@ function restamp(
  * also on an OTLP `partialSuccess` that rejected spans — so a dropped span surfaces
  * as a loud error instead of a silently span-short trace. */
 async function ingest(endpoint: string, authHeader: string, body: unknown): Promise<void> {
-  validateSafeUrl(endpoint, 'Traces endpoint');
-  const res = await fetch(endpoint, {
+  const safeEndpoint = validateSafeUrl(endpoint, 'Traces endpoint').toString();
+  const res = await fetch(safeEndpoint, {
     method: 'POST',
     headers: {
       Authorization: authHeader,

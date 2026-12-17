@@ -2635,5 +2635,27 @@ test("stripCredentials handles passwords containing @ and redacts sensitive quer
     stripCredentials("git@github.com:org/repo.git"),
     "git@github.com:org/repo.git",
   );
+  assert.equal(
+    stripCredentials(
+      "https://github.com/org/repo.git?private_token=p1&oauth_token=o1&github_token=g1&api-key=a1&x-api-key=x1&access-token=at1&client_secret=cs1&sig=s1&jwt=j1&keep=yes#token=f1&jwt=f2&branch=main",
+    ),
+    "https://github.com/org/repo.git?private_token=REDACTED&oauth_token=REDACTED&github_token=REDACTED&api-key=REDACTED&x-api-key=REDACTED&access-token=REDACTED&client_secret=REDACTED&sig=REDACTED&jwt=REDACTED&keep=yes#token=REDACTED&jwt=REDACTED&branch=main",
+  );
+  assert.equal(
+    stripCredentials("https://github.com/org/repo.git#/cb?access-token=sec&ok=1"),
+    "https://github.com/org/repo.git#/cb?access-token=REDACTED&ok=1",
+  );
+  assert.equal(
+    stripCredentials("https://github.com/org/repo.git#readme"),
+    "https://github.com/org/repo.git#readme",
+  );
+  assert.equal(
+    stripCredentials("custom://user:p/ass@bad host/org/repo?private_token=sec&ok=1#jwt=tok"),
+    "custom://bad host/org/repo?private_token=REDACTED&ok=1#jwt=REDACTED",
+  );
+  assert.equal(
+    stripCredentials("user:p/ass@github.com:org/repo.git?sig=abc#oauth_token=def"),
+    "github.com:org/repo.git?sig=REDACTED#oauth_token=REDACTED",
+  );
   assert.equal(stripCredentials(undefined), undefined);
 });

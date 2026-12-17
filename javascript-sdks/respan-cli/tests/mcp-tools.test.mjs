@@ -79,6 +79,7 @@ test('validateSafeUrl and validateHttpsUrl enforce scheme, loopback, credential,
   assert.throws(() => validateSafeUrl('https://user:pass@api.respan.ai'), /credentials/);
   assert.throws(() => validateSafeUrl('https://api.respan.ai\n'), /control/);
   assert.throws(() => validateSafeUrl('https://api.respan.ai\r\0'), /control/);
+  assert.throws(() => validateSafeUrl('https://evil.com\\@api.respan.ai'), /backslashes/);
 
   assert.equal(validateHttpsUrl('https://api.respan.ai').protocol, 'https:');
   assert.throws(() => validateHttpsUrl('http://127.0.0.1:4318'), /HTTPS/);

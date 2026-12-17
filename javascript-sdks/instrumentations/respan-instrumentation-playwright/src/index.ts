@@ -64,10 +64,11 @@ import {
   TRACING_MODULE,
   type ScreenshotOn,
 } from "./_constants.js";
-import { callInput, callOutput } from "./_serialization.js";
+import { callInput, callOutput, sanitizeUrl } from "./_serialization.js";
 import {
   flattenMetadata,
   imagePart,
+  mask,
   maskSpan,
   recordError,
   safely,
@@ -295,7 +296,10 @@ class Runtime {
         }
       }
       if (Object.keys(input).length) span.setAttribute(SpanAttributes.TRACELOOP_ENTITY_INPUT, JSON.stringify(input));
-      if (call.pageUrl) span.setAttribute(ATTR_PAGE_URL, call.pageUrl);
+      if (call.pageUrl) {
+        const maskedUrl = mask(call.pageUrl, this.replacements(call.ctx, span.spanContext().traceId));
+        span.setAttribute(ATTR_PAGE_URL, sanitizeUrl(maskedUrl));
+      }
       if (call.title) span.setAttribute(ATTR_PAGE_TITLE, call.title);
       if (!error) {
         let output = callOutput(call.result, this.captureScreenshots, EVALUATE_METHODS.has(method), method);

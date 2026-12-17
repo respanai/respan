@@ -45,15 +45,6 @@ jobs:
           fetch-depth: 0
           ref: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || inputs.head_ref || github.sha }}
 
-      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
-        with:
-          python-version: "3.11"
-
-      - name: Validate release metadata
-        run: |
-          python3 scripts/release_inventory.py --validate
-          python3 scripts/release_intents.py validate
-
       - id: refs
         name: Resolve comparison refs
         env:
@@ -66,7 +57,6 @@ jobs:
             HEAD_REF="${WORKFLOW_RUN_HEAD_SHA}"
             BASE_REF="$(git rev-parse "${HEAD_REF}^")"
           else
-            BASE_REF="${DISPATCH_BASE_REF}"
             HEAD_REF="${DISPATCH_HEAD_REF}"
             if [ -z "${HEAD_REF}" ]; then
               HEAD_REF="${DEFAULT_HEAD_SHA}"
@@ -78,7 +68,21 @@ jobs:
               exit 1
             fi
             HEAD_REF="${HEAD_SHA}"
-            if [ -z "${BASE_REF}" ]; then
+
+            if [ -n "${DISPATCH_BASE_REF}" ] && [ "${DISPATCH_BASE_REF}" != "0000000000000000000000000000000000000000" ]; then
+              case "${DISPATCH_BASE_REF}" in
+                -*)
+                  echo "Refusing to publish: base_ref '${DISPATCH_BASE_REF}' must not start with '-'." >&2
+                  exit 1
+                  ;;
+              esac
+              BASE_SHA="$(git rev-parse --verify "${DISPATCH_BASE_REF}^{commit}")"
+              if ! git merge-base --is-ancestor "${BASE_SHA}" refs/remotes/origin/main; then
+                echo "Refusing to publish: base_ref '${DISPATCH_BASE_REF}' (${BASE_SHA}) is not an ancestor of origin/main." >&2
+                exit 1
+              fi
+              BASE_REF="${BASE_SHA}"
+            else
               BASE_REF="$(git rev-parse "${HEAD_REF}^")"
             fi
           fi
@@ -89,6 +93,15 @@ jobs:
 
           echo "base_ref=${BASE_REF}" >> "$GITHUB_OUTPUT"
           echo "head_ref=${HEAD_REF}" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: "3.11"
+
+      - name: Validate release metadata
+        run: |
+          python3 scripts/release_inventory.py --validate
+          python3 scripts/release_intents.py validate
 
       - id: javascript_plan
         name: Build JavaScript publication plan
@@ -179,7 +192,7 @@ jobs:
 
           corepack enable
           cd javascript-sdks
-          yarn install --immutable
+          bash ../scripts/ci_yarn_install.sh --immutable
 
       - name: Build all planned JavaScript packages
         run: |

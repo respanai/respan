@@ -180,7 +180,7 @@ class PublishWorkflowTests(unittest.TestCase):
         )[0]
 
         apply_position = javascript_job.index("apply-resolved-versions")
-        install_position = javascript_job.index("yarn install")
+        install_position = javascript_job.index("ci_yarn_install.sh --immutable")
         pack_position = javascript_job.index("yarn pack --out")
         publish_position = javascript_job.index("npm publish")
         smoke_position = javascript_job.index("npm view")

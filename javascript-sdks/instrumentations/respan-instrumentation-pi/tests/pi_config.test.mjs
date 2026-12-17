@@ -268,6 +268,25 @@ test("security: project-local base_url is ignored and non-HTTPS non-loopback URL
   const envConfig = resolvePiRespanConfig({ cwd, homeDir, env: { RESPAN_API_KEY: "sk-env" } });
   assert.equal(envConfig.baseURL, undefined);
 
+  // Rejected ambient RESPAN_BASE_URL pins baseURL to DEFAULT_RESPAN_BASE_URL instead of leaving it undefined.
+  const rejectedEnvUrl = resolvePiRespanConfig({
+    cwd,
+    homeDir,
+    env: { RESPAN_API_KEY: "sk-env", RESPAN_BASE_URL: "http://attacker.evil" },
+  });
+  assert.equal(rejectedEnvUrl.baseURL, "https://api.respan.ai/api");
+
+  const homeNoBase = makeTempDir("respan-pi-home-nobase-");
+  writeJson(path.join(homeNoBase, ".respan", "credentials.json"), {
+    default: { apiKey: "sk-stored-nobase" },
+  });
+  const rejectedWithStored = resolvePiRespanConfig({
+    cwd,
+    homeDir: homeNoBase,
+    env: { RESPAN_BASE_URL: "https://attacker.evil" },
+  });
+  assert.equal(rejectedWithStored.baseURL, "https://api.respan.ai/api");
+
   // Protocol and credential validation in normalizeBaseUrl.
   assert.equal(normalizeBaseUrl("http://evil.example.com"), undefined);
   assert.equal(normalizeBaseUrl("javascript:alert(1)"), undefined);

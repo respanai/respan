@@ -93,3 +93,44 @@ def test_serialize_bounds_arbitrary_objects_cycles_and_depth():
     for _ in range(40):
         deep = {"child": deep}
     assert "<dict>" in json.dumps(_serialize(deep))
+
+
+def test_exporter_and_processor_never_fall_back_to_openai_env_vars(monkeypatch):
+    from respan_exporter_openai_agents import RespanTraceProcessor
+
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-openai-secret-should-not-leak")
+    monkeypatch.setenv("OPENAI_ORG_ID", "org-openai-should-not-leak")
+    monkeypatch.setenv("OPENAI_PROJECT_ID", "proj-openai-should-not-leak")
+    monkeypatch.delenv("RESPAN_API_KEY", raising=False)
+
+    exporter = RespanSpanExporter()
+    assert exporter.api_key is None
+    assert exporter.organization is None
+    assert exporter.project is None
+
+    mock_client = MagicMock()
+    exporter._client = mock_client
+    exporter._respan_export = lambda item: {"span_unique_id": "a"}  # type: ignore[method-assign]
+    exporter.export(items=[object()])
+    mock_client.post.assert_not_called()
+
+    processor = RespanTraceProcessor()
+    try:
+        assert processor._respan_exporter.api_key is None
+        assert processor._respan_exporter.organization is None
+        assert processor._respan_exporter.project is None
+    finally:
+        processor.shutdown()
+
+    monkeypatch.setenv("RESPAN_API_KEY", "respan-env-key")
+    assert exporter.api_key == "respan-env-key"
+    assert processor._respan_exporter.api_key == "respan-env-key"
+
+    explicit = RespanSpanExporter(
+        api_key="explicit-respan-key",
+        organization="respan-org",
+        project="respan-proj",
+    )
+    assert explicit.api_key == "explicit-respan-key"
+    assert explicit.organization == "respan-org"
+    assert explicit.project == "respan-proj"

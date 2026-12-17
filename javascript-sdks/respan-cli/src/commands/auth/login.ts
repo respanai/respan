@@ -50,8 +50,8 @@ function isSameState(expected: string, received: string | null): boolean {
 
 async function exchangeCode(baseUrl: string, code: string, attempt: LoginAttempt, redirectUri: string): Promise<BrowserLoginResult> {
   const origin = normalizeBaseUrl(baseUrl).replace(/\/api$/, '');
-  validateSafeUrl(origin, 'Base URL');
-  const response = await fetch(`${origin}${CODE_EXCHANGE_PATH}`, {
+  const safeOrigin = validateSafeUrl(origin, 'Base URL').toString().replace(/\/+$/, '');
+  const response = await fetch(`${safeOrigin}${CODE_EXCHANGE_PATH}`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ code, code_verifier: attempt.codeVerifier, redirect_uri: redirectUri }),
@@ -113,10 +113,20 @@ function errorHtml(msg: string): string {
 <body><div class="card"><div class="icon">&#10007;</div><h2>Login failed</h2><p>${escapeHtml(msg)}</p></div></body></html>`;
 }
 
-function waitForBrowserLogin(enterprise: boolean, baseUrl: string): Promise<BrowserLoginResult> {
+export function waitForBrowserLogin(enterprise: boolean, baseUrl: string): Promise<BrowserLoginResult> {
   const attempt = newLoginAttempt();
   const redirectUri = `http://localhost:${CALLBACK_PORT}${CALLBACK_PATH}`;
+  const loginUrlBase = process.env[LOGIN_URL_ENV] || (enterprise ? ENTERPRISE_LOGIN_URL_BASE : LOGIN_URL_BASE);
+
   return new Promise((resolve, reject) => {
+    let validatedLoginUrl: URL;
+    try {
+      validatedLoginUrl = validateSafeUrl(loginUrlBase, 'Login URL');
+    } catch (err) {
+      reject(err);
+      return;
+    }
+
     let isSettled = false;
     const fail = (res: http.ServerResponse, message: string) => {
       res.writeHead(400, { 'Content-Type': 'text/html', 'Cache-Control': 'no-store' });
@@ -138,7 +148,14 @@ function waitForBrowserLogin(enterprise: boolean, baseUrl: string): Promise<Brow
         return;
       }
 
-      const url = new URL(req.url || '/', `http://localhost:${CALLBACK_PORT}`);
+      let url: URL;
+      try {
+        url = new URL(req.url || '/', `http://localhost:${CALLBACK_PORT}`);
+      } catch {
+        res.writeHead(400, { 'Content-Type': 'text/html', 'Cache-Control': 'no-store' });
+        res.end(errorHtml('Invalid callback URL.'));
+        return;
+      }
       if (url.pathname !== CALLBACK_PATH || isSettled) {
         res.writeHead(404, { 'Cache-Control': 'no-store' });
         res.end('Not found');
@@ -178,6 +195,7 @@ function waitForBrowserLogin(enterprise: boolean, baseUrl: string): Promise<Brow
     }
 
     server.on('error', (err: NodeJS.ErrnoException) => {
+      clearTimeout(timeout);
       if (err.code === 'EADDRINUSE') {
         reject(new Error(`Port ${CALLBACK_PORT} is in use. Close the other process and try again.`));
       } else {
@@ -186,21 +204,25 @@ function waitForBrowserLogin(enterprise: boolean, baseUrl: string): Promise<Brow
     });
 
     server.listen(CALLBACK_PORT, '127.0.0.1', () => {
-      const loginUrlBase = process.env[LOGIN_URL_ENV] || (enterprise ? ENTERPRISE_LOGIN_URL_BASE : LOGIN_URL_BASE);
-      const loginUrl = validateSafeUrl(loginUrlBase, 'Login URL');
-      loginUrl.searchParams.set('mode', 'cli');
-      loginUrl.searchParams.set('redirect_uri', redirectUri);
-      loginUrl.searchParams.set('code_challenge', attempt.codeChallenge);
-      loginUrl.searchParams.set('code_challenge_method', 'S256');
-      loginUrl.searchParams.set('state', attempt.state);
+      try {
+        const loginUrl = new URL(validatedLoginUrl.toString());
+        loginUrl.searchParams.set('mode', 'cli');
+        loginUrl.searchParams.set('redirect_uri', redirectUri);
+        loginUrl.searchParams.set('code_challenge', attempt.codeChallenge);
+        loginUrl.searchParams.set('code_challenge_method', 'S256');
+        loginUrl.searchParams.set('state', attempt.state);
 
-      console.log('');
-      console.log('  Opening browser to log in...');
-      console.log(`  If the browser doesn't open, visit:`);
-      console.log(`  ${loginUrl.toString()}`);
-      console.log('');
-      console.log('  Waiting for login (timeout: 120s)...');
-      openBrowser(loginUrl.toString());
+        console.log('');
+        console.log('  Opening browser to log in...');
+        console.log(`  If the browser doesn't open, visit:`);
+        console.log(`  ${loginUrl.toString()}`);
+        console.log('');
+        console.log('  Waiting for login (timeout: 120s)...');
+        openBrowser(loginUrl.toString());
+      } catch (err) {
+        cleanup();
+        reject(err);
+      }
     });
   });
 }

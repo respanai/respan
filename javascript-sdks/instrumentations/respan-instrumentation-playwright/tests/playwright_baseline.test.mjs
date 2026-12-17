@@ -513,6 +513,124 @@ test("serialization: non-plain class instances, cycles, and credential redaction
       },
     ],
   });
+
+  // Expanded credential keys and non-primitive redaction (arrays, nested objects, indexedDB).
+  for (const key of [
+    "accessToken",
+    "refreshToken",
+    "idToken",
+    "jwt",
+    "api-key",
+    "x-apikey",
+    "x-xsrf-token",
+    "csrf-token",
+    "x-session-token",
+    "x-goog-api-key",
+    "x-amz-security-token",
+    "private-token",
+    "ocp-apim-subscription-key",
+    "x-vault-token",
+    "session_id",
+    "sessionId",
+    "valueEncoded",
+  ]) {
+    assert.ok(CREDENTIAL_KEY.test(key), `CREDENTIAL_KEY should match ${key}`);
+  }
+
+  const nonPrimitive = jsonable({
+    "set-cookie": ["sid=SECRET-1", "csrf=SECRET-2"],
+    token: { jwt: "SECRET-JWT", accessToken: "SECRET-AT" },
+    accessToken: { raw: "SECRET-OBJ" },
+    "x-amz-security-token": ["SECRET-STS"],
+  });
+  assert.deepEqual(nonPrimitive, {
+    "set-cookie": "[REDACTED]",
+    token: "[REDACTED]",
+    accessToken: "[REDACTED]",
+    "x-amz-security-token": "[REDACTED]",
+  });
+
+  const arrayHeaderInput = callInput(
+    {
+      headers: [
+        { name: "x-amz-security-token", value: ["aws-sts-secret"] },
+        { name: "Accept", value: "application/json" },
+      ],
+    },
+    "fetch",
+  );
+  assert.deepEqual(arrayHeaderInput.headers, [
+    { name: "x-amz-security-token", value: "[REDACTED]" },
+    { name: "Accept", value: "application/json" },
+  ]);
+
+  const indexedDbStorage = callOutput(
+    {
+      cookies: [],
+      origins: [
+        {
+          origin: "https://app.example.com",
+          indexedDB: [
+            {
+              name: "auth-db",
+              version: 1,
+              stores: [
+                {
+                  name: "tokens",
+                  records: [
+                    { key: "session", value: { accessToken: "idb-secret-1", user: "ada" } },
+                    { keyEncoded: "k", valueEncoded: { nested: "idb-secret-2" } },
+                  ],
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    },
+    false,
+    false,
+    "storageState",
+  );
+  assert.deepEqual(indexedDbStorage, {
+    cookies: [],
+    origins: [
+      {
+        origin: "https://app.example.com",
+        indexedDB: [
+          {
+            name: "auth-db",
+            version: 1,
+            stores: [
+              {
+                name: "tokens",
+                records: [
+                  { key: "session", value: "[REDACTED]" },
+                  { keyEncoded: "k", valueEncoded: "[REDACTED]" },
+                ],
+              },
+            ],
+          },
+        ],
+      },
+    ],
+  });
+
+  // URL sanitization in describe() and sanitizeUrl()
+  const { sanitizeUrl } = await import("../dist/_serialization.js");
+  assert.equal(
+    sanitizeUrl("https://user:pass@example.com/cb?code=ok&accessToken=sec1&x-amz-security-token=sec2#jwt=sec3&view=main"),
+    "https://example.com/cb?code=ok&accessToken=[REDACTED]&x-amz-security-token=[REDACTED]#jwt=[REDACTED]&view=main",
+  );
+  const describedPage = jsonable({
+    _type: "Page",
+    _guid: "page-1",
+    url: () => "https://ada:secretpw@app.example.com/home?token=tok-1&tab=1#idToken=id-1",
+  });
+  assert.deepEqual(describedPage, {
+    type: "Page",
+    url: "https://app.example.com/home?token=[REDACTED]&tab=1#idToken=[REDACTED]",
+  });
 });
 
 test("baseline: headers, cookies, storageState, route.continue and request.fetch secrets never reach a span", { skip }, async () => {

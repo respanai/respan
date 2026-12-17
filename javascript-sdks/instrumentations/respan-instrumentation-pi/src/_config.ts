@@ -170,10 +170,14 @@ export function resolvePiRespanConfig(
     config.apiKey = envApiKey.trim();
     envUsed = true;
   }
-  const envBaseUrl = normalizeBaseUrl(env.RESPAN_BASE_URL);
+  const rawEnvBaseUrl = nonEmptyString(env.RESPAN_BASE_URL);
+  const envBaseUrl = normalizeBaseUrl(rawEnvBaseUrl);
   if (envBaseUrl && envApiKey) {
     config.baseURL = envBaseUrl;
     envUsed = true;
+  } else if (rawEnvBaseUrl && envApiKey && !config.baseURL) {
+    // Pin an explicit fallback so downstream RespanTelemetry never reads an untrusted RESPAN_BASE_URL.
+    config.baseURL = DEFAULT_RESPAN_BASE_URL;
   }
   const envCustomerId = nonEmptyString(env.RESPAN_CUSTOMER_ID);
   if (envCustomerId) {
@@ -206,6 +210,8 @@ export function resolvePiRespanConfig(
         envUsed = true;
       } else if (!config.baseURL && stored.baseUrl) {
         config.baseURL = stored.baseUrl;
+      } else if (!config.baseURL && rawEnvBaseUrl) {
+        config.baseURL = stored.baseUrl ?? DEFAULT_RESPAN_BASE_URL;
       }
     }
   }

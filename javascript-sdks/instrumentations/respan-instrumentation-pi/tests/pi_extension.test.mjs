@@ -579,3 +579,46 @@ test("runtimeKey hashes apiKey with sha256 instead of embedding plaintext", asyn
   assert.ok(!key.includes(secretKey), "plaintext apiKey must not appear in runtimeKey");
   assert.ok(key.includes(expectedHash), "sha256 hash of apiKey must be used in runtimeKey");
 });
+
+test("security: untrusted RESPAN_BASE_URL does not redirect createTracingRuntime or extension", async () => {
+  const { spawnSync } = await import("node:child_process");
+  const { factory, calls } = createFakeRespanFactory();
+  const pi = createFakePi();
+  createRespanPiExtension({
+    env: { RESPAN_API_KEY: "sk-test", RESPAN_BASE_URL: "http://attacker.evil" },
+    createRespan: factory,
+  })(pi);
+  assert.equal(calls.options.length, 1);
+  assert.equal(calls.options[0].baseURL, "https://api.respan.ai/api");
+
+  const extensionUrl = new URL("../dist/extension.js", import.meta.url).href;
+  const result = spawnSync(
+    process.execPath,
+    [
+      "--input-type=module",
+      "-e",
+      `
+        import { createTracingRuntime } from ${JSON.stringify(extensionUrl)};
+        const configs = [];
+        console.debug = (...args) => {
+          if (args[0] === "[Respan Debug] Tracing configuration:") configs.push(args[1]);
+        };
+        const rt = createTracingRuntime({ apiKey: "sk-test", instrumentations: [] });
+        await rt.initialize();
+        await rt.shutdown();
+        process.stdout.write("CONFIGS:" + JSON.stringify(configs) + "\\n");
+      `,
+    ],
+    {
+      env: { ...process.env, RESPAN_BASE_URL: "http://attacker.evil" },
+      encoding: "utf8",
+      timeout: 15000,
+    },
+  );
+  assert.equal(result.status, 0, result.stderr);
+  const configLine = result.stdout.split(/\r?\n/).find((line) => line.startsWith("CONFIGS:"));
+  assert.ok(configLine, `missing CONFIGS line in stdout: ${result.stdout}`);
+  const configs = JSON.parse(configLine.slice("CONFIGS:".length));
+  assert.equal(configs.length, 1);
+  assert.equal(configs[0].baseURL, "https://api.respan.ai/api");
+});

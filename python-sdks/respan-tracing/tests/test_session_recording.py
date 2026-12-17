@@ -513,3 +513,41 @@ def test_write_local_replay_rejects_symlink_directory_and_targets(tmp_path, monk
         == []
     )
     assert outside.read_text(encoding="utf-8") == "untouched"
+
+
+def test_mask_json_handles_quotes_backslashes_and_url_encoded_secrets(tmp_path, monkeypatch):
+    import urllib.parse
+
+    monkeypatch.setattr(session_recording.tempfile, "gettempdir", lambda: str(tmp_path))
+    quote_secret = 'pw"with\\slash'
+    space_secret = "tok with spaces+plus"
+    raw_url_encoded = urllib.parse.quote(space_secret, safe="")
+    plus_url_encoded = urllib.parse.quote_plus(space_secret)
+    events = [
+        meta(1, href=f"https://example.com/?a={raw_url_encoded}&b={plus_url_encoded}"),
+        full(2),
+        incremental(3, f"val={quote_secret}"),
+    ]
+    body = session_recording.recording_body(
+        recording(events=events, secrets=(quote_secret, space_secret)),
+        trace_id=TRACE_ID,
+        span_id=SPAN_ID,
+        session_id="s1",
+        framework="x",
+    )
+    decoded_text = gzip.decompress(body).decode("utf-8")
+    parsed = json.loads(decoded_text)
+    assert quote_secret not in decoded_text
+    assert space_secret not in decoded_text
+    assert raw_url_encoded not in decoded_text
+    assert plus_url_encoded not in decoded_text
+    assert parsed["events"][0]["data"]["href"].startswith("https://example.com/?a=")
+
+    paths = session_recording.write_local_replay(
+        body,
+        trace_id="C:trace/id:with..colons",
+        secrets=(quote_secret, space_secret),
+    )
+    assert len(paths) == 2
+    assert ":" not in paths[0].name
+    assert paths[0].name == "Ctraceidwith..colons.json.gz"

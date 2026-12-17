@@ -4,6 +4,7 @@ import * as os from 'node:os';
 import { execSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { Flags } from '@oclif/core';
+import { assertNotSymlink } from './config.js';
 
 // ── Defaults ──────────────────────────────────────────────────────────────
 
@@ -180,6 +181,7 @@ export function readTextFile(filePath: string): string {
 
 export function writeTextFile(filePath: string, content: string, mode?: number, dirMode?: number): void {
   ensureDir(path.dirname(filePath), dirMode);
+  assertNotSymlink(filePath);
   fs.writeFileSync(filePath, content, mode !== undefined ? { mode } : undefined);
   if (mode !== undefined && process.platform !== 'win32') {
     try {

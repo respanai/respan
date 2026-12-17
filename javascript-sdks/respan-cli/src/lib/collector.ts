@@ -185,10 +185,8 @@ export function buildCollectorConfig(opts: CollectorConfigOptions = {}): string 
 
     if (STRING_CONFIG_ENV_VARS.has(envVar)) {
       const str = validateConfigScalar(key, raw);
-      if (key === 'exportUrl') {
-        validateSafeUrl(str, 'exportUrl');
-      }
-      values.set(envVar, JSON.stringify(str));
+      const value = key === 'exportUrl' ? validateSafeUrl(str, 'exportUrl').toString() : str;
+      values.set(envVar, JSON.stringify(value));
     } else {
       const num = typeof raw === 'number' ? raw : Number(raw);
       if (!Number.isInteger(num) || num <= 0) {
@@ -234,12 +232,10 @@ export function collectorPaths(home: string = os.homedir()): CollectorPaths {
  * `<origin>/api/v2/traces`.
  */
 export function exportUrlFromBaseUrl(baseUrl: string): string {
-  validateSafeUrl(baseUrl, 'Base URL');
-  const trimmed = baseUrl.trim();
-  const origin = trimmed.replace(/\/+$/, '').replace(/\/api$/, '').replace(/\/+$/, '');
+  const canonical = validateSafeUrl(baseUrl, 'Base URL').toString();
+  const origin = canonical.replace(/\/+$/, '').replace(/\/api$/, '').replace(/\/+$/, '');
   const exportUrl = `${origin}/api/v2/traces`;
-  validateSafeUrl(exportUrl, 'Export URL');
-  return exportUrl;
+  return validateSafeUrl(exportUrl, 'Export URL').toString();
 }
 
 /** Base URL the SDKs / pi extension should use to reach a local collector. */
@@ -265,8 +261,7 @@ export interface DockerRunOptions {
  * never appears on the command line.
  */
 export function dockerRunArgs(opts: DockerRunOptions): string[] {
-  const exportUrl = validateConfigScalar('exportUrl', opts.exportUrl);
-  validateSafeUrl(exportUrl, 'Export URL');
+  const exportUrl = validateSafeUrl(validateConfigScalar('exportUrl', opts.exportUrl), 'Export URL').toString();
   validateConfigScalar('configPath', opts.configPath);
   return [
     'run',

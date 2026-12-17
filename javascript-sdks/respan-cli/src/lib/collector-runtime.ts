@@ -7,6 +7,7 @@ import { pipeline } from 'node:stream/promises';
 import type { ReadableStream as WebReadableStream } from 'node:stream/web';
 import { Flags } from '@oclif/core';
 import { DEFAULT_BASE_URL, resolveAuth } from './auth.js';
+import { assertNotSymlink } from './config.js';
 import { ensureDir } from './integrate.js';
 import { validateHttpsUrl, validateSafeUrl } from './url-validation.js';
 import {
@@ -39,7 +40,6 @@ export const MIN_MAX_SIZE_MIB = 100;
 export const collectorSizingFlags = {
   'export-url': Flags.string({
     description: 'Respan ingest URL (default: <base URL>/api/v2/traces from your auth config)',
-    env: 'RESPAN_COLLECTOR_EXPORT_URL',
   }),
   'data-dir': Flags.string({
     description: 'Persistent queue directory, binary mode only (default: ~/.respan/collector/data)',
@@ -90,6 +90,9 @@ export function resolveExportUrl(flags: {
 }): string {
   if (flags['export-url']) {
     return validateSafeUrl(flags['export-url'], 'Export URL').toString();
+  }
+  if (process.env.RESPAN_COLLECTOR_EXPORT_URL && (flags['api-key'] || process.env.RESPAN_API_KEY)) {
+    return validateSafeUrl(process.env.RESPAN_COLLECTOR_EXPORT_URL, 'Export URL').toString();
   }
   let baseUrl: string;
   try {
@@ -372,9 +375,9 @@ export async function fetchMetrics(port: number = DEFAULT_METRICS_PORT): Promise
 // ── Binary download ───────────────────────────────────────────────────────
 
 export async function downloadFile(url: string, dest: string): Promise<void> {
-  validateHttpsUrl(url, 'Download URL');
-  const response = await fetch(url, { redirect: 'follow' });
-  validateHttpsUrl(response.url || url, 'Download URL');
+  const safeUrl = validateHttpsUrl(url, 'Download URL').toString();
+  const response = await fetch(safeUrl, { redirect: 'follow' });
+  validateHttpsUrl(response.url || safeUrl, 'Download URL');
   if (!response.ok || !response.body) {
     throw new Error(`Download failed (${response.status} ${response.statusText}): ${url}`);
   }
@@ -403,6 +406,7 @@ export interface CollectorLogger {
  * directory, and atomically move the binary into place.
  */
 export async function ensureCollectorBinary(paths: CollectorPaths, logger: CollectorLogger): Promise<string> {
+  assertNotSymlink(paths.binaryPath);
   if (fs.existsSync(paths.binaryPath)) return paths.binaryPath;
 
   const url = binaryDownloadUrl(COLLECTOR_VERSION);

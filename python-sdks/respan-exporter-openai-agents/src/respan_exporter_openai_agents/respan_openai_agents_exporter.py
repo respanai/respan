@@ -5,6 +5,7 @@ from decimal import Decimal
 from enum import Enum
 import logging
 import math
+import os
 from pathlib import PurePath
 import random
 import threading
@@ -402,9 +403,9 @@ class RespanSpanExporter(BackendSpanExporter):
         Initialize the Respan exporter.
 
         Args:
-            api_key: The API key for authentication. Defaults to os.environ["OPENAI_API_KEY"] if not provided.
-            organization: The organization ID. Defaults to os.environ["OPENAI_ORG_ID"] if not provided.
-            project: The project ID. Defaults to os.environ["OPENAI_PROJECT_ID"] if not provided.
+            api_key: The Respan API key for authentication. Defaults to ``os.environ.get("RESPAN_API_KEY")`` if not provided.
+            organization: Optional organization ID (never falls back to ``OPENAI_ORG_ID``).
+            project: Optional project ID (never falls back to ``OPENAI_PROJECT_ID``).
             endpoint: The HTTP endpoint to which traces/spans are posted.
             max_retries: Maximum number of retries upon failures.
             base_delay: Base delay (in seconds) for the first backoff.
@@ -426,6 +427,18 @@ class RespanSpanExporter(BackendSpanExporter):
             max_delay=max_delay,
         )
         self.default_params: Dict[str, Any] = default_params or {}
+
+    @property
+    def api_key(self) -> Union[str, None]:
+        return self._api_key or os.environ.get("RESPAN_API_KEY")
+
+    @property
+    def organization(self) -> Union[str, None]:
+        return self._organization
+
+    @property
+    def project(self) -> Union[str, None]:
+        return self._project
 
     def set_endpoint(self, endpoint: str) -> None:
         """
