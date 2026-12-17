@@ -530,4 +530,18 @@ test("bounded serialization redacts headers/URLs and guards class instances, get
     gotoInput.url,
     "https://example.com/auth?token=[REDACTED]&tab=1#idToken=[REDACTED]",
   );
+
+  const { safeJsonStringify } = await import("@respan/respan-sdk");
+  const { MAX_EXPORTED_IMAGE_BASE64 } = await import("../dist/_constants.js");
+  const largeShot = {
+    screenshot: {
+      type: "image_url",
+      image_url: { url: `data:image/jpeg;base64,${"A".repeat(1_200_000)}` },
+    },
+  };
+  const encodedShot = safeJsonStringify(largeShot, {
+    maxLength: MAX_EXPORTED_IMAGE_BASE64 + 65_536,
+  });
+  assert.notEqual(encodedShot, '"<Truncated>"');
+  assert.match(JSON.parse(encodedShot).screenshot.image_url.url, /^data:image\/jpeg;base64,A{100}/);
 });

@@ -54,6 +54,7 @@ import {
   LISTENER_ADD_METHODS,
   LISTENER_REMOVE_METHODS,
   MASKED_TEXT,
+  MAX_EXPORTED_IMAGE_BASE64,
   MAX_LEARNED_SECRETS,
   MAX_LEARNED_TRACES,
   METADATA_TRANSFORMER_KEY,
@@ -363,7 +364,7 @@ class Runtime {
       if (!error) {
         let output = callOutput(call.result, this.captureScreenshots, method === SCREENSHOT_METHOD, credentials, method);
         if (call.screenshot) output = { ...(output !== undefined ? { result: output } : {}), screenshot: call.screenshot };
-        if (output !== undefined) span.setAttribute(SpanAttributes.TRACELOOP_ENTITY_OUTPUT, safeJsonStringify(output));
+        if (output !== undefined) span.setAttribute(SpanAttributes.TRACELOOP_ENTITY_OUTPUT, safeJsonStringify(output, { maxLength: MAX_EXPORTED_IMAGE_BASE64 + 65_536 }));
       }
     }
     if (error) recordError(span, error, call.content);
