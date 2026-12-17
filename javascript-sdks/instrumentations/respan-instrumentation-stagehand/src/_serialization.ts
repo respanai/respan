@@ -1,35 +1,22 @@
 /** Convert Stagehand values into the JSON shapes Respan renders. */
 
+import {
+  readDataProperty,
+  safeJsonStringify,
+  toJsonable,
+} from "@respan/respan-sdk";
 import { IMAGE_PLACEHOLDER, MAX_EXPORTED_IMAGE_BASE64 } from "./_constants.js";
 
 type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
-const MAX_DEPTH = 32;
 
 /** A JSON-safe copy: binary becomes its length, functions and classes their type. */
-export function jsonable(value: unknown, depth = 0): Json {
-  if (value === null || value === undefined) return null;
-  if (typeof value === "string" || typeof value === "boolean") return value;
-  if (typeof value === "number") return Number.isFinite(value) ? value : String(value);
-  if (typeof value === "bigint") return value.toString();
-  if (value instanceof Uint8Array) return { type: "bytes", length: value.byteLength };
-  if (typeof value !== "object") return { type: typeof value };
-  if (depth >= MAX_DEPTH) return { type: "object", truncated: true };
-  if (Array.isArray(value)) return value.map((item) => jsonable(item, depth + 1));
-  const proto = Object.getPrototypeOf(value);
-  if (proto !== Object.prototype && proto !== null) {
-    // zod schemas, Page / Locator instances, errors: never walk their internals.
-    if (value instanceof Error) return { type: value.name, message: value.message };
-    return { type: value.constructor?.name ?? "object" };
-  }
-  const out: Record<string, Json> = {};
-  for (const [key, item] of Object.entries(value)) {
-    if (item !== undefined) out[key] = jsonable(item, depth + 1);
-  }
-  return out;
+export function jsonable(value: unknown): Json {
+  const converted = toJsonable(value);
+  return (converted === undefined ? null : converted) as Json;
 }
 
 export function json(value: unknown): string {
-  return JSON.stringify(jsonable(value));
+  return safeJsonStringify(value);
 }
 
 export function imagePart(base64: string, mime: string, keep: boolean): Record<string, unknown> {
@@ -88,7 +75,7 @@ export function chatMessages(params: Block, keepImages: boolean): ChatMessage[] 
         role: "tool",
         tool_call_id: result.toolUseId,
         content: result.structuredContent
-          ? JSON.stringify(result.structuredContent)
+          ? safeJsonStringify(result.structuredContent)
           : flatten(contentParts(blocks(result.content), keepImages)),
       });
     }
@@ -108,7 +95,7 @@ export function toolCalls(items: Block[]): Block[] {
     .map((block) => ({
       id: block.id,
       type: "function",
-      function: { name: block.name, arguments: JSON.stringify(block.input ?? {}) },
+      function: { name: block.name, arguments: safeJsonStringify(block.input ?? {}) },
     }));
 }
 
@@ -117,7 +104,7 @@ export function completion(result: Block): ChatMessage {
   const items = blocks(result.content);
   const text =
     result.outputFormat === "json_schema" && result.structuredContent !== undefined
-      ? JSON.stringify(result.structuredContent)
+      ? safeJsonStringify(result.structuredContent)
       : items
           .filter((block) => block.type === "text")
           .map((block) => block.text)
@@ -132,12 +119,12 @@ export function completion(result: Block): ChatMessage {
 export function functions(tools: unknown): Block[] {
   if (!Array.isArray(tools)) return [];
   return tools.map((tool: Block) => ({
-    name: tool.name,
-    description: tool.description,
-    parameters: tool.inputSchema,
+    name: readDataProperty(tool, "name"),
+    description: readDataProperty(tool, "description"),
+    parameters: jsonable(readDataProperty(tool, "inputSchema")),
   }));
 }
 
 export function contentText(content: string | Block[]): string {
-  return typeof content === "string" ? content : JSON.stringify(content);
+  return typeof content === "string" ? content : safeJsonStringify(content);
 }

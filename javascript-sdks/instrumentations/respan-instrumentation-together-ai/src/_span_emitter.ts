@@ -6,7 +6,11 @@ import {
   type Context,
   type Span,
 } from "@opentelemetry/api";
-import { RespanSpanAttributes } from "@respan/respan-sdk";
+import {
+  RespanSpanAttributes,
+  isPlainObject,
+  readDataProperty,
+} from "@respan/respan-sdk";
 import { SpanAttributes } from "@traceloop/ai-semantic-conventions";
 import {
   ATTR_GEN_AI_PROMPT,
@@ -180,9 +184,12 @@ export function finishOperation(
           const outputs = Array.isArray(response?.choices)
             ? response.choices.map((choice: any) => {
                 const message = choice.message ?? {};
+                const serializedMessage = toSerializableValue(message);
                 return {
-                  ...toSerializableValue(message),
-                  role: message.role ?? "assistant",
+                  ...(isPlainObject(serializedMessage)
+                    ? serializedMessage
+                    : { content: serializedMessage }),
+                  role: readDataProperty(message, "role") ?? "assistant",
                 };
               })
             : [];

@@ -1,7 +1,11 @@
 import { trace, type Context, type Span } from "@opentelemetry/api";
 import type { ReadableSpan, SpanProcessor } from "@opentelemetry/sdk-trace-base";
 import { ATTR_GEN_AI_TOOL_CALL_ID } from "@opentelemetry/semantic-conventions/incubating";
-import { RespanSpanAttributes } from "@respan/respan-sdk";
+import {
+  RespanSpanAttributes,
+  readDataProperty,
+  shouldCaptureTraceContent,
+} from "@respan/respan-sdk";
 import {
   classifyN8nSpan,
   enrichEndedN8nSpan,
@@ -27,6 +31,8 @@ export class N8nSpanProcessor implements SpanProcessor {
   private readonly _openStructuralSpans = new Map<string, OpenStructuralSpan>();
   private readonly _openAiToolSpans = new Map<string, OpenAiToolSpan>();
   private readonly _aiToolSpanKeysByCall = new Map<string, string>();
+  private readonly _contentDisabled = new WeakSet<object>();
+  private readonly _contentDisabledKeys = new Set<string>();
 
   onStart(span: Span, parentContext: Context): void {
     try {
@@ -104,7 +110,19 @@ export class N8nSpanProcessor implements SpanProcessor {
         if (workflowName) this._workflowNamesByTraceId.set(traceId, workflowName);
       }
 
-      enrichLiveN8nSpan(spanLike, this._workflowNamesByTraceId.get(traceId));
+      const captureContent =
+        shouldCaptureTraceContent({ context: parentContext }) &&
+        readDataProperty(spanLike.attributes, "allow_trace_content") !== false;
+      if (!captureContent) {
+        this._contentDisabled.add(span as unknown as object);
+        if (spanKey) this._contentDisabledKeys.add(spanKey);
+      }
+
+      enrichLiveN8nSpan(
+        spanLike,
+        this._workflowNamesByTraceId.get(traceId),
+        captureContent,
+      );
     } catch (error) {
       warnTranslationFailure("onStart", error);
     }
@@ -117,7 +135,21 @@ export class N8nSpanProcessor implements SpanProcessor {
       const kind = classifyN8nSpan(span as unknown as N8nSpanLike);
       if (!kind) return;
 
-      enrichEndedN8nSpan(span, this._workflowNamesByTraceId.get(traceId));
+      const captureContent =
+        shouldCaptureTraceContent() &&
+        !this._contentDisabled.has(span as unknown as object) &&
+        !(spanKey && this._contentDisabledKeys.has(spanKey)) &&
+        readDataProperty(span.attributes, "allow_trace_content") !== false;
+      if (!captureContent) {
+        this._contentDisabled.add(span as unknown as object);
+        if (spanKey) this._contentDisabledKeys.add(spanKey);
+      }
+
+      enrichEndedN8nSpan(
+        span,
+        this._workflowNamesByTraceId.get(traceId),
+        captureContent,
+      );
       if (spanKey) {
         this._openLlmWrapperCandidates.delete(spanKey);
         this._openStructuralSpans.delete(spanKey);
@@ -135,7 +167,18 @@ export class N8nSpanProcessor implements SpanProcessor {
 
   prepareForExport(span: ReadableSpan): ReadableSpan {
     try {
-      return prepareN8nSpanForExport(span);
+      const spanKey = correlationKey(
+        span.spanContext().traceId,
+        span.spanContext().spanId,
+      );
+      const captureContent =
+        shouldCaptureTraceContent() &&
+        !this._contentDisabled.has(span as unknown as object) &&
+        !(spanKey && this._contentDisabledKeys.has(spanKey)) &&
+        readDataProperty(span.attributes, "allow_trace_content") !== false;
+      this._contentDisabled.delete(span as unknown as object);
+      if (spanKey) this._contentDisabledKeys.delete(spanKey);
+      return prepareN8nSpanForExport(span, captureContent);
     } catch (error) {
       warnTranslationFailure("prepareForExport", error);
       return sanitizeN8nSpanForFailSafeExport(span);
@@ -152,6 +195,7 @@ export class N8nSpanProcessor implements SpanProcessor {
     this._openStructuralSpans.clear();
     this._openAiToolSpans.clear();
     this._aiToolSpanKeysByCall.clear();
+    this._contentDisabledKeys.clear();
     return Promise.resolve();
   }
 

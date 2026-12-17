@@ -11,7 +11,17 @@ import {
   GEN_AI_OPERATION_NAME_VALUE_EXECUTE_TOOL,
   GEN_AI_OPERATION_NAME_VALUE_INVOKE_AGENT,
 } from "@opentelemetry/semantic-conventions/incubating";
-import { RespanLogType, RespanSpanAttributes } from "@respan/respan-sdk";
+import {
+  DEFAULT_MAX_ARRAY_LENGTH,
+  REDACTED_VALUE,
+  RespanLogType,
+  RespanSpanAttributes,
+  isPlainObject,
+  isProxyValue,
+  isSensitiveKey,
+  safeJsonStringify,
+  toJsonable,
+} from "@respan/respan-sdk";
 import { VERCEL_PARENT_SPANS, VERCEL_SPAN_CONFIG } from "../constants/index.js";
 
 export type SpanAttributes = Record<string, any>;
@@ -79,11 +89,16 @@ export function setMetadata(
     return;
   }
 
+  const safeValue = isSensitiveKey(key) ? REDACTED_VALUE : toJsonable(value);
+  if (safeValue === undefined) {
+    return;
+  }
+
   const attribute = RespanSpanAttributes.RESPAN_METADATA;
   const existing = safeJsonParse(attrs[attribute]);
   const metadata = isRecord(existing) ? { ...existing } : {};
   if (metadata[key] === undefined) {
-    metadata[key] = value;
+    metadata[key] = safeValue;
   }
   attrs[attribute] = safeJsonStr(metadata);
 
@@ -92,7 +107,7 @@ export function setMetadata(
   // respan.metadata.<key> attributes into the request-log metadata object.
   const flattenedAttribute = `${attribute}.${key}`;
   if (attrs[flattenedAttribute] === undefined) {
-    attrs[flattenedAttribute] = safeJsonStr(value);
+    attrs[flattenedAttribute] = safeJsonStr(safeValue);
   }
 }
 
@@ -106,61 +121,34 @@ export function setDefault(
   }
 }
 
+function eveJsonable(value: unknown): unknown {
+  if (isProxyValue(value)) {
+    return "<Proxy>";
+  }
+  if (types.isTypedArray(value)) {
+    if (Buffer.isBuffer(value)) {
+      const limit = Math.min(value.length, DEFAULT_MAX_ARRAY_LENGTH);
+      return {
+        type: "Buffer",
+        data: Array.from(Uint8Array.prototype.subarray.call(value, 0, limit)),
+      };
+    }
+    const arr = value as unknown as ArrayLike<number>;
+    const limit = Math.min(arr.length, DEFAULT_MAX_ARRAY_LENGTH);
+    const out: number[] = [];
+    for (let i = 0; i < limit; i += 1) {
+      const n = arr[i];
+      out.push(Number.isFinite(n) ? n : 0);
+    }
+    return out;
+  }
+  return toJsonable(value);
+}
+
 export function safeJsonStr(value: unknown): string {
   if (value === undefined) return "";
   if (typeof value === "string") return value;
-  try {
-    return JSON.stringify(dataSnapshot(value));
-  } catch {
-    return "[unavailable]";
-  }
-}
-
-/** Copy data without invoking caller getters, toJSON, or custom iterators. */
-function dataSnapshot(value: unknown, seen = new WeakSet<object>()): unknown {
-  if (typeof value === "function" || typeof value === "symbol")
-    return undefined;
-  if (value === null || typeof value !== "object")
-    return typeof value === "bigint" ? value.toString() : value;
-  if (types.isProxy(value)) return "[unavailable]";
-  if (seen.has(value)) return "[circular]";
-  seen.add(value);
-  try {
-    if (types.isDate(value)) return Date.prototype.toISOString.call(value);
-    if (Buffer.isBuffer(value))
-      return {
-        type: "Buffer",
-        data: Array.from(Uint8Array.prototype.values.call(value)),
-      };
-    if (types.isTypedArray(value))
-      return Array.from(Uint8Array.prototype.values.call(value));
-    if (types.isMap(value))
-      return Array.from(Map.prototype.entries.call(value), ([key, item]) => [
-        dataSnapshot(key, seen),
-        dataSnapshot(item, seen),
-      ]);
-    if (types.isSet(value))
-      return Array.from(Set.prototype.values.call(value), (item) =>
-        dataSnapshot(item, seen),
-      );
-    const descriptors = Object.getOwnPropertyDescriptors(value);
-    const result: Record<string, unknown> | unknown[] = Array.isArray(value)
-      ? []
-      : {};
-    for (const [key, descriptor] of Object.entries(descriptors)) {
-      if (descriptor.enumerable && "value" in descriptor) {
-        Object.defineProperty(result, key, {
-          value: dataSnapshot(descriptor.value, seen),
-          enumerable: true,
-          configurable: true,
-          writable: true,
-        });
-      }
-    }
-    return result;
-  } finally {
-    seen.delete(value);
-  }
+  return safeJsonStringify(eveJsonable(value));
 }
 
 /**
@@ -187,9 +175,9 @@ export function formatEmbeddingOutput(
 }
 
 export function safeJsonParse(value: unknown): unknown {
-  if (typeof value !== "string") return dataSnapshot(value);
+  if (typeof value !== "string") return eveJsonable(value);
   try {
-    return JSON.parse(value);
+    return toJsonable(JSON.parse(value));
   } catch {
     return value;
   }
@@ -214,12 +202,7 @@ function normalizeEmbeddingValue(value: unknown): unknown {
 }
 
 export function isRecord(value: unknown): value is Record<string, any> {
-  return (
-    value !== null &&
-    typeof value === "object" &&
-    !types.isProxy(value) &&
-    !Array.isArray(value)
-  );
+  return isPlainObject(value);
 }
 
 export function instrumentationScopeName(

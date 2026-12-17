@@ -27,7 +27,17 @@ import {
   ATTR_GEN_AI_USAGE_PROMPT_TOKENS,
   ATTR_HTTP_STATUS_CODE,
 } from "@opentelemetry/semantic-conventions/incubating";
-import { RespanLogType, RespanSpanAttributes } from "@respan/respan-sdk";
+import {
+  REDACTED_VALUE,
+  RespanLogType,
+  RespanSpanAttributes,
+  isPlainObject,
+  isSensitiveKey,
+  readDataProperty,
+  safeJsonStringify,
+  shouldCaptureTraceContent,
+  toJsonable,
+} from "@respan/respan-sdk";
 import { SpanAttributes } from "@traceloop/ai-semantic-conventions";
 import {
   AI_TELEMETRY_METADATA_PREFIX,
@@ -159,13 +169,15 @@ export function workflowNameFromSpan(span: N8nSpanLike): string | undefined {
 export function enrichLiveN8nSpan(
   span: Span & Partial<N8nSpanLike>,
   workflowName?: string,
+  captureContent?: boolean,
 ): N8nSpanKind | undefined {
   const mutable = span as Span & N8nSpanLike & { attributes: MutableAttributes };
   const kind = classifyN8nSpan(mutable);
   if (!kind) return undefined;
 
   const next = { ...mutable.attributes };
-  enrichAttributes(kind, mutable.name, next, workflowName);
+  const allowed = resolveCaptureContent(next, captureContent);
+  enrichAttributes(kind, mutable.name, next, workflowName, allowed);
 
   for (const [key, value] of Object.entries(next)) {
     if (value === undefined || mutable.attributes[key] === value) continue;
@@ -182,36 +194,48 @@ export function enrichLiveN8nSpan(
 export function enrichEndedN8nSpan(
   span: ReadableSpan,
   workflowName?: string,
+  captureContent?: boolean,
 ): N8nSpanKind | undefined {
   const kind = classifyN8nSpan(span as unknown as N8nSpanLike);
   if (!kind) return undefined;
 
   const attrs = (span as unknown as { attributes: MutableAttributes }).attributes;
-  enrichAttributes(kind, span.name, attrs, workflowName);
+  const allowed = resolveCaptureContent(attrs, captureContent);
+  enrichAttributes(kind, span.name, attrs, workflowName, allowed);
+  if (!allowed) stripContentAttributes(attrs);
   return kind;
 }
 
-export function prepareN8nSpanForExport(span: ReadableSpan): ReadableSpan {
+export function prepareN8nSpanForExport(
+  span: ReadableSpan,
+  captureContent?: boolean,
+): ReadableSpan {
   const kind = classifyN8nSpan(span as unknown as N8nSpanLike);
   if (!kind) return span;
 
   const attributes: MutableAttributes = { ...span.attributes };
+  const allowed = resolveCaptureContent(attributes, captureContent);
   enrichAttributes(
     kind,
     span.name,
     attributes,
     firstStringAttr(attributes, [SpanAttributes.TRACELOOP_WORKFLOW_NAME]),
+    allowed,
   );
   setBackendStatusCode(span, attributes);
-  promoteErrorMessage(span, attributes);
+  if (allowed) promoteErrorMessage(span, attributes);
   stripVendorAttributes(kind, attributes);
   stripOffContractAliases(attributes);
+  if (!allowed) stripContentAttributes(attributes);
 
-  return cloneReadableSpanForExport(
-    span,
-    attributes,
-    kind === "llm" ? stripAiSdkEvents(span.events) : span.events,
-  );
+  const events = !allowed
+    ? []
+    : kind === "llm"
+      ? stripAiSdkEvents(span.events)
+      : span.events;
+  const status = !allowed ? { code: span.status.code } : undefined;
+
+  return cloneReadableSpanForExport(span, attributes, events, status);
 }
 
 function promoteErrorMessage(span: ReadableSpan, attrs: MutableAttributes): void {
@@ -286,8 +310,9 @@ function enrichAttributes(
   spanName: string,
   attrs: MutableAttributes,
   inheritedWorkflowName?: string,
+  captureContent = true,
 ): void {
-  const metadata = collectN8nMetadata(attrs);
+  const metadata = collectN8nMetadata(attrs, captureContent);
   const workflowName =
     firstStringAttr(attrs, [N8N_ATTRIBUTES.workflowName, SpanAttributes.TRACELOOP_WORKFLOW_NAME]) ??
     inheritedWorkflowName;
@@ -326,9 +351,11 @@ function enrichAttributes(
       ]);
       if (threadId) setDefault(attrs, RespanSpanAttributes.RESPAN_THREADS_ID, threadId);
 
-      const prompt = attrs[ATTR_GEN_AI_PROMPT];
-      if (prompt !== undefined) {
-        setDefault(attrs, SpanAttributes.TRACELOOP_ENTITY_INPUT, jsonAttribute(prompt));
+      if (captureContent) {
+        const prompt = attrs[ATTR_GEN_AI_PROMPT];
+        if (prompt !== undefined) {
+          setDefault(attrs, SpanAttributes.TRACELOOP_ENTITY_INPUT, jsonAttribute(prompt));
+        }
       }
       break;
     }
@@ -341,22 +368,24 @@ function enrichAttributes(
       setDefault(attrs, SpanAttributes.TRACELOOP_ENTITY_PATH, workflowName ?? "");
       if (workflowName) setDefault(attrs, SpanAttributes.TRACELOOP_WORKFLOW_NAME, workflowName);
 
-      const args = attrs[ATTR_GEN_AI_TOOL_CALL_ARGUMENTS] ?? attrs["ai.toolCall.args"];
-      if (args !== undefined) {
-        setDefault(
-          attrs,
-          SpanAttributes.TRACELOOP_ENTITY_INPUT,
-          safeJson({ name: entityName, arguments: parseJsonValue(args) }),
-        );
-      }
+      if (captureContent) {
+        const args = attrs[ATTR_GEN_AI_TOOL_CALL_ARGUMENTS] ?? attrs["ai.toolCall.args"];
+        if (args !== undefined) {
+          setDefault(
+            attrs,
+            SpanAttributes.TRACELOOP_ENTITY_INPUT,
+            safeJson({ name: entityName, arguments: parseJsonValue(args) }),
+          );
+        }
 
-      const result = attrs[ATTR_GEN_AI_TOOL_CALL_RESULT] ?? attrs["ai.toolCall.result"];
-      if (result !== undefined) {
-        setDefault(
-          attrs,
-          SpanAttributes.TRACELOOP_ENTITY_OUTPUT,
-          safeJson(parseJsonValue(result)),
-        );
+        const result = attrs[ATTR_GEN_AI_TOOL_CALL_RESULT] ?? attrs["ai.toolCall.result"];
+        if (result !== undefined) {
+          setDefault(
+            attrs,
+            SpanAttributes.TRACELOOP_ENTITY_OUTPUT,
+            safeJson(parseJsonValue(result)),
+          );
+        }
       }
       break;
     }
@@ -370,7 +399,7 @@ function enrichAttributes(
       setDefault(attrs, SpanAttributes.TRACELOOP_ENTITY_PATH, workflowName ?? "");
       if (workflowName) setDefault(attrs, SpanAttributes.TRACELOOP_WORKFLOW_NAME, workflowName);
       setDefault(attrs, SpanAttributes.LLM_REQUEST_TYPE, RespanLogType.CHAT);
-      enrichAiSdkLlmAttributes(attrs);
+      enrichAiSdkLlmAttributes(attrs, captureContent);
       break;
     }
     case "memory": {
@@ -384,7 +413,7 @@ function enrichAttributes(
         workflowName ?? firstStringAttr(attrs, [ATTR_GEN_AI_AGENT_NAME]) ?? "",
       );
       if (workflowName) setDefault(attrs, SpanAttributes.TRACELOOP_WORKFLOW_NAME, workflowName);
-      enrichMemoryContent(attrs, operation);
+      if (captureContent) enrichMemoryContent(attrs, operation);
       break;
     }
   }
@@ -393,28 +422,33 @@ function enrichAttributes(
   mergeN8nMetadata(attrs, metadata);
 }
 
-function enrichAiSdkLlmAttributes(attrs: MutableAttributes): void {
+function enrichAiSdkLlmAttributes(
+  attrs: MutableAttributes,
+  captureContent = true,
+): void {
   const model = firstStringAttr(attrs, [ATTR_GEN_AI_REQUEST_MODEL, AI_MODEL_ID]);
   if (model) setDefault(attrs, ATTR_GEN_AI_REQUEST_MODEL, model);
 
   const system = normalizeSystem(attrs[ATTR_GEN_AI_SYSTEM] ?? attrs[AI_MODEL_PROVIDER]);
   if (system) attrs[ATTR_GEN_AI_SYSTEM] = system;
 
-  const prompt = normalizePromptMessages(attrs[AI_PROMPT_MESSAGES] ?? attrs[AI_PROMPT]);
-  if (prompt && prompt.length > 0) {
-    setDefault(attrs, SpanAttributes.TRACELOOP_ENTITY_INPUT, safeJson(prompt));
-    enrichIndexedMessages(attrs, SpanAttributes.LLM_PROMPTS, prompt);
-  }
+  if (captureContent) {
+    const prompt = normalizePromptMessages(attrs[AI_PROMPT_MESSAGES] ?? attrs[AI_PROMPT]);
+    if (prompt && prompt.length > 0) {
+      setDefault(attrs, SpanAttributes.TRACELOOP_ENTITY_INPUT, safeJson(prompt));
+      enrichIndexedMessages(attrs, SpanAttributes.LLM_PROMPTS, prompt);
+    }
 
-  const toolDefinitions = normalizeToolDefinitions(attrs[AI_PROMPT_TOOLS]);
-  if (toolDefinitions && toolDefinitions.length > 0) {
-    setDefault(attrs, SpanAttributes.LLM_REQUEST_FUNCTIONS, safeJson(toolDefinitions));
-  }
+    const toolDefinitions = normalizeToolDefinitions(attrs[AI_PROMPT_TOOLS]);
+    if (toolDefinitions && toolDefinitions.length > 0) {
+      setDefault(attrs, SpanAttributes.LLM_REQUEST_FUNCTIONS, safeJson(toolDefinitions));
+    }
 
-  const completion = completionMessage(attrs);
-  if (completion) {
-    setDefault(attrs, SpanAttributes.TRACELOOP_ENTITY_OUTPUT, safeJson(completion));
-    enrichIndexedMessages(attrs, SpanAttributes.LLM_COMPLETIONS, [completion]);
+    const completion = completionMessage(attrs);
+    if (completion) {
+      setDefault(attrs, SpanAttributes.TRACELOOP_ENTITY_OUTPUT, safeJson(completion));
+      enrichIndexedMessages(attrs, SpanAttributes.LLM_COMPLETIONS, [completion]);
+    }
   }
 
   const inputTokens = numberAttr(
@@ -685,21 +719,25 @@ function numberAttr(value: unknown): number | undefined {
   return Number.isFinite(parsed) ? parsed : undefined;
 }
 
-function collectN8nMetadata(attrs: Readonly<MutableAttributes>): Record<string, unknown> {
+function collectN8nMetadata(
+  attrs: Readonly<MutableAttributes>,
+  captureContent = true,
+): Record<string, unknown> {
   const metadata: Record<string, unknown> = {};
 
   for (const [key, value] of Object.entries(attrs)) {
     if (value === undefined) continue;
     if (key.startsWith(N8N_ATTRIBUTE_PREFIX)) {
-      metadata[key.slice(N8N_ATTRIBUTE_PREFIX.length)] = value;
+      const metaKey = key.slice(N8N_ATTRIBUTE_PREFIX.length);
+      metadata[metaKey] = sanitizeMetadataValue(metaKey, value);
     }
   }
 
   for (const key of N8N_AGENT_METADATA_KEYS) {
     const direct = attrs[key];
     const prefixed = attrs[`${AI_TELEMETRY_METADATA_PREFIX}${key}`];
-    if (direct !== undefined) metadata[key] = direct;
-    else if (prefixed !== undefined) metadata[key] = prefixed;
+    if (direct !== undefined) metadata[key] = sanitizeMetadataValue(key, direct);
+    else if (prefixed !== undefined) metadata[key] = sanitizeMetadataValue(key, prefixed);
   }
 
   const telemetryMetadata: Record<string, unknown> = {};
@@ -707,9 +745,7 @@ function collectN8nMetadata(attrs: Readonly<MutableAttributes>): Record<string, 
     if (value === undefined || !key.startsWith(AI_TELEMETRY_METADATA_PREFIX)) continue;
     const metadataKey = key.slice(AI_TELEMETRY_METADATA_PREFIX.length);
     if (!metadataKey || N8N_AGENT_METADATA_KEYS.some((known) => known === metadataKey)) continue;
-    telemetryMetadata[metadataKey] = isSensitiveMetadataKey(metadataKey)
-      ? REDACTED_METADATA_VALUE
-      : value;
+    telemetryMetadata[metadataKey] = sanitizeMetadataValue(metadataKey, value);
   }
   if (Object.keys(telemetryMetadata).length > 0) metadata.telemetry = telemetryMetadata;
 
@@ -718,19 +754,22 @@ function collectN8nMetadata(attrs: Readonly<MutableAttributes>): Record<string, 
   const toolCallId = attrs[ATTR_GEN_AI_TOOL_CALL_ID] ?? attrs["ai.toolCall.id"];
   if (toolCallId !== undefined) metadata.tool_call_id = toolCallId;
 
-  const memory: Record<string, unknown> = {};
-  for (const [key, value] of Object.entries(attrs)) {
-    if (value !== undefined && key.startsWith(N8N_MEMORY_ATTRIBUTE_PREFIX)) {
-      memory[key.slice(N8N_MEMORY_ATTRIBUTE_PREFIX.length)] = value;
+  if (captureContent) {
+    const memory: Record<string, unknown> = {};
+    for (const [key, value] of Object.entries(attrs)) {
+      if (value !== undefined && key.startsWith(N8N_MEMORY_ATTRIBUTE_PREFIX)) {
+        const memKey = key.slice(N8N_MEMORY_ATTRIBUTE_PREFIX.length);
+        memory[memKey] = sanitizeMetadataValue(memKey, value);
+      }
     }
+    const memoryOperation = stringAttr(attrs, ATTR_GEN_AI_OPERATION_NAME)?.toLowerCase();
+    if (memoryOperation && N8N_MEMORY_OPERATIONS.has(memoryOperation)) {
+      memory.operation = memoryOperation;
+      const agentName = stringAttr(attrs, ATTR_GEN_AI_AGENT_NAME);
+      if (agentName) memory.agent_name = agentName;
+    }
+    if (Object.keys(memory).length > 0) metadata.memory = memory;
   }
-  const memoryOperation = stringAttr(attrs, ATTR_GEN_AI_OPERATION_NAME)?.toLowerCase();
-  if (memoryOperation && N8N_MEMORY_OPERATIONS.has(memoryOperation)) {
-    memory.operation = memoryOperation;
-    const agentName = stringAttr(attrs, ATTR_GEN_AI_AGENT_NAME);
-    if (agentName) memory.agent_name = agentName;
-  }
-  if (Object.keys(memory).length > 0) metadata.memory = memory;
 
   const aiSdk: Record<string, unknown> = {};
   const aiOperation = attrs[AI_OPERATION_ID];
@@ -748,6 +787,25 @@ function collectN8nMetadata(attrs: Readonly<MutableAttributes>): Record<string, 
   if (Object.keys(aiSdk).length > 0) metadata.ai_sdk = aiSdk;
 
   return metadata;
+}
+
+function sanitizeMetadataValue(key: string, value: unknown): unknown {
+  if (isSensitiveMetadataKey(key)) {
+    return value === null ? null : REDACTED_METADATA_VALUE;
+  }
+  if (typeof value === "string") {
+    const trimmed = value.trim();
+    if (trimmed.startsWith("{") || trimmed.startsWith("[")) {
+      try {
+        const parsed = JSON.parse(trimmed) as unknown;
+        return toJsonable(parsed, { isSensitiveKey: isSensitiveMetadataKey });
+      } catch {
+        return value;
+      }
+    }
+    return value;
+  }
+  return toJsonable(value, { isSensitiveKey: isSensitiveMetadataKey });
 }
 
 function mergeN8nMetadata(attrs: MutableAttributes, n8nMetadata: Record<string, unknown>): void {
@@ -775,13 +833,16 @@ function mergeRecords(
 }
 
 function parseMetadata(value: unknown): Record<string, unknown> {
-  if (isRecord(value)) return { ...value };
+  if (isRecord(value)) {
+    return (toJsonable(value, { isSensitiveKey: isSensitiveMetadataKey }) as Record<string, unknown>) ?? {};
+  }
   if (typeof value !== "string" || value.trim() === "") return {};
 
   try {
     const parsed = JSON.parse(value) as unknown;
-    if (isRecord(parsed)) return { ...parsed };
-    return { value: parsed };
+    const sanitized = toJsonable(parsed, { isSensitiveKey: isSensitiveMetadataKey });
+    if (isRecord(sanitized)) return { ...sanitized };
+    return { value: sanitized };
   } catch {
     return { value };
   }
@@ -826,10 +887,43 @@ function stripOffContractAliases(attrs: MutableAttributes): void {
   for (const key of OFF_CONTRACT_ALIAS_KEYS) delete attrs[key];
 }
 
+function stripContentAttributes(attrs: MutableAttributes): void {
+  delete attrs[SpanAttributes.TRACELOOP_ENTITY_INPUT];
+  delete attrs[SpanAttributes.TRACELOOP_ENTITY_OUTPUT];
+  delete attrs[SpanAttributes.LLM_REQUEST_FUNCTIONS];
+  delete attrs[ATTR_ERROR_MESSAGE];
+  delete attrs[ATTR_GEN_AI_PROMPT];
+  for (const key of Object.keys(attrs)) {
+    if (
+      key.startsWith(`${SpanAttributes.LLM_PROMPTS}.`) ||
+      key.startsWith(`${SpanAttributes.LLM_COMPLETIONS}.`) ||
+      key.startsWith("gen_ai.input.") ||
+      key.startsWith("gen_ai.output.") ||
+      key === "gen_ai.system_instructions" ||
+      key.startsWith("gen_ai.tool.call.") ||
+      key === "gen_ai.tool.definitions" ||
+      key === "gen_ai.tool.description" ||
+      key.startsWith("exception.")
+    ) {
+      delete attrs[key];
+    }
+  }
+}
+
+function resolveCaptureContent(
+  attrs: Readonly<MutableAttributes>,
+  captureContent?: boolean,
+): boolean {
+  if (captureContent === false) return false;
+  if (readDataProperty(attrs, "allow_trace_content") === false) return false;
+  return shouldCaptureTraceContent();
+}
+
 function cloneReadableSpanForExport(
   span: ReadableSpan,
   attributes: MutableAttributes,
   events: ReadableSpan["events"],
+  status?: ReadableSpan["status"],
 ): ReadableSpan {
   const clone = Object.create(Object.getPrototypeOf(span));
   Object.assign(clone, span);
@@ -841,6 +935,13 @@ function cloneReadableSpanForExport(
   if (events !== span.events) {
     Object.defineProperty(clone, "events", {
       value: events,
+      enumerable: true,
+      configurable: true,
+    });
+  }
+  if (status !== undefined) {
+    Object.defineProperty(clone, "status", {
+      value: status,
       enumerable: true,
       configurable: true,
     });
@@ -900,8 +1001,8 @@ function stringAttr(attrs: Readonly<MutableAttributes>, key: string): string | u
 function jsonAttribute(value: unknown): string {
   if (typeof value === "string") {
     try {
-      JSON.parse(value);
-      return value;
+      const parsed = JSON.parse(value) as unknown;
+      return safeJson(parsed);
     } catch {
       return safeJson(value);
     }
@@ -919,18 +1020,15 @@ function parseJsonValue(value: unknown): unknown {
 }
 
 function safeJson(value: unknown): string {
-  try {
-    return JSON.stringify(value);
-  } catch {
-    return JSON.stringify(String(value));
-  }
+  return safeJsonStringify(value, { isSensitiveKey: isSensitiveMetadataKey });
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
+  return isPlainObject(value);
 }
 
 function isSensitiveMetadataKey(key: string): boolean {
+  if (isSensitiveKey(key)) return true;
   const normalized = key.toLowerCase().replace(/[^a-z0-9]+/g, "_");
   return (
     normalized.includes("api_key") ||

@@ -13,7 +13,11 @@ import {
   ATTR_HTTP_RESPONSE_STATUS_CODE,
   ATTR_ERROR_TYPE,
 } from "@opentelemetry/semantic-conventions/incubating";
-import { RespanSpanAttributes } from "@respan/respan-sdk";
+import {
+  RespanSpanAttributes,
+  isPlainObject,
+  safeJsonStringify,
+} from "@respan/respan-sdk";
 import { SpanAttributes } from "@traceloop/ai-semantic-conventions";
 import {
   INSTRUMENTATION_NAME,
@@ -62,7 +66,8 @@ export interface StreamState {
   usage?: any;
 }
 function json(value: unknown): string {
-  return JSON.stringify(value) ?? "";
+  if (value === undefined) return "";
+  return safeJsonStringify(value);
 }
 function put(attrs: Attributes, key: string, value: unknown): void {
   if (value !== undefined && value !== null) attrs[key] = value;
@@ -532,7 +537,7 @@ export function streamResultFromState(
   const content = Object.values(state.content ?? {}),
     tools = Object.values(state.tools ?? {});
   return {
-    ...state.finalResponse,
+    ...(isPlainObject(state.finalResponse) ? state.finalResponse : {}),
     ...state.usage,
     message: {
       role: "assistant",

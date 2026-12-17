@@ -8,7 +8,12 @@ import {
   ATTR_GEN_AI_USAGE_OUTPUT_TOKENS,
   GEN_AI_OPERATION_NAME_VALUE_INVOKE_AGENT,
 } from "@opentelemetry/semantic-conventions/incubating";
-import { RespanSpanAttributes } from "@respan/respan-sdk";
+import {
+  REDACTED_VALUE,
+  RespanSpanAttributes,
+  isSensitiveKey,
+  toJsonable,
+} from "@respan/respan-sdk";
 import {
   EVE_ATTRIBUTE_PREFIX,
   EVE_CHANNEL_KIND,
@@ -220,7 +225,9 @@ function collectAuthoredRuntimeContext(
       continue;
     }
 
-    const jsonValue = toJsonSafeValue(value);
+    const jsonValue = isSensitiveKey(contextKey)
+      ? REDACTED_VALUE
+      : toJsonSafeValue(value);
     if (jsonValue !== undefined) {
       runtimeContext[contextKey] = jsonValue;
     }
@@ -294,7 +301,7 @@ function toJsonSafeValue(value: unknown): unknown | undefined {
   }
 
   try {
-    return safeJsonParse(safeJsonStr(value));
+    return toJsonable(value);
   } catch {
     // Authored instrumentation must never be able to break span export.
     return undefined;

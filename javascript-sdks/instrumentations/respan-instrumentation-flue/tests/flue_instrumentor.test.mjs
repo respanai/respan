@@ -547,3 +547,50 @@ test("compatible owners share one official registration across original-owner de
     1,
   );
 });
+
+test("bounded serialization guards class instances, getters, cycles, deep nesting, and redacts credentials", async () => {
+  class SecretClient {
+    constructor() {
+      this.apiKey = "sk-secret";
+    }
+    get forbiddenGetter() {
+      throw new Error("getter must not be invoked");
+    }
+  }
+  const cyclic = { authorization: "Bearer flue-secret", client: new SecretClient() };
+  cyclic.self = cyclic;
+  let deep = { password: "pw-secret" };
+  for (let i = 0; i < 24; i += 1) deep = { child: deep };
+
+  const spans = await scenario({}, async (_native, instrumentor) => {
+    instrumentor.handleEvent({
+      type: "tool_start",
+      runId: "r1",
+      instanceId: "i1",
+      harness: "h1",
+      toolCallId: "tc1",
+      toolName: "risky",
+      args: { cyclic, deep, apiKey: "sk-arg-secret" },
+    });
+    instrumentor.handleEvent({
+      type: "tool",
+      runId: "r1",
+      instanceId: "i1",
+      harness: "h1",
+      toolCallId: "tc1",
+      toolName: "risky",
+      result: { token: "tok-secret", client: new SecretClient() },
+    });
+  });
+
+  const toolSpan = spans.find((s) => s.attributes["respan.entity.log_type"] === "tool");
+  assert.ok(toolSpan);
+  const raw = JSON.stringify(toolSpan.attributes);
+  for (const s of ["sk-secret", "flue-secret", "pw-secret", "sk-arg-secret", "tok-secret"]) {
+    assert.ok(!raw.includes(s), `secret leaked: ${s}`);
+  }
+  assert.ok(raw.includes("<SecretClient>"));
+  assert.ok(raw.includes("<Circular Object>"));
+  assert.ok(raw.includes("<Object>"));
+  assert.ok(raw.includes("[REDACTED]"));
+});

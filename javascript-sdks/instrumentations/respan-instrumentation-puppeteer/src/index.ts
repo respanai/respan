@@ -32,8 +32,13 @@ import {
   type Context,
   type Span,
 } from "@opentelemetry/api";
-import { RespanLogType, RespanSpanAttributes } from "@respan/respan-sdk";
-import { CONTEXT_KEY_ALLOW_TRACE_CONTENT, SpanAttributes, TraceloopSpanKindValues } from "@traceloop/ai-semantic-conventions";
+import {
+  RespanLogType,
+  RespanSpanAttributes,
+  safeJsonStringify,
+  shouldCaptureTraceContent,
+} from "@respan/respan-sdk";
+import { SpanAttributes, TraceloopSpanKindValues } from "@traceloop/ai-semantic-conventions";
 import {
   ACTION_METHODS,
   ATTR_API_NAME,
@@ -68,10 +73,11 @@ import {
   TRACING_MODULE,
   type ScreenshotOn,
 } from "./_constants.js";
-import { callInput, callOutput, jsonable, registerClasses } from "./_serialization.js";
+import { callInput, callOutput, jsonable, registerClasses, sanitizeUrl } from "./_serialization.js";
 import {
   flattenMetadata,
   imagePart,
+  mask,
   maskSpan,
   recordError,
   safely,
@@ -213,12 +219,10 @@ class Runtime {
   }
 
   contentAllowed(ctx: Context): boolean {
-    return (
-      this.captureContent &&
-      process.env.RESPAN_TRACE_CONTENT !== "false" &&
-      process.env.TRACELOOP_TRACE_CONTENT !== "false" &&
-      ctx.getValue(CONTEXT_KEY_ALLOW_TRACE_CONTENT) !== false
-    );
+    return shouldCaptureTraceContent({
+      traceContent: this.captureContent,
+      context: ctx,
+    });
   }
 
   patch(owner: any, key: string, wrap: (original: Fn) => Fn): void {
@@ -338,7 +342,7 @@ class Runtime {
     if (call.content) {
       const description = label === "locator" ? this.locators.get(call.self) : undefined;
       const credentials = COOKIE_METHODS.has(method) ? COOKIE_CREDENTIAL_KEY : CREDENTIAL_KEY;
-      const input = callInput(call.params, call.args, description ? { locator: description.locator } : undefined, credentials);
+      const input = callInput(call.params, call.args, description ? { locator: description.locator } : undefined, credentials, method);
       const textParam = TEXT_ENTRY_PARAMS[method];
       if (textParam && typeof input[textParam] === "string" && input[textParam]) {
         // Fail closed: a failed call, or a check that could not run or never saw the field, masks the text.
@@ -347,16 +351,19 @@ class Runtime {
           input[textParam] = MASKED_TEXT;
         }
       }
-      if (Object.keys(input).length) span.setAttribute(SpanAttributes.TRACELOOP_ENTITY_INPUT, JSON.stringify(input));
-      if (call.pageUrl) span.setAttribute(ATTR_PAGE_URL, call.pageUrl);
+      if (Object.keys(input).length) span.setAttribute(SpanAttributes.TRACELOOP_ENTITY_INPUT, safeJsonStringify(input));
+      if (call.pageUrl) {
+        const maskedUrl = mask(call.pageUrl, this.replacements(call.ctx, span.spanContext().traceId));
+        span.setAttribute(ATTR_PAGE_URL, sanitizeUrl(maskedUrl));
+      }
       if (call.title) span.setAttribute(ATTR_PAGE_TITLE, call.title);
       if (RECORDING_METHODS.has(method) && typeof (call.args[0] as Row | undefined)?.path === "string") {
         span.setAttribute(ATTR_RECORDING_PATH, (call.args[0] as Row).path);
       }
       if (!error) {
-        let output = callOutput(call.result, this.captureScreenshots, method === SCREENSHOT_METHOD, credentials);
+        let output = callOutput(call.result, this.captureScreenshots, method === SCREENSHOT_METHOD, credentials, method);
         if (call.screenshot) output = { ...(output !== undefined ? { result: output } : {}), screenshot: call.screenshot };
-        if (output !== undefined) span.setAttribute(SpanAttributes.TRACELOOP_ENTITY_OUTPUT, JSON.stringify(output));
+        if (output !== undefined) span.setAttribute(SpanAttributes.TRACELOOP_ENTITY_OUTPUT, safeJsonStringify(output));
       }
     }
     if (error) recordError(span, error, call.content);

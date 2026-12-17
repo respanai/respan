@@ -330,3 +330,66 @@ test("baseline: inside a Respan workflow the session nests and native RPC spans 
   assert.equal(root.parentSpanContext?.spanId, workflow.spanContext().spanId);
   for (const span of spans) assert.equal(span.attributes["rpc.system.name"], undefined, span.name);
 });
+
+test("bounded serialization guards class instances, getters, cycles, deep nesting, and redacts credentials", async () => {
+  const { json, jsonable } = await import("../dist/_serialization.js");
+  class SecretClient {
+    constructor() {
+      this.apiKey = "sk-secret";
+    }
+    get forbiddenGetter() {
+      throw new Error("getter must not be invoked");
+    }
+  }
+  const cyclic = { authorization: "Bearer stagehand-secret", client: new SecretClient() };
+  cyclic.self = cyclic;
+  let deep = { password: "pw-secret" };
+  for (let i = 0; i < 24; i += 1) deep = { child: deep };
+
+  assert.equal(jsonable(new SecretClient()), "<SecretClient>");
+  const serialized = json({ cyclic, deep, apiKey: "sk-arg-secret" });
+  for (const s of ["sk-secret", "stagehand-secret", "pw-secret", "sk-arg-secret"]) {
+    assert.ok(!serialized.includes(s), `secret leaked: ${s}`);
+  }
+  assert.ok(serialized.includes("<SecretClient>"));
+  assert.ok(serialized.includes("<Circular Object>"));
+  assert.ok(serialized.includes("<Object>"));
+  assert.ok(serialized.includes("[REDACTED]"));
+});
+
+test("trace-content opt-outs cover RESPAN/TRACELOOP env variants and CONTEXT_KEY_ALLOW_TRACE_CONTENT=false", async () => {
+  const { ROOT_CONTEXT } = await import("@opentelemetry/api");
+  const { CONTEXT_KEY_ALLOW_TRACE_CONTENT } = await import("@traceloop/ai-semantic-conventions");
+
+  const optedOut = ROOT_CONTEXT.setValue(CONTEXT_KEY_ALLOW_TRACE_CONTENT, false);
+  await context.with(optedOut, () =>
+    session(async (stagehand) => {
+      await stagehand.extract("CONTEXT_PRIVATE_INSTRUCTION", z.object({ extraction: z.string() }));
+    }),
+  );
+  const ctxSpans = await exported();
+  assertFullSession(ctxSpans);
+  for (const span of ctxSpans) {
+    assert.ok(!JSON.stringify(span.attributes).includes("CONTEXT_PRIVATE_INSTRUCTION"), span.name);
+  }
+
+  for (const envKey of ["RESPAN_TRACE_CONTENT", "TRACELOOP_TRACE_CONTENT"]) {
+    const previous = process.env[envKey];
+    try {
+      for (const value of ["0", "false", "no", "off", "FALSE"]) {
+        process.env[envKey] = value;
+        await session(async (stagehand) => {
+          await stagehand.extract("ENV_PRIVATE_INSTRUCTION", z.object({ extraction: z.string() }));
+        });
+        const envSpans = await exported();
+        assertFullSession(envSpans);
+        for (const span of envSpans) {
+          assert.ok(!JSON.stringify(span.attributes).includes("ENV_PRIVATE_INSTRUCTION"), `${envKey}=${value} ${span.name}`);
+        }
+      }
+    } finally {
+      if (previous === undefined) delete process.env[envKey];
+      else process.env[envKey] = previous;
+    }
+  }
+});

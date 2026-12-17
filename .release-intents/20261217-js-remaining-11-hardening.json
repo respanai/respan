@@ -1,0 +1,16 @@
+{
+  "summary": "Adopt bounded, redacting serialization and unified trace-content opt-out checks across the remaining 11 JavaScript instrumentation packages",
+  "packages": {
+    "@respan/instrumentation-pydantic-ai": "patch",
+    "@respan/instrumentation-stagehand": "patch",
+    "@respan/instrumentation-n8n": "patch",
+    "@respan/instrumentation-beeai": "patch",
+    "@respan/instrumentation-eve": "patch",
+    "@respan/instrumentation-azure-openai": "patch",
+    "@respan/instrumentation-cohere": "patch",
+    "@respan/instrumentation-together-ai": "patch",
+    "@respan/instrumentation-vertexai": "patch",
+    "@respan/instrumentation-puppeteer": "patch",
+    "@respan/instrumentation-flue": "patch"
+  }
+}

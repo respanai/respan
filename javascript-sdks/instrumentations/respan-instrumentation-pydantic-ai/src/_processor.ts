@@ -3,7 +3,14 @@ import type {
   ReadableSpan,
   SpanProcessor,
 } from "@opentelemetry/sdk-trace-base";
-import { RespanLogType } from "@respan/respan-sdk";
+import {
+  RespanLogType,
+  isPlainObject,
+  readDataProperty,
+  safeJsonStringify,
+  shouldCaptureTraceContent,
+  toJsonable,
+} from "@respan/respan-sdk";
 import {
   GEN_AI_COMPLETION_PREFIX,
   GEN_AI_PROMPT_PREFIX,
@@ -70,6 +77,7 @@ type SpanAttributesRecord = Record<string, any>;
 export interface PydanticAISpanProcessorOptions {
   includeNativeSpans?: boolean;
   includeOpenInferenceSpans?: boolean;
+  captureContent?: boolean;
 }
 
 const RESPAN_LOG_METHOD_TS_TRACING = "ts_tracing";
@@ -124,23 +132,53 @@ const LLM_CANONICAL_PREFIXES = [
 
 export class PydanticAISpanProcessor implements SpanProcessor {
   private readonly _options: Required<PydanticAISpanProcessorOptions>;
+  private readonly _contentDisabled = new WeakSet<object>();
+  private readonly _contentDisabledKeys = new Set<string>();
 
   constructor(options: PydanticAISpanProcessorOptions = {}) {
     this._options = {
       includeNativeSpans: options.includeNativeSpans ?? true,
       includeOpenInferenceSpans: options.includeOpenInferenceSpans ?? true,
+      captureContent: options.captureContent ?? true,
     };
   }
 
-  onStart(_span: Span, _parentContext: Context): void {
-    // Translation happens on ended spans so output and usage are complete.
+  onStart(span: Span, parentContext: Context): void {
+    const attrs = getMutableAttributes(span as unknown as ReadableSpan);
+    if (
+      !this._options.captureContent ||
+      !shouldCaptureTraceContent({ context: parentContext }) ||
+      readDataProperty(attrs, "allow_trace_content") === false
+    ) {
+      this._contentDisabled.add(span as unknown as object);
+      const spanKey = getSpanKey(span);
+      if (spanKey) {
+        this._contentDisabledKeys.add(spanKey);
+      }
+      if (attrs) {
+        stripContentAttrs(attrs);
+      }
+    }
   }
 
   onEnd(span: ReadableSpan): void {
-    enrichPydanticAISpan(span, this._options);
+    const spanKey = getSpanKey(span);
+    const attrs = getMutableAttributes(span);
+    const captureContent =
+      this._options.captureContent &&
+      shouldCaptureTraceContent() &&
+      !this._contentDisabled.has(span as unknown as object) &&
+      !(spanKey && this._contentDisabledKeys.has(spanKey)) &&
+      readDataProperty(attrs, "allow_trace_content") !== false;
+    this._contentDisabled.delete(span as unknown as object);
+    if (spanKey) {
+      this._contentDisabledKeys.delete(spanKey);
+    }
+    enrichPydanticAISpan(span, { ...this._options, captureContent });
   }
 
   shutdown(): Promise<void> {
+    this._contentDisabledKeys.clear();
     return Promise.resolve();
   }
 
@@ -162,6 +200,10 @@ export function enrichPydanticAISpan(
     includeNativeSpans: options.includeNativeSpans ?? true,
     includeOpenInferenceSpans: options.includeOpenInferenceSpans ?? true,
   };
+  const captureContent =
+    options.captureContent !== false &&
+    shouldCaptureTraceContent() &&
+    readDataProperty(attrs, "allow_trace_content") !== false;
 
   const scopeName = getInstrumentationScopeName(span);
 
@@ -169,9 +211,12 @@ export function enrichPydanticAISpan(
     resolvedOptions.includeOpenInferenceSpans &&
     isPydanticAIOpenInferenceSpan(span, attrs, scopeName)
   ) {
-    const logType = enrichOpenInferenceSpan(span, attrs);
+    const logType = enrichOpenInferenceSpan(span, attrs, captureContent);
     if (logType) {
-      replaceSpanAttributes(span, stripRawAttrs(attrs, logType, "openinference"));
+      replaceSpanAttributes(
+        span,
+        stripRawAttrs(attrs, logType, "openinference", captureContent),
+      );
     }
     return;
   }
@@ -180,9 +225,12 @@ export function enrichPydanticAISpan(
     resolvedOptions.includeNativeSpans &&
     isPydanticAINativeSpan(span, attrs, scopeName)
   ) {
-    const logType = enrichNativePydanticAISpan(span, attrs);
+    const logType = enrichNativePydanticAISpan(span, attrs, captureContent);
     if (logType) {
-      replaceSpanAttributes(span, stripRawAttrs(attrs, logType, "native"));
+      replaceSpanAttributes(
+        span,
+        stripRawAttrs(attrs, logType, "native", captureContent),
+      );
     }
     return;
   }
@@ -237,6 +285,7 @@ export function isPydanticAIOpenInferenceSpan(
 function enrichNativePydanticAISpan(
   span: ReadableSpan,
   attrs: SpanAttributesRecord,
+  captureContent: boolean,
 ): RespanLogType | undefined {
   const logType = extractNativeLogType(span, attrs);
   if (!logType) {
@@ -245,20 +294,20 @@ function enrichNativePydanticAISpan(
 
   switch (logType) {
     case RespanLogType.CHAT:
-      enrichNativeChatSpan(span, attrs);
+      enrichNativeChatSpan(span, attrs, captureContent);
       break;
     case RespanLogType.EMBEDDING:
     case RespanLogType.TEXT:
       enrichNativeModelSpan(span, attrs, logType);
       break;
     case RespanLogType.TOOL:
-      enrichNativeToolSpan(span, attrs);
+      enrichNativeToolSpan(span, attrs, captureContent);
       break;
     case RespanLogType.AGENT:
-      enrichNativeAgentSpan(span, attrs);
+      enrichNativeAgentSpan(span, attrs, captureContent);
       break;
     case RespanLogType.TASK:
-      enrichNativeTaskSpan(span, attrs);
+      enrichNativeTaskSpan(span, attrs, captureContent);
       break;
     default:
       return undefined;
@@ -271,6 +320,7 @@ function enrichNativePydanticAISpan(
 function enrichOpenInferenceSpan(
   span: ReadableSpan,
   attrs: SpanAttributesRecord,
+  captureContent: boolean,
 ): RespanLogType | undefined {
   const oiKind = String(attrs[OI_SPAN_KIND] ?? "").toUpperCase();
   const logType = OIKindToLogType[oiKind] ?? RespanLogType.TASK;
@@ -279,11 +329,13 @@ function enrichOpenInferenceSpan(
 
   setCommonAttrs(attrs, logType, entityName, entityPath);
 
-  if (attrs[OI_INPUT_VALUE] !== undefined) {
-    attrs[TRACELOOP_ENTITY_INPUT] = jsonString(attrs[OI_INPUT_VALUE]);
-  }
-  if (attrs[OI_OUTPUT_VALUE] !== undefined) {
-    attrs[TRACELOOP_ENTITY_OUTPUT] = jsonString(attrs[OI_OUTPUT_VALUE]);
+  if (captureContent) {
+    if (attrs[OI_INPUT_VALUE] !== undefined) {
+      attrs[TRACELOOP_ENTITY_INPUT] = jsonString(parseMaybeJson(attrs[OI_INPUT_VALUE]));
+    }
+    if (attrs[OI_OUTPUT_VALUE] !== undefined) {
+      attrs[TRACELOOP_ENTITY_OUTPUT] = jsonString(parseMaybeJson(attrs[OI_OUTPUT_VALUE]));
+    }
   }
 
   const model = stringValue(attrs[OI_LLM_MODEL_NAME]);
@@ -311,16 +363,18 @@ function enrichOpenInferenceSpan(
   }
 
   if (logType === RespanLogType.CHAT) {
-    oiMessagesToCanonical(attrs, "llm.input_messages.", GEN_AI_PROMPT_PREFIX);
-    oiMessagesToCanonical(
-      attrs,
-      "llm.output_messages.",
-      GEN_AI_COMPLETION_PREFIX,
-    );
-    mapOpenInferenceInvocationParameters(attrs);
-    if (attrs[OI_LLM_TOOLS] !== undefined) {
-      attrs[LLM_REQUEST_FUNCTIONS] = jsonString(parseMaybeJson(attrs[OI_LLM_TOOLS]));
+    if (captureContent) {
+      oiMessagesToCanonical(attrs, "llm.input_messages.", GEN_AI_PROMPT_PREFIX);
+      oiMessagesToCanonical(
+        attrs,
+        "llm.output_messages.",
+        GEN_AI_COMPLETION_PREFIX,
+      );
+      if (attrs[OI_LLM_TOOLS] !== undefined) {
+        attrs[LLM_REQUEST_FUNCTIONS] = jsonString(parseMaybeJson(attrs[OI_LLM_TOOLS]));
+      }
     }
+    mapOpenInferenceInvocationParameters(attrs);
   }
 
   if (logType === RespanLogType.WORKFLOW) {
@@ -377,31 +431,34 @@ function extractNativeLogType(
 function enrichNativeChatSpan(
   span: ReadableSpan,
   attrs: SpanAttributesRecord,
+  captureContent: boolean,
 ): void {
   const entityName = span.name || "pydantic_ai.chat";
   setCommonAttrs(attrs, RespanLogType.CHAT, entityName, entityName);
   attrs[LLM_REQUEST_TYPE] = RespanLogType.CHAT;
   setModelAndProviderAttrs(attrs);
 
-  const inputMessages = extractMessages(attrs, PYDANTIC_AI_INPUT_MESSAGES);
-  const outputMessages = extractMessages(attrs, PYDANTIC_AI_OUTPUT_MESSAGES);
-  if (inputMessages?.length) {
-    attrs[TRACELOOP_ENTITY_INPUT] = safeJson(inputMessages);
-    setIndexedMessages(attrs, GEN_AI_PROMPT_PREFIX, inputMessages, "user");
-  }
-  if (outputMessages?.length) {
-    attrs[TRACELOOP_ENTITY_OUTPUT] = safeJson(outputMessages);
-    setIndexedMessages(
-      attrs,
-      GEN_AI_COMPLETION_PREFIX,
-      outputMessages,
-      "assistant",
-    );
-  }
+  if (captureContent) {
+    const inputMessages = extractMessages(attrs, PYDANTIC_AI_INPUT_MESSAGES);
+    const outputMessages = extractMessages(attrs, PYDANTIC_AI_OUTPUT_MESSAGES);
+    if (inputMessages?.length) {
+      attrs[TRACELOOP_ENTITY_INPUT] = safeJson(inputMessages);
+      setIndexedMessages(attrs, GEN_AI_PROMPT_PREFIX, inputMessages, "user");
+    }
+    if (outputMessages?.length) {
+      attrs[TRACELOOP_ENTITY_OUTPUT] = safeJson(outputMessages);
+      setIndexedMessages(
+        attrs,
+        GEN_AI_COMPLETION_PREFIX,
+        outputMessages,
+        "assistant",
+      );
+    }
 
-  const tools = extractTools(attrs);
-  if (tools?.length) {
-    attrs[LLM_REQUEST_FUNCTIONS] = safeJson(tools);
+    const tools = extractTools(attrs);
+    if (tools?.length) {
+      attrs[LLM_REQUEST_FUNCTIONS] = safeJson(tools);
+    }
   }
 
   setUsageAttrs(attrs, extractNativeUsage(attrs));
@@ -422,6 +479,7 @@ function enrichNativeModelSpan(
 function enrichNativeToolSpan(
   span: ReadableSpan,
   attrs: SpanAttributesRecord,
+  captureContent: boolean,
 ): void {
   const toolName =
     stringValue(attrs[PYDANTIC_AI_TOOL_NAME]) ??
@@ -429,25 +487,28 @@ function enrichNativeToolSpan(
     "pydantic_ai.tool";
   setCommonAttrs(attrs, RespanLogType.TOOL, toolName, toolName);
 
-  const rawArguments =
-    attrs[PYDANTIC_AI_TOOL_CALL_ARGUMENTS] ??
-    attrs[PYDANTIC_AI_LEGACY_TOOL_ARGUMENTS];
-  attrs[TRACELOOP_ENTITY_INPUT] = safeJson({
-    name: toolName,
-    arguments: toSerializableValue(parseMaybeJson(rawArguments ?? {})),
-  });
+  if (captureContent) {
+    const rawArguments =
+      attrs[PYDANTIC_AI_TOOL_CALL_ARGUMENTS] ??
+      attrs[PYDANTIC_AI_LEGACY_TOOL_ARGUMENTS];
+    attrs[TRACELOOP_ENTITY_INPUT] = safeJson({
+      name: toolName,
+      arguments: toJsonable(parseMaybeJson(rawArguments ?? {})),
+    });
 
-  const rawResult =
-    attrs[PYDANTIC_AI_TOOL_CALL_RESULT] ??
-    attrs[PYDANTIC_AI_LEGACY_TOOL_RESULT];
-  if (rawResult !== undefined) {
-    attrs[TRACELOOP_ENTITY_OUTPUT] = jsonString(parseMaybeJson(rawResult));
+    const rawResult =
+      attrs[PYDANTIC_AI_TOOL_CALL_RESULT] ??
+      attrs[PYDANTIC_AI_LEGACY_TOOL_RESULT];
+    if (rawResult !== undefined) {
+      attrs[TRACELOOP_ENTITY_OUTPUT] = jsonString(parseMaybeJson(rawResult));
+    }
   }
 }
 
 function enrichNativeAgentSpan(
   span: ReadableSpan,
   attrs: SpanAttributesRecord,
+  captureContent: boolean,
 ): void {
   const agentName =
     stringValue(attrs[PYDANTIC_AI_AGENT_NAME]) ??
@@ -456,28 +517,31 @@ function enrichNativeAgentSpan(
   setCommonAttrs(attrs, RespanLogType.AGENT, agentName, agentName);
   attrs[TRACELOOP_WORKFLOW_NAME] = agentName;
 
-  const inputMessages = extractMessages(attrs, PYDANTIC_AI_INPUT_MESSAGES);
-  if (inputMessages?.length) {
-    attrs[TRACELOOP_ENTITY_INPUT] = safeJson(inputMessages);
-  }
+  if (captureContent) {
+    const inputMessages = extractMessages(attrs, PYDANTIC_AI_INPUT_MESSAGES);
+    if (inputMessages?.length) {
+      attrs[TRACELOOP_ENTITY_INPUT] = safeJson(inputMessages);
+    }
 
-  const finalResult = attrs[PYDANTIC_AI_FINAL_RESULT];
-  const outputMessages = extractMessages(attrs, PYDANTIC_AI_OUTPUT_MESSAGES);
-  if (finalResult !== undefined) {
-    attrs[TRACELOOP_ENTITY_OUTPUT] = jsonString(parseMaybeJson(finalResult));
-  } else if (outputMessages?.length) {
-    attrs[TRACELOOP_ENTITY_OUTPUT] = safeJson(outputMessages);
-  }
+    const finalResult = attrs[PYDANTIC_AI_FINAL_RESULT];
+    const outputMessages = extractMessages(attrs, PYDANTIC_AI_OUTPUT_MESSAGES);
+    if (finalResult !== undefined) {
+      attrs[TRACELOOP_ENTITY_OUTPUT] = jsonString(parseMaybeJson(finalResult));
+    } else if (outputMessages?.length) {
+      attrs[TRACELOOP_ENTITY_OUTPUT] = safeJson(outputMessages);
+    }
 
-  const tools = extractTools(attrs);
-  if (tools?.length) {
-    attrs[LLM_REQUEST_FUNCTIONS] = safeJson(tools);
+    const tools = extractTools(attrs);
+    if (tools?.length) {
+      attrs[LLM_REQUEST_FUNCTIONS] = safeJson(tools);
+    }
   }
 }
 
 function enrichNativeTaskSpan(
   span: ReadableSpan,
   attrs: SpanAttributesRecord,
+  captureContent: boolean,
 ): void {
   const taskName =
     span.name === PYDANTIC_AI_RUNNING_TOOLS_SPAN_NAME
@@ -485,9 +549,11 @@ function enrichNativeTaskSpan(
       : span.name || "pydantic_ai.task";
   setCommonAttrs(attrs, RespanLogType.TASK, taskName, taskName);
 
-  const toolNames = extractToolNames(attrs);
-  if (toolNames?.length) {
-    attrs[TRACELOOP_ENTITY_INPUT] = safeJson({ tools: toolNames });
+  if (captureContent) {
+    const toolNames = extractToolNames(attrs);
+    if (toolNames?.length) {
+      attrs[TRACELOOP_ENTITY_INPUT] = safeJson({ tools: toolNames });
+    }
   }
 }
 
@@ -695,7 +761,7 @@ function normalizeToolDefinitions(value: unknown): Array<Record<string, any>> {
       parsedItem.parameters_json_schema ??
       parsedItem.input_schema;
     if (parameters !== undefined) {
-      functionPayload.parameters = toSerializableValue(parameters);
+      functionPayload.parameters = toJsonable(parameters);
     }
     const strict = existingFunction?.strict ?? parsedItem.strict;
     if (strict !== undefined) {
@@ -904,10 +970,29 @@ function toolCallsFromOpenInferenceBucket(
     .filter((call) => call.function.name);
 }
 
+function stripContentAttrs(attrs: SpanAttributesRecord): void {
+  delete attrs[TRACELOOP_ENTITY_INPUT];
+  delete attrs[TRACELOOP_ENTITY_OUTPUT];
+  delete attrs[LLM_REQUEST_FUNCTIONS];
+  delete attrs["gen_ai.system_instructions"];
+  delete attrs["gen_ai.tool.description"];
+  delete attrs["error.message"];
+  for (const key of Object.keys(attrs)) {
+    if (
+      key.startsWith(`${GEN_AI_PROMPT_PREFIX}.`) ||
+      key.startsWith(`${GEN_AI_COMPLETION_PREFIX}.`) ||
+      key.startsWith("exception.")
+    ) {
+      delete attrs[key];
+    }
+  }
+}
+
 function stripRawAttrs(
   attrs: SpanAttributesRecord,
   logType: RespanLogType,
   source: "native" | "openinference",
+  captureContent: boolean,
 ): SpanAttributesRecord {
   const stripped: SpanAttributesRecord = {};
   const rawExact = source === "native" ? PYDANTIC_AI_RAW_EXACT_ATTRS : OI_RAW_EXACT_ATTRS;
@@ -931,7 +1016,15 @@ function stripRawAttrs(
     }
     stripped[key] = value;
   }
+  if (!captureContent) {
+    stripContentAttrs(stripped);
+  }
   return stripped;
+}
+
+function getSpanKey(span: { spanContext?: () => { traceId?: string; spanId?: string } }): string | undefined {
+  const sc = typeof span.spanContext === "function" ? span.spanContext() : undefined;
+  return sc?.traceId && sc?.spanId ? `${sc.traceId}:${sc.spanId}` : undefined;
 }
 
 function isLlmOnlyCanonicalAttr(key: string): boolean {
@@ -1017,55 +1110,13 @@ function jsonString(value: unknown): string {
 }
 
 function safeJson(value: unknown): string {
-  try {
-    return JSON.stringify(toSerializableValue(value));
-  } catch {
-    return String(value);
-  }
-}
-
-function toSerializableValue(value: unknown): unknown {
-  if (value === undefined || value === null) {
-    return value;
-  }
-  if (
-    typeof value === "string" ||
-    typeof value === "number" ||
-    typeof value === "boolean"
-  ) {
-    return value;
-  }
-  if (typeof value === "bigint") {
-    return value.toString();
-  }
-  if (value instanceof Date) {
-    return value.toISOString();
-  }
-  if (Array.isArray(value)) {
-    return value.map((item) => toSerializableValue(item));
-  }
-  if (isRecord(value)) {
-    if (typeof value.toJSON === "function") {
-      try {
-        return toSerializableValue(value.toJSON());
-      } catch {
-        // Fall through to structural copy.
-      }
-    }
-    return Object.fromEntries(
-      Object.entries(value).map(([key, item]) => [
-        key,
-        toSerializableValue(item),
-      ]),
-    );
-  }
-  return String(value);
+  return safeJsonStringify(value);
 }
 
 function contentToValue(value: unknown): unknown {
   const parsed = parseMaybeJson(value);
   const text = extractText(parsed);
-  return text ?? toSerializableValue(parsed);
+  return text ?? toJsonable(parsed);
 }
 
 function messageContentAttrValue(value: unknown): string {
@@ -1085,14 +1136,17 @@ function extractText(value: unknown): string | undefined {
       : undefined;
   }
   if (isRecord(parsed)) {
-    if (typeof parsed.text === "string") {
-      return parsed.text;
+    const textVal = readDataProperty(parsed, "text");
+    if (typeof textVal === "string") {
+      return textVal;
     }
-    if (parsed.type === "text" && typeof parsed.content === "string") {
-      return parsed.content;
+    const typeVal = readDataProperty(parsed, "type");
+    const contentVal = readDataProperty(parsed, "content");
+    if (typeVal === "text" && typeof contentVal === "string") {
+      return contentVal;
     }
-    if (typeof parsed.content === "string") {
-      return parsed.content;
+    if (typeof contentVal === "string") {
+      return contentVal;
     }
   }
   return undefined;
@@ -1120,5 +1174,5 @@ function stringValue(value: unknown): string | undefined {
 }
 
 function isRecord(value: unknown): value is Record<string, any> {
-  return Boolean(value) && typeof value === "object" && !Array.isArray(value);
+  return isPlainObject(value);
 }

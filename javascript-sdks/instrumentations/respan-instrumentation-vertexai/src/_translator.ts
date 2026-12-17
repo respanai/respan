@@ -1,4 +1,8 @@
-import { types } from "node:util";
+import {
+  isProxyValue,
+  safeJsonStringify,
+  toJsonable,
+} from "@respan/respan-sdk";
 import {
   ARGS_KEY,
   ASSISTANT_ROLE,
@@ -55,48 +59,21 @@ export interface VertexAIRequestPayload {
 }
 
 export function safeJson(value: unknown): string {
-  try {
-    return JSON.stringify(value, (_key, innerValue) =>
-      typeof innerValue === "bigint" ? innerValue.toString() : innerValue,
-    );
-  } catch {
-    return String(value);
-  }
+  return safeJsonStringify(value);
 }
 
-export function toSerializableValue(
-  value: any,
-  seen = new WeakSet<object>(),
-): any {
-  if (
-    value === null ||
-    value === undefined ||
-    typeof value === "string" ||
-    typeof value === "boolean" ||
-    typeof value === "number"
-  )
-    return value;
-  if (typeof value === "bigint") return value.toString();
-  if (typeof value !== "object" || types.isProxy(value)) return undefined;
-  if (seen.has(value)) return "[Circular]";
-  seen.add(value);
-  const result: any = Array.isArray(value) ? [] : {};
-  for (const key of Object.keys(value)) {
-    const d = Object.getOwnPropertyDescriptor(value, key);
-    if (d && "value" in d && typeof d.value !== "function")
-      result[key] = toSerializableValue(d.value, seen);
-  }
-  seen.delete(value);
-  return result;
+export function toSerializableValue(value: any): any {
+  return toJsonable(value);
 }
 
 export function toJsonAttr(value: unknown): string {
   if (typeof value === "string") return value;
-  return safeJson(toSerializableValue(value));
+  return safeJsonStringify(value);
 }
 
 function getField(value: any, ...names: string[]): any {
-  if (value === undefined || value === null) return undefined;
+  if (value === undefined || value === null || isProxyValue(value))
+    return undefined;
   for (const name of names) {
     if (typeof value === "object" && name in value) {
       return value[name];

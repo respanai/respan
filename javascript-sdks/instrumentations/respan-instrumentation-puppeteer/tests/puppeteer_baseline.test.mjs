@@ -439,3 +439,95 @@ test("baseline: errors carry `Type: message` and the span is marked failed", { s
   assert.match(wait.status.message, /^TimeoutError: Waiting for selector `#missing` failed/);
   assert.equal(wait.events[0].attributes["exception.type"], "TimeoutError");
 });
+
+test("bounded serialization redacts headers/URLs and guards class instances, getters, cycles, and deep nesting", async () => {
+  const { callInput, callOutput, jsonable, sanitizeUrl } = await import("../dist/_serialization.js");
+  const { CREDENTIAL_KEY } = await import("../dist/_constants.js");
+
+  class SecretClient {
+    constructor() {
+      this.apiKey = "sk-secret";
+    }
+    get forbiddenGetter() {
+      throw new Error("getter must not be invoked");
+    }
+  }
+  assert.equal(jsonable(new SecretClient()), "<SecretClient>");
+
+  const cyclic = { authorization: "Bearer pptr-secret", client: new SecretClient() };
+  cyclic.self = cyclic;
+  let deep = { password: "pw-secret" };
+  for (let i = 0; i < 24; i += 1) deep = { child: deep };
+
+  const serialized = JSON.stringify(jsonable({ cyclic, deep, apiKey: "sk-arg-secret" }));
+  for (const s of ["sk-secret", "pptr-secret", "pw-secret", "sk-arg-secret"]) {
+    assert.ok(!serialized.includes(s), `secret leaked: ${s}`);
+  }
+  assert.ok(serialized.includes("<SecretClient>"));
+  assert.ok(serialized.includes("<Circular Object>"));
+  assert.ok(serialized.includes("<Object>"));
+  assert.ok(serialized.includes("[REDACTED]"));
+
+  for (const key of [
+    "authorization",
+    "x-api-key",
+    "x-auth-token",
+    "x-access-token",
+    "x-csrf-token",
+    "x-amz-security-token",
+    "x-goog-api-key",
+    "ocp-apim-subscription-key",
+    "x-vault-token",
+    "accessToken",
+    "refreshToken",
+    "jwt",
+  ]) {
+    assert.ok(CREDENTIAL_KEY.test(key), `CREDENTIAL_KEY should match ${key}`);
+  }
+
+  const headerInput = callInput(
+    ["headers"],
+    [
+      [
+        { name: "Authorization", value: "Bearer hdr-secret-1" },
+        { name: "X-CSRF-Token", value: "csrf-secret-2" },
+        { name: "Accept", value: "application/json" },
+      ],
+    ],
+    undefined,
+    CREDENTIAL_KEY,
+    "setExtraHTTPHeaders",
+  );
+  assert.deepEqual(headerInput.headers, [
+    { name: "Authorization", value: "[REDACTED]" },
+    { name: "X-CSRF-Token", value: "[REDACTED]" },
+    { name: "Accept", value: "application/json" },
+  ]);
+
+  const cookieOut = callOutput(
+    [{ name: "sid", value: "cookie-out-secret", domain: "example.com" }],
+    false,
+    false,
+    undefined,
+    "cookies",
+  );
+  assert.deepEqual(cookieOut, [
+    { name: "sid", value: "[REDACTED]", domain: "example.com" },
+  ]);
+
+  assert.equal(
+    sanitizeUrl("https://user:pass@example.com/cb?code=ok&accessToken=sec1&x-amz-security-token=sec2#jwt=sec3&view=main"),
+    "https://example.com/cb?code=ok&accessToken=[REDACTED]&x-amz-security-token=[REDACTED]#jwt=[REDACTED]&view=main",
+  );
+  const gotoInput = callInput(
+    ["url"],
+    ["https://ada:pw@example.com/auth?token=tok-1&tab=1#idToken=id-1"],
+    undefined,
+    CREDENTIAL_KEY,
+    "goto",
+  );
+  assert.equal(
+    gotoInput.url,
+    "https://example.com/auth?token=[REDACTED]&tab=1#idToken=[REDACTED]",
+  );
+});

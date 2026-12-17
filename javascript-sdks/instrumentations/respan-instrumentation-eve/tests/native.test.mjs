@@ -312,7 +312,7 @@ test("telemetry serialization never invokes unknown Proxy traps, getters, toJSON
       },
     ),
   );
-  assert.equal(JSON.parse(safeJsonStr(hostile)), "[unavailable]");
+  assert.equal(JSON.parse(safeJsonStr(hostile)), "<Proxy>");
   assert.equal(withEveLineage(hostile), hostile);
   const input = {
     safe: false,

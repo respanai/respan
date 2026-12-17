@@ -16,7 +16,13 @@ import {
   ATTR_GEN_AI_USAGE_OUTPUT_TOKENS,
   METRIC_GEN_AI_CLIENT_OPERATION_TIME_TO_FIRST_CHUNK,
 } from "@opentelemetry/semantic-conventions/incubating";
-import { RespanLogType, RespanSpanAttributes } from "@respan/respan-sdk";
+import {
+  REDACTED_VALUE,
+  RespanLogType,
+  RespanSpanAttributes,
+  isSensitiveKey,
+  toJsonable,
+} from "@respan/respan-sdk";
 import { SpanAttributes as TraceloopSpanAttributes } from "@traceloop/ai-semantic-conventions";
 import {
   AI_RESPONSE_MS_TO_FINISH,
@@ -151,13 +157,27 @@ export function enrichMetadata(attrs: SpanAttributes): void {
           RespanSpanAttributes.RESPAN_CUSTOMER_PARAMS_ID,
           String(value),
         );
-        setMetadata(attrs, cleanKey, String(value ?? ""));
+        setMetadata(
+          attrs,
+          cleanKey,
+          typeof value === "object" && value !== null
+            ? toJsonable(value)
+            : String(value ?? ""),
+        );
         break;
       case "agent_name":
         // Agent display names are carried by traceloop.entity.name.
         break;
       default:
-        setMetadata(attrs, cleanKey, String(value ?? ""));
+        setMetadata(
+          attrs,
+          cleanKey,
+          isSensitiveKey(cleanKey)
+            ? REDACTED_VALUE
+            : typeof value === "object" && value !== null
+              ? toJsonable(value)
+              : String(value ?? ""),
+        );
         break;
     }
   }

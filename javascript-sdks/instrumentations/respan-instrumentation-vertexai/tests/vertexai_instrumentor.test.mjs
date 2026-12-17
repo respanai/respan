@@ -764,3 +764,44 @@ test("native GenAI locked writable actual attrs replacement is scrubbed under fa
   await modern().models.generateContent(request);
   assert.ok(!JSON.stringify(e.native[0].attributes).includes("PRIVATE_LOCKED"));
 });
+
+test("bounded serialization guards class instances, getters, cycles, deep nesting, and redacts credentials", async () => {
+  const { safeJson, toSerializableValue } = await import("../dist/_translator.js");
+  class SecretClient {
+    constructor() {
+      this.apiKey = "sk-secret";
+    }
+    get forbiddenGetter() {
+      throw new Error("getter must not be invoked");
+    }
+  }
+  const cyclic = { authorization: "Bearer vertex-secret", client: new SecretClient() };
+  cyclic.self = cyclic;
+  let deep = { password: "pw-secret" };
+  for (let i = 0; i < 24; i += 1) deep = { child: deep };
+
+  const serialized = safeJson(toSerializableValue({ cyclic, deep, apiKey: "sk-arg-secret" }));
+  for (const s of ["sk-secret", "vertex-secret", "pw-secret", "sk-arg-secret"]) {
+    assert.ok(!serialized.includes(s), `secret leaked: ${s}`);
+  }
+  assert.ok(serialized.includes("<SecretClient>"));
+  assert.ok(serialized.includes("<Circular Object>"));
+  assert.ok(serialized.includes("<Object>"));
+  assert.ok(serialized.includes("[REDACTED]"));
+
+  const attrs = buildGenerateContentAttrs({
+    requestPayload: {
+      model: "gemini-2.0-flash",
+      contents: [{ role: "user", parts: [{ text: "hi", cyclic, deep, apiKey: "sk-req-secret" }] }],
+      tools: [{ functionDeclarations: [{ name: "fn", parameters: { token: "tok-secret", client: new SecretClient() } }] }],
+    },
+  });
+  const attrsRaw = JSON.stringify(attrs);
+  for (const s of ["sk-secret", "vertex-secret", "pw-secret", "sk-req-secret", "tok-secret"]) {
+    assert.ok(!attrsRaw.includes(s), `secret leaked in attrs: ${s}`);
+  }
+  assert.ok(attrsRaw.includes("<SecretClient>"));
+  assert.ok(attrsRaw.includes("<Circular Object>"));
+  assert.ok(attrsRaw.includes("<Object>"));
+  assert.ok(attrsRaw.includes("[REDACTED]"));
+});
