@@ -1,13 +1,14 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
-import { createHash } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import type { ReadableStream as WebReadableStream } from 'node:stream/web';
 import { Flags } from '@oclif/core';
 import { DEFAULT_BASE_URL, resolveAuth } from './auth.js';
 import { ensureDir } from './integrate.js';
+import { validateHttpsUrl, validateSafeUrl } from './url-validation.js';
 import {
   COLLECTOR_VERSION,
   CONTAINER_NAME,
@@ -17,10 +18,9 @@ import {
   DEFAULT_QUEUE_SIZE,
   VOLUME_NAME,
   binaryDownloadUrl,
-  checksumUrl,
+  expectedCollectorSha256,
   exportUrlFromBaseUrl,
   parsePrometheusText,
-  parseSha256,
   summarizeCollectorMetrics,
   type CollectorMetricsSummary,
   type CollectorPaths,
@@ -88,7 +88,9 @@ export function resolveExportUrl(flags: {
   'base-url'?: string;
   profile?: string;
 }): string {
-  if (flags['export-url']) return flags['export-url'];
+  if (flags['export-url']) {
+    return validateSafeUrl(flags['export-url'], 'Export URL').toString();
+  }
   let baseUrl: string;
   try {
     baseUrl = resolveAuth(flags).baseUrl;
@@ -210,8 +212,8 @@ export function detectRunning(paths: CollectorPaths, mode?: CollectorMode): Runn
 }
 
 export function spawnCollectorBinary(paths: CollectorPaths, env: NodeJS.ProcessEnv): number {
-  ensureDir(paths.root);
-  const logFd = fs.openSync(paths.logPath, 'a');
+  ensureDir(paths.root, 0o700);
+  const logFd = fs.openSync(paths.logPath, 'a', 0o600);
   try {
     const child = spawn(paths.binaryPath, ['--config', paths.configPath], {
       detached: true,
@@ -225,7 +227,7 @@ export function spawnCollectorBinary(paths: CollectorPaths, env: NodeJS.ProcessE
       throw new Error(`Failed to start ${paths.binaryPath}`);
     }
     child.unref();
-    fs.writeFileSync(paths.pidPath, `${child.pid}\n`);
+    fs.writeFileSync(paths.pidPath, `${child.pid}\n`, { mode: 0o600 });
     return child.pid;
   } finally {
     fs.closeSync(logFd);
@@ -370,14 +372,16 @@ export async function fetchMetrics(port: number = DEFAULT_METRICS_PORT): Promise
 // ── Binary download ───────────────────────────────────────────────────────
 
 export async function downloadFile(url: string, dest: string): Promise<void> {
+  validateHttpsUrl(url, 'Download URL');
   const response = await fetch(url, { redirect: 'follow' });
+  validateHttpsUrl(response.url || url, 'Download URL');
   if (!response.ok || !response.body) {
     throw new Error(`Download failed (${response.status} ${response.statusText}): ${url}`);
   }
-  ensureDir(path.dirname(dest));
+  ensureDir(path.dirname(dest), 0o700);
   await pipeline(
     Readable.fromWeb(response.body as unknown as WebReadableStream),
-    fs.createWriteStream(dest),
+    fs.createWriteStream(dest, { mode: 0o600 }),
   );
 }
 
@@ -394,48 +398,54 @@ export interface CollectorLogger {
 
 /**
  * Make sure ~/.respan/collector/bin/otelcol-contrib exists: download the
- * release tarball, verify its SHA-256 against the published `.sha256` asset
- * (warn when that cannot be fetched), extract the binary and drop the tarball.
+ * release tarball, verify its SHA-256 against the pinned release checksum
+ * (failing closed on mismatch or unknown platform), extract into a temp
+ * directory, and atomically move the binary into place.
  */
 export async function ensureCollectorBinary(paths: CollectorPaths, logger: CollectorLogger): Promise<string> {
   if (fs.existsSync(paths.binaryPath)) return paths.binaryPath;
 
   const url = binaryDownloadUrl(COLLECTOR_VERSION);
-  const tarball = path.join(paths.binDir, `otelcol-contrib_${COLLECTOR_VERSION}.tar.gz`);
-  ensureDir(paths.binDir);
+  const expected = expectedCollectorSha256(COLLECTOR_VERSION);
+  ensureDir(paths.binDir, 0o700);
+  const tarball = path.join(paths.binDir, `otelcol-contrib_${COLLECTOR_VERSION}_${randomBytes(6).toString('hex')}.tar.gz`);
+  let extractDir: string | undefined;
+
   logger.log(`Downloading otelcol-contrib ${COLLECTOR_VERSION} (about 95 MB)...`);
   logger.log(`  ${url}`);
-  await downloadFile(url, tarball);
-
-  let expected: string | undefined;
   try {
-    const response = await fetchWithTimeout(checksumUrl(COLLECTOR_VERSION), 15000);
-    if (response.ok) expected = parseSha256(await response.text());
-  } catch {
-    // reported below
-  }
-  if (expected) {
+    await downloadFile(url, tarball);
     const actual = await sha256File(tarball);
     if (actual !== expected) {
-      fs.rmSync(tarball, { force: true });
       throw new Error(
         `SHA-256 mismatch for ${url}: expected ${expected}, got ${actual}. The download was discarded.`,
       );
     }
     logger.log('Verified SHA-256 checksum.');
-  } else {
-    logger.warn('Could not fetch the release checksum; the download was NOT verified.');
-  }
 
-  const extract = spawnSync('tar', ['-xzf', tarball, '-C', paths.binDir, 'otelcol-contrib'], {
-    encoding: 'utf-8',
-    stdio: ['ignore', 'pipe', 'pipe'],
-  });
-  if (extract.error || extract.status !== 0) {
-    throw new Error(`Failed to extract ${tarball}: ${(extract.stderr || extract.error?.message || '').trim()}`);
+    extractDir = fs.mkdtempSync(path.join(paths.binDir, 'extract-'));
+    const extract = spawnSync('tar', ['-xzf', tarball, '-C', extractDir, 'otelcol-contrib'], {
+      encoding: 'utf-8',
+      stdio: ['ignore', 'pipe', 'pipe'],
+      shell: false,
+    });
+    if (extract.error || extract.status !== 0) {
+      throw new Error(`Failed to extract ${tarball}: ${(extract.stderr || extract.error?.message || '').trim()}`);
+    }
+    const extractedBinary = path.join(extractDir, 'otelcol-contrib');
+    if (!fs.existsSync(extractedBinary)) {
+      throw new Error(`Extracted archive did not contain otelcol-contrib binary.`);
+    }
+    if (process.platform !== 'win32') {
+      fs.chmodSync(extractedBinary, 0o755);
+    }
+    fs.renameSync(extractedBinary, paths.binaryPath);
+    logger.log(`Installed ${paths.binaryPath}`);
+    return paths.binaryPath;
+  } finally {
+    fs.rmSync(tarball, { force: true });
+    if (extractDir) {
+      fs.rmSync(extractDir, { recursive: true, force: true });
+    }
   }
-  fs.chmodSync(paths.binaryPath, 0o755);
-  fs.rmSync(tarball, { force: true });
-  logger.log(`Installed ${paths.binaryPath}`);
-  return paths.binaryPath;
 }

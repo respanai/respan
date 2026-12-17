@@ -2,17 +2,13 @@ import { readFileSync } from 'node:fs';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import type { AuthConfig } from './auth.js';
+import { validateSafeUrl } from './url-validation.js';
 
 export function resolveMcpUrl(baseUrl: string, override?: string): URL {
   if (override) {
-    const url = new URL(override);
-    if (url.protocol !== 'https:' && !(url.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname))) {
-      throw new Error('MCP URL must use HTTPS (HTTP is allowed for localhost).');
-    }
-    if (url.username || url.password) throw new Error('MCP URL must not contain credentials.');
-    return url;
+    return validateSafeUrl(override, 'MCP URL');
   }
-  const origin = new URL(baseUrl).origin;
+  const origin = validateSafeUrl(baseUrl, 'Base URL').origin;
   if (origin === 'https://api.respan.ai') return new URL('https://mcp.respan.ai/api/mcp');
   if (origin === 'https://endpoint.respan.ai') return new URL('https://mcp.respan.ai/api/mcp/enterprise');
   throw new Error('For a custom API endpoint, specify its MCP server with --mcp-url.');

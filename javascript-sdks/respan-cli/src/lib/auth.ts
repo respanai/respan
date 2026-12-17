@@ -1,6 +1,7 @@
 import * as path from 'node:path';
 import { getCredential, Credential } from './config.js';
 import { findProjectRoot, readTextFile, extractEnvVar } from './integrate.js';
+import { validateSafeUrl } from './url-validation.js';
 
 export const DEFAULT_BASE_URL = 'https://api.respan.ai';
 export const ENTERPRISE_BASE_URL = 'https://endpoint.respan.ai';
@@ -12,16 +13,10 @@ export interface AuthConfig {
   baseUrl: string;
 }
 
-function normalizeBaseUrl(baseUrl?: string): string {
-  return (baseUrl || DEFAULT_BASE_URL).replace(/\/+$/, '');
-}
-
-function resolveConfiguredBaseUrl(credential?: Credential, flagBaseUrl?: string): string {
-  // Keep the legacy env override for scripted/CI flows while auth login remains
-  // the main persistent configuration path for CLI users.
-  return normalizeBaseUrl(
-    flagBaseUrl || process.env.RESPAN_API_BASE_URL || credential?.baseUrl || DEFAULT_BASE_URL,
-  );
+export function normalizeBaseUrl(baseUrl?: string): string {
+  const raw = baseUrl || DEFAULT_BASE_URL;
+  validateSafeUrl(raw, 'Base URL');
+  return raw.trim().replace(/\/+$/, '');
 }
 
 /**
@@ -39,12 +34,17 @@ function readProjectEnvKey(): string | undefined {
 
 export function resolveAuth(flags: { 'api-key'?: string; 'base-url'?: string; profile?: string }): AuthConfig {
   const credential = getCredential(flags.profile);
-  const baseUrl = resolveConfiguredBaseUrl(credential, flags['base-url']);
 
   if (flags['api-key']) {
+    const baseUrl = normalizeBaseUrl(
+      flags['base-url'] || process.env.RESPAN_API_BASE_URL || credential?.baseUrl || DEFAULT_BASE_URL,
+    );
     return { apiKey: flags['api-key'], baseUrl };
   }
   if (process.env.RESPAN_API_KEY) {
+    const baseUrl = normalizeBaseUrl(
+      flags['base-url'] || process.env.RESPAN_API_BASE_URL || credential?.baseUrl || DEFAULT_BASE_URL,
+    );
     return {
       apiKey: process.env.RESPAN_API_KEY,
       baseUrl,
@@ -56,10 +56,14 @@ export function resolveAuth(flags: { 'api-key'?: string; 'base-url'?: string; pr
   if (!flags.profile) {
     const projectEnvKey = readProjectEnvKey();
     if (projectEnvKey) {
+      const baseUrl = normalizeBaseUrl(flags['base-url'] || credential?.baseUrl || DEFAULT_BASE_URL);
       return { apiKey: projectEnvKey, baseUrl };
     }
   }
   if (credential) {
+    // Bind stored credentials to their saved baseUrl unless --base-url is
+    // explicitly passed; never let ambient env vars redirect stored tokens.
+    const baseUrl = normalizeBaseUrl(flags['base-url'] || credential.baseUrl || DEFAULT_BASE_URL);
     return credentialToAuth(credential, baseUrl);
   }
   throw new Error('Not authenticated. Run `respan auth login` or set RESPAN_API_KEY.');
@@ -77,7 +81,8 @@ function credentialToAuth(cred: Credential, baseUrl: string): AuthConfig {
 }
 
 export async function refreshJwtToken(credential: Credential & { type: 'jwt' }): Promise<{ access: string }> {
-  const origin = credential.baseUrl.replace(/\/api\/?$/, '');
+  const origin = normalizeBaseUrl(credential.baseUrl).replace(/\/api\/?$/, '');
+  validateSafeUrl(origin, 'Base URL');
   const response = await fetch(`${origin}/auth/jwt/refresh/`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },

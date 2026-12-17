@@ -518,7 +518,7 @@ function main(): void {
   debug(`Forking worker for session: ${sessionId}`);
   try {
     const scriptPath = __filename || process.argv[1];
-    const child = execFile('node', [scriptPath], {
+    const child = execFile(process.execPath, [scriptPath], {
       env: {
         ...process.env,
         _RESPAN_CODEX_WORKER: '1',
@@ -528,6 +528,7 @@ function main(): void {
       },
       stdio: 'ignore' as any,
       detached: true,
+      shell: false,
     } as any);
     child.unref();
     debug('Worker launched');

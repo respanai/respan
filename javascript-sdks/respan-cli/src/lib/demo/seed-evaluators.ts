@@ -20,6 +20,7 @@
  */
 
 import { DEMO_EVALUATORS, DemoEvaluatorFixture } from './evaluator-fixtures.js';
+import { validateSafeUrl } from '../url-validation.js';
 import {
   Seeder,
   SeederContext,
@@ -107,6 +108,7 @@ function remapTasks(
 }
 
 function normalizeBaseUrl(baseUrl: string): string {
+  validateSafeUrl(baseUrl, 'Base URL');
   return baseUrl.replace(/\/+$/, '').replace(/\/api$/, '');
 }
 

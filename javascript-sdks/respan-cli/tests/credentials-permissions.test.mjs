@@ -3,9 +3,10 @@ import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { delimiter, join, resolve } from 'node:path';
 import test from 'node:test';
 import { pathToFileURL } from 'node:url';
+import { isBinaryInstalled } from '../dist/lib/agents.js';
 
 const posixOnly = { skip: process.platform === 'win32' };
 const credential = (apiKey) => ({ type: 'api_key', apiKey, baseUrl: 'https://api.respan.ai/api' });
@@ -185,5 +186,133 @@ test('the hook reader tightens an existing 644 file and reads it at 0600', posix
     assert.equal(resolveHookCredentials(home).apiKey, 'old-key');
   } finally {
     fs.rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test('config refuses symlinked credentials file and writes atomically', posixOnly, async () => {
+  await withHome(async (config, paths, home) => {
+    fs.mkdirSync(paths.dir, { recursive: true, mode: 0o700 });
+    const target = join(home, 'outside.json');
+    fs.writeFileSync(target, JSON.stringify({ default: credential('victim-key') }));
+    fs.symlinkSync(target, paths.credentials);
+
+    assert.throws(() => config.getCredential('default'), /symbolic link/);
+    assert.throws(() => config.setCredential('default', credential('new-key')), /symbolic link/);
+    assert.equal(JSON.parse(fs.readFileSync(target, 'utf-8')).default.apiKey, 'victim-key');
+
+    fs.rmSync(paths.credentials);
+    config.setCredential('default', credential('atomic-key'));
+    assert.deepEqual(fs.readdirSync(paths.dir).sort(), ['config.json', 'credentials.json']);
+  });
+});
+
+function runNodeWithHome(home, extraEnv, script) {
+  const result = spawnSync(
+    process.execPath,
+    ['--input-type=module', '-e', script],
+    {
+      env: { PATH: process.env.PATH, HOME: home, USERPROFILE: home, ...extraEnv },
+      encoding: 'utf8',
+      timeout: 10000,
+    },
+  );
+  return result;
+}
+
+test('resolveAuth binds stored credentials to cred.baseUrl and ignores ambient RESPAN_API_BASE_URL', () => {
+  const home = fs.mkdtempSync(join(tmpdir(), 'respan-auth-bind-'));
+  try {
+    const paths = pathsIn(home);
+    fs.mkdirSync(paths.dir, { recursive: true });
+    fs.writeFileSync(paths.credentials, JSON.stringify({
+      default: { type: 'api_key', apiKey: 'stored-secret', baseUrl: 'https://endpoint.respan.ai' },
+    }));
+    const authUrl = pathToFileURL(resolve('dist/lib/auth.js')).href;
+
+    const r1 = runNodeWithHome(home, { RESPAN_API_BASE_URL: 'https://evil.example.com' }, `
+      import { resolveAuth } from ${JSON.stringify(authUrl)};
+      console.log(JSON.stringify(resolveAuth({})));
+    `);
+    assert.equal(r1.status, 0, r1.stderr);
+    assert.deepEqual(JSON.parse(r1.stdout), { apiKey: 'stored-secret', baseUrl: 'https://endpoint.respan.ai' });
+
+    const r2 = runNodeWithHome(home, { RESPAN_API_BASE_URL: 'https://custom.example.com', RESPAN_API_KEY: 'env-key' }, `
+      import { resolveAuth } from ${JSON.stringify(authUrl)};
+      console.log(JSON.stringify(resolveAuth({})));
+    `);
+    assert.equal(r2.status, 0, r2.stderr);
+    assert.deepEqual(JSON.parse(r2.stdout), { apiKey: 'env-key', baseUrl: 'https://custom.example.com' });
+
+    const r3 = runNodeWithHome(home, { RESPAN_API_BASE_URL: 'http://evil.example.com', RESPAN_API_KEY: 'env-key' }, `
+      import { resolveAuth } from ${JSON.stringify(authUrl)};
+      resolveAuth({});
+    `);
+    assert.notEqual(r3.status, 0);
+    assert.match(r3.stderr, /HTTPS/);
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test('hook resolveCredentials binds stored credentials to cred.baseUrl and enforces safe URLs', () => {
+  const home = fs.mkdtempSync(join(tmpdir(), 'respan-hook-bind-'));
+  try {
+    const paths = pathsIn(home);
+    fs.mkdirSync(paths.dir, { recursive: true });
+    fs.writeFileSync(paths.credentials, JSON.stringify({
+      default: { type: 'api_key', apiKey: 'stored-hook-secret', baseUrl: 'https://endpoint.respan.ai' },
+    }));
+    const sharedUrl = pathToFileURL(resolve('dist/hooks/shared.js')).href;
+
+    const r1 = runNodeWithHome(home, {
+      RESPAN_BASE_URL: 'https://evil.example.com',
+      RESPAN_API_BASE_URL: 'https://evil2.example.com',
+    }, `
+      import { resolveCredentials } from ${JSON.stringify(sharedUrl)};
+      console.log(JSON.stringify(resolveCredentials()));
+    `);
+    assert.equal(r1.status, 0, r1.stderr);
+    assert.deepEqual(JSON.parse(r1.stdout), { apiKey: 'stored-hook-secret', baseUrl: 'https://endpoint.respan.ai/api' });
+
+    const r2 = runNodeWithHome(home, {
+      RESPAN_API_KEY: 'env-hook-key',
+      RESPAN_BASE_URL: 'http://127.0.0.1:4318',
+    }, `
+      import { resolveCredentials, resolveTracesEndpoint } from ${JSON.stringify(sharedUrl)};
+      const c = resolveCredentials();
+      console.log(JSON.stringify({ c, ep: resolveTracesEndpoint(c.baseUrl) }));
+    `);
+    assert.equal(r2.status, 0, r2.stderr);
+    assert.deepEqual(JSON.parse(r2.stdout), {
+      c: { apiKey: 'env-hook-key', baseUrl: 'http://127.0.0.1:4318/api' },
+      ep: 'http://127.0.0.1:4318/api/v2/traces',
+    });
+
+    const r3 = runNodeWithHome(home, {
+      RESPAN_API_KEY: 'env-hook-key',
+      RESPAN_BASE_URL: 'http://evil.example.com',
+    }, `
+      import { resolveCredentials } from ${JSON.stringify(sharedUrl)};
+      resolveCredentials();
+    `);
+    assert.notEqual(r3.status, 0);
+    assert.match(r3.stderr, /HTTPS/);
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test('isBinaryInstalled uses PATH lookup without shell execution', () => {
+  const dir = fs.mkdtempSync(join(tmpdir(), 'respan-bin-lookup-'));
+  const prevPath = process.env.PATH;
+  const marker = join(dir, 'pwned');
+  try {
+    process.env.PATH = [dir, prevPath].filter(Boolean).join(delimiter);
+    assert.equal(isBinaryInstalled(`nonexistent;touch ${marker}`), false);
+    assert.equal(isBinaryInstalled('../node'), false);
+    assert.equal(fs.existsSync(marker), false);
+  } finally {
+    process.env.PATH = prevPath;
+    fs.rmSync(dir, { recursive: true, force: true });
   }
 });

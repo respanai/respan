@@ -6,7 +6,6 @@
 
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import { execSync } from 'node:child_process';
 
 export type CliTool = 'claude-code' | 'cursor' | 'codex-cli' | 'gemini-cli' | 'opencode';
 
@@ -58,12 +57,32 @@ export interface DetectionSignal {
 }
 
 export function isBinaryInstalled(binary: string): boolean {
-  try {
-    execSync(`command -v ${binary}`, { stdio: 'pipe' });
-    return true;
-  } catch {
-    return false;
+  if (!binary || /[/\\\0]/.test(binary)) return false;
+  const pathEnv = process.env.PATH || '';
+  if (!pathEnv) return false;
+  const dirs = pathEnv.split(path.delimiter).filter(Boolean);
+  const isWin = process.platform === 'win32';
+  const exts = isWin
+    ? (process.env.PATHEXT || '.COM;.EXE;.BAT;.CMD').split(';').filter(Boolean)
+    : [''];
+
+  for (const dir of dirs) {
+    for (const ext of exts) {
+      const hasExt = isWin && binary.toLowerCase().endsWith(ext.toLowerCase());
+      const candidate = path.join(dir, hasExt ? binary : `${binary}${ext}`);
+      try {
+        const stat = fs.statSync(candidate);
+        if (!stat.isFile()) continue;
+        if (!isWin) {
+          fs.accessSync(candidate, fs.constants.X_OK);
+        }
+        return true;
+      } catch {
+        // Not found or not executable
+      }
+    }
   }
+  return false;
 }
 
 export function detectAgents(projectRoot: string, home: string): DetectionSignal[] {
