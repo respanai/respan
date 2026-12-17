@@ -1,12 +1,19 @@
+from dataclasses import fields, is_dataclass
+from datetime import date, datetime
+from decimal import Decimal
+from enum import Enum
 import inspect
 import json
+import math
+from pathlib import PurePath
 from functools import wraps
 from typing import Any, Awaitable, Callable, Optional, ParamSpec, TypeVar
+from uuid import UUID
 
 from opentelemetry.semconv_ai import SpanAttributes
 from opentelemetry.trace.status import Status, StatusCode
 from respan_sdk import FilterParamDict
-from respan_sdk.utils.serialization import serialize_value
+from respan_sdk.utils import serialization as respan_sdk_serialization
 
 from respan_tracing.constants.generic_constants import LOGGER_NAME_DECORATORS
 from respan_tracing.utils.auto_flush import (
@@ -77,9 +84,9 @@ def _handle_span_input(span, args, kwargs):
         if is_content_tracing_enabled():
             json_input = json.dumps(
                 {
-                    "args": [_serialize_input_value(value) for value in args],
+                    "args": [_serialize_entity_value(value) for value in args],
                     "kwargs": {
-                        str(key): _serialize_input_value(value)
+                        str(key): _serialize_entity_value(value)
                         for key, value in kwargs.items()
                     },
                 }
@@ -90,30 +97,97 @@ def _handle_span_input(span, args, kwargs):
         logger.debug("Skipping span input that could not be serialized: %s", error)
 
 
-def _serialize_input_value(value):
-    """Bound arbitrary runtime objects without traversing private client state."""
-    if value is None or isinstance(value, (str, int, float, bool)):
-        return value
-    if isinstance(value, dict):
-        return {
-            str(key): _serialize_input_value(nested_value)
-            for key, nested_value in value.items()
-        }
-    if isinstance(value, (list, tuple, set)):
-        return [_serialize_input_value(nested_value) for nested_value in value]
+_MAX_SERIALIZATION_DEPTH = 32
 
-    model_dump = getattr(value, "model_dump", None)
-    if callable(model_dump):
-        return _serialize_input_value(model_dump())
+
+def _serialize_bounded_fallback(value: Any, *, seen: set[int], depth: int) -> Any:
+    """Bounded serializer fallback when paired with an older respan-sdk release."""
+    if value is None:
+        return None
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, Enum):
+        return _serialize_bounded_fallback(value.value, seen=seen, depth=depth)
+    if isinstance(value, (str, int)):
+        return value
+    if isinstance(value, float):
+        return value if math.isfinite(value) else str(value)
+    if isinstance(value, (datetime, date)):
+        return value.isoformat()
+    if isinstance(value, (UUID, Decimal, PurePath)):
+        return str(value)
+    if isinstance(value, (bytes, bytearray, memoryview)):
+        return f"<{type(value).__name__}: {len(value)} bytes>"
+
+    if depth >= _MAX_SERIALIZATION_DEPTH:
+        return f"<{type(value).__name__}>"
+
+    obj_id = id(value)
+    if obj_id in seen:
+        return f"<Circular {type(value).__name__}>"
+
+    seen.add(obj_id)
+    try:
+        if isinstance(value, dict):
+            return {
+                str(key): _serialize_bounded_fallback(
+                    nested_value, seen=seen, depth=depth + 1
+                )
+                for key, nested_value in value.items()
+            }
+        if isinstance(value, (list, tuple, set, frozenset)):
+            return [
+                _serialize_bounded_fallback(nested_value, seen=seen, depth=depth + 1)
+                for nested_value in value
+            ]
+
+        if not isinstance(value, type):
+            model_dump = getattr(value, "model_dump", None)
+            if callable(model_dump):
+                try:
+                    dumped = model_dump()
+                except Exception:
+                    return f"<{type(value).__name__}>"
+                return _serialize_bounded_fallback(dumped, seen=seen, depth=depth + 1)
+
+            tolist = getattr(value, "tolist", None)
+            if callable(tolist):
+                try:
+                    converted = tolist()
+                except Exception:
+                    return f"<{type(value).__name__}>"
+                return _serialize_bounded_fallback(
+                    converted, seen=seen, depth=depth + 1
+                )
+
+            if is_dataclass(value):
+                return {
+                    field.name: _serialize_bounded_fallback(
+                        getattr(value, field.name), seen=seen, depth=depth + 1
+                    )
+                    for field in fields(value)
+                }
+    finally:
+        seen.discard(obj_id)
 
     return f"<{type(value).__name__}>"
+
+
+def _serialize_entity_value(value: Any) -> Any:
+    """Bound arbitrary runtime objects without traversing private client state."""
+    if getattr(respan_sdk_serialization, "_BOUNDED_SERIALIZATION", False):
+        return respan_sdk_serialization.serialize_value(value=value)
+    return _serialize_bounded_fallback(value, seen=set(), depth=0)
+
+
+_serialize_input_value = _serialize_entity_value
 
 
 def _handle_span_output(span, result):
     """Handle entity output logging"""
     try:
         if is_content_tracing_enabled():
-            json_output = json.dumps(serialize_value(value=result))
+            json_output = json.dumps(_serialize_entity_value(result))
             if _is_json_size_valid(json_output):
                 span.set_attribute(SpanAttributes.TRACELOOP_ENTITY_OUTPUT, json_output)
     except (RecursionError, TypeError, ValueError) as error:

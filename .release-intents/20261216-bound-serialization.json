@@ -1,0 +1,8 @@
+{
+  "summary": "Bound span and SDK serialization to prevent traversing arbitrary object state",
+  "packages": {
+    "respan-sdk": "patch",
+    "respan-tracing": "patch",
+    "@respan/tracing": "patch"
+  }
+}
