@@ -1,7 +1,7 @@
 {
   "name": "@respan/instrumentation-openai",
   "type": "module",
-  "version": "1.2.0",
+  "version": "1.2.2",
   "description": "Respan instrumentation plugin for OpenAI SDK",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
