@@ -27,11 +27,11 @@ jobs:
       python_matrix: ${{ steps.python_matrix.outputs.value }}
       python_count: ${{ steps.python_count.outputs.value }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           fetch-depth: 0
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         with:
           python-version: "3.11"
 
@@ -117,19 +117,24 @@ jobs:
       matrix:
         include: ${{ fromJson(needs.discover.outputs.javascript_matrix) }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: "24"
 
       - name: Install and run package checks
+        env:
+          HAS_BUILD: ${{ matrix.has_build }}
+          PACKAGE_NAME: ${{ matrix.name }}
+          HAS_TEST: ${{ matrix.has_test }}
+          PACKAGE_PATH: ${{ matrix.path }}
         run: |
           corepack enable
           cd javascript-sdks
-          bash ../scripts/ci_yarn_install.sh
-          if [ "${{ matrix.has_build }}" = "true" ]; then
-            python3 ../scripts/release_inventory.py --build-order-for "${{ matrix.name }}" --format paths | while IFS= read -r package_path; do
+          bash ../scripts/ci_yarn_install.sh --immutable
+          if [ "${HAS_BUILD}" = "true" ]; then
+            python3 ../scripts/release_inventory.py --build-order-for "${PACKAGE_NAME}" --format paths | while IFS= read -r package_path; do
               [ -n "${package_path}" ] || continue
               if [ "${package_path}" = "javascript-sdks/respan-cli" ]; then
                 yarn workspace "@respan/cli" run build
@@ -138,14 +143,14 @@ jobs:
               fi
             done
           fi
-          if [ "${{ matrix.has_test }}" = "true" ]; then
+          if [ "${HAS_TEST}" = "true" ]; then
             # Bypass `yarn workspace ... test` and `yarn run test` because
             # Yarn 4 hardened mode (active on public-fork PRs) doesn't
             # persist the install-state file that those commands rely on.
             # `npm test` reads scripts from package.json directly and walks
             # parents to find node_modules/.bin (populated by yarn install
             # with nodeLinker: node-modules).
-            (cd "../${{ matrix.path }}" && npm test)
+            (cd "../${PACKAGE_PATH}" && npm test)
           fi
 
       - name: Package smoke check
@@ -161,9 +166,9 @@ jobs:
       matrix:
         include: ${{ fromJson(needs.discover.outputs.python_matrix) }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         with:
           python-version: ${{ matrix.python_version || '3.11' }}
 
@@ -197,6 +202,8 @@ jobs:
       - name: Package tests
         if: ${{ matrix.has_test }}
         working-directory: ${{ matrix.path }}
+        env:
+          PACKAGE_PATH: ${{ matrix.path }}
         run: |
           python3 -m venv .ci-test-venv
           . .ci-test-venv/bin/activate
@@ -204,20 +211,48 @@ jobs:
           # Local respan-sdk / respan-tracing / respan-ai, so a change there is
           # tested against this package. Repo packages go in --no-deps: a floor on
           # an unreleased respan-tracing (bumped at publish time) can't resolve.
-          python -m pip install ../../respan-sdk ../../respan-tracing pytest pytest-asyncio
-          python -m pip install --no-deps . ../../respan
+          dep_pkgs=()
+          for pkg_path in python-sdks/respan-sdk python-sdks/respan-tracing; do
+            if [ "${PACKAGE_PATH}" != "${pkg_path}" ]; then
+              dep_pkgs+=("${GITHUB_WORKSPACE}/${pkg_path}")
+            fi
+          done
+          python -m pip install "${dep_pkgs[@]}" pytest pytest-asyncio
+          no_deps_pkgs=(.)
+          if [ "${PACKAGE_PATH}" != "python-sdks/respan" ]; then
+            no_deps_pkgs+=("${GITHUB_WORKSPACE}/python-sdks/respan")
+          fi
+          python -m pip install --no-deps "${no_deps_pkgs[@]}"
           python - <<'PY' > third-party.txt
+          import re
           import tomllib
+
+
+          def caret_to_range(ver: str) -> str:
+              parts = ver.split(".")
+              nums = [int(re.match(r"^\d+", p).group()) for p in parts]
+              if nums[0] > 0:
+                  upper = f"{nums[0] + 1}"
+              elif len(nums) >= 2 and nums[1] > 0:
+                  upper = f"0.{nums[1] + 1}.0"
+              elif len(nums) >= 3:
+                  upper = f"0.0.{nums[2] + 1}"
+              elif len(nums) == 2:
+                  upper = f"0.{nums[1] + 1}.0"
+              else:
+                  upper = "1"
+              return f">={ver},<{upper}"
+
+
           deps = tomllib.load(open("pyproject.toml", "rb"))["tool"]["poetry"]["dependencies"]
           for name, spec in deps.items():
               if name != "python" and not name.startswith("respan"):
                   spec = spec if isinstance(spec, str) else spec.get("version", "*")
                   if spec.startswith("^"):  # poetry caret -> pip range
-                      major = spec[1:].split(".")[0]
-                      spec = f">={spec[1:]},<{int(major) + 1}"
+                      spec = caret_to_range(spec[1:])
                   print(name if spec == "*" else f"{name}{spec}")
           PY
-          python -m pip install -r third-party.txt
+          if [ -s third-party.txt ]; then python -m pip install -r third-party.txt; fi
           # Test-only extras (e.g. a framework's optional engine) the package
           # itself does not depend on.
           if [ -f tests/requirements.txt ]; then python -m pip install -r tests/requirements.txt; fi
