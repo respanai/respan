@@ -2659,3 +2659,28 @@ test("stripCredentials handles passwords containing @ and redacts sensitive quer
   );
   assert.equal(stripCredentials(undefined), undefined);
 });
+
+test("safeCopy enforces depth/node bounds and redacts credential keys", async () => {
+  const { safeCopy } = await import("../dist/_capture.js");
+  class FakePiClient {
+    constructor() {
+      this.apiKey = "sk-secret";
+    }
+  }
+  let deep = { leaf: "ok" };
+  for (let i = 0; i < 24; i += 1) deep = { child: deep };
+  const wide = {};
+  for (let i = 0; i < 1200; i += 1) wide[`k${i}`] = i;
+  const copied = safeCopy({
+    api_key: "sk-pi-secret",
+    authorization: "Bearer pi-auth",
+    client: new FakePiClient(),
+    deep,
+    wide,
+  });
+  assert.equal(copied.api_key, "[REDACTED]");
+  assert.equal(copied.authorization, "[REDACTED]");
+  assert.equal(copied.client, undefined);
+  assert.equal(copied.wide["..."], "<Truncated>");
+  assert.ok(JSON.stringify(copied.deep).includes("<Object>"));
+});

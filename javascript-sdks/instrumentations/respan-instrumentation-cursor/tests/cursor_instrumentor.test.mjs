@@ -658,3 +658,23 @@ test("reactivation reinstruments the same actual native agent", async () => {
     await s.close();
   }
 });
+
+test("bounded serialization redacts credentials and guards class instances, cycles, and deep nesting", async () => {
+  const { json } = await import("../dist/_otel_emitter.js");
+  class FakeCursorClient {
+    constructor() {
+      this.apiKey = "sk-secret";
+    }
+  }
+  const cyclic = { authorization: "Bearer cursor-secret", client: new FakeCursorClient() };
+  cyclic.self = cyclic;
+  let deep = { password: "pw-secret" };
+  for (let i = 0; i < 24; i += 1) deep = { child: deep };
+  const out = json({ cyclic, deep });
+  for (const s of ["sk-secret", "cursor-secret", "pw-secret"]) {
+    assert.ok(!out.includes(s));
+  }
+  assert.ok(out.includes("<FakeCursorClient>"));
+  assert.ok(out.includes("<Circular Object>"));
+  assert.ok(out.includes("<Object>"));
+});

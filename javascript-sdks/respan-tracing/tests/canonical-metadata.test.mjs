@@ -7,15 +7,22 @@ import {
   SimpleSpanProcessor,
 } from "@opentelemetry/sdk-trace-base";
 import { NodeTracerProvider } from "@opentelemetry/sdk-trace-node";
-import { RespanSpanAttributes } from "@respan/respan-sdk";
+import {
+  RespanSpanAttributes,
+  ToolCallSchema,
+  safeJsonStringify,
+  toJsonable,
+} from "@respan/respan-sdk";
 import { SpanAttributes } from "@traceloop/ai-semantic-conventions";
 
 import {
   buildReadableSpan,
   propagateAttributes,
+  withRespanSpanAttributes,
   withTask,
   withWorkflow,
 } from "../dist/index.js";
+import { mergeCanonicalMetadata } from "../dist/utils/metadata.js";
 import { RespanCompositeProcessor } from "../dist/processor/composite.js";
 
 const METADATA_ATTR = RespanSpanAttributes.RESPAN_METADATA;
@@ -265,4 +272,119 @@ test("decorator serialization handles circular references, shared DAG refs, deep
     oversizedSpan.attributes[SpanAttributes.TRACELOOP_ENTITY_OUTPUT],
     undefined
   );
+});
+
+test("shared serializer redacts credential keys, bounds depth/nodes, and skips getters/toJSON", () => {
+  let reads = 0;
+  class SecretSdkClient {
+    constructor() {
+      this.apiKey = "sk-secret-instance";
+      this.headers = { authorization: "Bearer instance-secret" };
+    }
+  }
+  const circular = {
+    authorization: "Bearer top-secret",
+    cookie: "sid=cookie-secret",
+    "set-cookie": "sid=set-cookie-secret",
+    api_key: "sk-api-key",
+    apikey: "sk-apikey",
+    token: "tok-secret",
+    secret: "sec-val",
+    password: "pw-secret",
+    safe: "visible",
+    client: new SecretSdkClient(),
+    toJSON() {
+      reads += 1;
+      return { leaked: true };
+    },
+  };
+  Object.defineProperty(circular, "getterSecret", {
+    enumerable: true,
+    get() {
+      reads += 1;
+      return "getter-value";
+    },
+  });
+  circular.self = circular;
+
+  let deep = { leaf: "bottom" };
+  for (let i = 0; i < 24; i += 1) {
+    deep = { next: deep };
+  }
+  const wide = {};
+  for (let i = 0; i < 1200; i += 1) {
+    wide[`k${i}`] = i;
+  }
+
+  const normalized = toJsonable({ circular, deep, wide });
+  const encoded = safeJsonStringify({ circular, deep, wide });
+  assert.equal(reads, 0);
+  for (const secretText of [
+    "sk-secret-instance",
+    "instance-secret",
+    "top-secret",
+    "cookie-secret",
+    "set-cookie-secret",
+    "sk-api-key",
+    "sk-apikey",
+    "tok-secret",
+    "sec-val",
+    "pw-secret",
+    "getter-value",
+  ]) {
+    assert.ok(!encoded.includes(secretText), `must not leak ${secretText}`);
+  }
+  assert.equal(normalized.circular.client, "<SecretSdkClient>");
+  assert.equal(normalized.circular.self, "<Circular Object>");
+  assert.equal(normalized.circular.authorization, "[REDACTED]");
+  assert.equal(normalized.circular.password, "[REDACTED]");
+  assert.equal(normalized.circular.safe, "visible");
+  assert.equal(normalized.wide["..."], "<Truncated>");
+  assert.ok(JSON.stringify(normalized.deep).includes("<Object>"));
+
+  const parsedTool = ToolCallSchema.parse({
+    toolName: "call",
+    args: circular,
+  });
+  assert.ok(!parsedTool.function.arguments.includes("top-secret"));
+  assert.ok(parsedTool.function.arguments.includes("<SecretSdkClient>"));
+  assert.ok(parsedTool.function.arguments.includes("<Circular Object>"));
+});
+
+test("metadata merge, buildReadableSpan, and withRespanSpanAttributes bound and redact inputs", async () => {
+  class FakeAuthClient {
+    constructor() {
+      this.apiKey = "sk-secret";
+    }
+  }
+  const cyclic = { api_key: "sk-meta", ok: "yes" };
+  cyclic.self = cyclic;
+
+  const merged = JSON.parse(mergeCanonicalMetadata(cyclic, { client: new FakeAuthClient() }));
+  assert.equal(merged.api_key, "[REDACTED]");
+  assert.equal(merged.client, "<FakeAuthClient>");
+  assert.equal(merged.self, "<Circular Object>");
+  assert.equal(merged.ok, "yes");
+
+  const span = propagateAttributes(
+    { prompt: { prompt_id: "p1", variables: { authorization: "Bearer p-secret", client: new FakeAuthClient() } } },
+    () => buildReadableSpan({ name: "bounded_span", attributes: {} }),
+  );
+  const promptJson = span.attributes[RespanSpanAttributes.RESPAN_PROMPT];
+  assert.ok(promptJson);
+  assert.ok(!promptJson.includes("p-secret"));
+  assert.ok(!promptJson.includes("sk-secret"));
+  assert.ok(promptJson.includes("<FakeAuthClient>"));
+
+  exporter.reset();
+  await tracer.startActiveSpan("attr_span", async (activeSpan) => {
+    await withRespanSpanAttributes(() => undefined, {
+      metadata: { nested: cyclic },
+    });
+    activeSpan.end();
+  });
+  const [finished] = exporter.getFinishedSpans();
+  const metaAttr = finished.attributes[`${METADATA_ATTR}.nested`];
+  assert.ok(!metaAttr.includes("sk-meta"));
+  assert.ok(metaAttr.includes("<Circular Object>"));
 });

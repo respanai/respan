@@ -1,0 +1,25 @@
+{
+  "summary": "Add canonical bounded, redacting serialization in @respan/respan-sdk and adopt it across core packages and OIDC-published JavaScript instrumentations",
+  "packages": {
+    "@respan/respan-sdk": "minor",
+    "@respan/tracing": "patch",
+    "@respan/respan": "patch",
+    "@respan/instrumentation-anthropic": "patch",
+    "@respan/instrumentation-aws-bedrock": "patch",
+    "@respan/instrumentation-braintrust": "patch",
+    "@respan/instrumentation-claude-agent-sdk": "patch",
+    "@respan/instrumentation-codex-sdk": "patch",
+    "@respan/instrumentation-cursor": "patch",
+    "@respan/instrumentation-langchain": "patch",
+    "@respan/instrumentation-livekit": "patch",
+    "@respan/instrumentation-llama-index": "patch",
+    "@respan/instrumentation-mastra": "patch",
+    "@respan/instrumentation-mcp": "patch",
+    "@respan/instrumentation-openai": "patch",
+    "@respan/instrumentation-openai-agents": "patch",
+    "@respan/instrumentation-pi": "patch",
+    "@respan/instrumentation-strands-agents": "patch",
+    "@respan/instrumentation-superagent": "patch",
+    "@respan/instrumentation-writer": "patch"
+  }
+}

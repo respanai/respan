@@ -1,7 +1,7 @@
 import { createRequire } from "node:module";
 import { pathToFileURL } from "node:url";
 import { RespanTelemetry, propagateAttributes, buildReadableSpan, injectSpan, ensureSpanId } from "@respan/tracing";
-import { RespanSpanAttributes, RespanLogType } from "@respan/respan-sdk";
+import { RespanSpanAttributes, RespanLogType, safeJsonStringify } from "@respan/respan-sdk";
 import type { RespanParams, RespanSpanNameStyle } from "@respan/respan-sdk";
 import type { ProcessorConfig } from "@respan/tracing";
 import type { RespanInstrumentation } from "./_types.js";
@@ -356,8 +356,8 @@ export class Respan {
           [RespanSpanAttributes.GEN_AI_REQUEST_MODEL]: model,
           [RespanSpanAttributes.GEN_AI_USAGE_PROMPT_TOKENS]: usage.prompt_tokens ?? 0,
           [RespanSpanAttributes.GEN_AI_USAGE_COMPLETION_TOKENS]: usage.completion_tokens ?? 0,
-          "traceloop.entity.input": JSON.stringify(messages),
-          "traceloop.entity.output": JSON.stringify(output),
+          "traceloop.entity.input": safeJsonStringify(messages),
+          "traceloop.entity.output": safeJsonStringify(output),
           "traceloop.entity.path": "batch_results",
           "traceloop.span.kind": RespanLogType.TASK,
           [RespanSpanAttributes.RESPAN_LOG_TYPE]: RespanLogType.CHAT,

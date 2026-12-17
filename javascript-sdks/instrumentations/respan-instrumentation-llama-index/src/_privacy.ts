@@ -13,7 +13,11 @@ import {
   ATTR_GEN_AI_USAGE_CACHE_READ_INPUT_TOKENS,
 } from "@opentelemetry/semantic-conventions/incubating";
 import { types } from "node:util";
-import { RespanSpanAttributes } from "@respan/respan-sdk";
+import {
+  RespanSpanAttributes,
+  isPlainObject,
+  toJsonable,
+} from "@respan/respan-sdk";
 import {
   CONTEXT_KEY_ALLOW_TRACE_CONTENT,
   SpanAttributes,
@@ -50,31 +54,9 @@ export function data(value: unknown, key: PropertyKey): any {
   const descriptor = Object.getOwnPropertyDescriptor(value, key);
   return descriptor && "value" in descriptor ? descriptor.value : undefined;
 }
-export function snapshot(value: unknown, seen = new WeakSet<object>()): any {
-  if (value === null || ["string", "number", "boolean"].includes(typeof value))
-    return value;
-  if (
-    typeof value !== "object" ||
-    types.isProxy(value) ||
-    seen.has(value as object)
-  )
-    return undefined;
-  seen.add(value as object);
-  const out: any = Array.isArray(value) ? [] : {};
-  for (const key of Object.keys(value as object)) {
-    const descriptor = Object.getOwnPropertyDescriptor(value, key);
-    if (!descriptor || !("value" in descriptor)) continue;
-    const copied = snapshot(descriptor.value, seen);
-    if (copied !== undefined)
-      Object.defineProperty(out, key, {
-        value: copied,
-        enumerable: true,
-        configurable: true,
-        writable: true,
-      });
-  }
-  seen.delete(value as object);
-  return out;
+export function snapshot(value: unknown): any {
+  if (value === undefined) return undefined;
+  return toJsonable(value);
 }
 function denied(value: unknown): boolean {
   return (
@@ -242,13 +224,19 @@ function copyAttributes(value: unknown, policy: Policy): Record<string, any> {
 export function guard(span: any, policy: Policy): void {
   policies.set(span, policy);
   let attrs = copyAttributes(data(span, "attributes"), policy);
+  const initialEvents = snapshot(data(span, "events"));
   let events: any[] =
     policy.sampled !== false && policy.inputs && policy.outputs
-      ? (snapshot(data(span, "events")) ?? [])
+      ? Array.isArray(initialEvents)
+        ? initialEvents
+        : []
       : [];
+  const initialStatus = snapshot(data(span, "status"));
   let status: any =
     policy.sampled !== false && policy.inputs && policy.outputs
-      ? (snapshot(data(span, "status")) ?? { code: 0 })
+      ? isPlainObject(initialStatus)
+        ? initialStatus
+        : { code: 0 }
       : { code: statusCode(data(data(span, "status"), "code")) };
   const readAttrs = () => clean(attrs, policy);
   getters.set(span, readAttrs);
@@ -272,9 +260,12 @@ export function guard(span: any, policy: Policy): void {
       },
       set(value) {
         refresh(policy);
+        const copiedEvents = Array.isArray(value) ? snapshot(value) : undefined;
         events =
           policy.sampled !== false && policy.inputs && policy.outputs
-            ? (snapshot(value) ?? [])
+            ? Array.isArray(copiedEvents)
+              ? copiedEvents
+              : []
             : [];
       },
     },
@@ -289,9 +280,12 @@ export function guard(span: any, policy: Policy): void {
       },
       set(value) {
         refresh(policy);
+        const copiedStatus = snapshot(value);
         status =
           policy.sampled !== false && policy.inputs && policy.outputs
-            ? (snapshot(value) ?? { code: 0 })
+            ? isPlainObject(copiedStatus)
+              ? copiedStatus
+              : { code: 0 }
             : { code: statusCode(data(value, "code")) };
       },
     },

@@ -10,6 +10,7 @@
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
+import { safeJsonStringify } from "@respan/respan-sdk";
 
 import { isDebugEnabled, parseBooleanFlag } from "./_debug.js";
 import type { PiTraceScope } from "./_otel_emitter.js";
@@ -290,11 +291,7 @@ function defaultReadFile(filePath: string): string | undefined {
 }
 
 function safeJson(value: unknown): string {
-  try {
-    return JSON.stringify(value) ?? "";
-  } catch {
-    return String(value);
-  }
+  return safeJsonStringify(value, { fallback: "" });
 }
 
 function nonEmptyString(value: unknown): string | undefined {

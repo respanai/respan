@@ -7,7 +7,11 @@ import {
 import { isTracingSuppressed } from "@opentelemetry/core";
 import { types } from "node:util";
 import type { ReadableSpan } from "@opentelemetry/sdk-trace-base";
-import { RespanSpanAttributes } from "@respan/respan-sdk";
+import {
+  RespanSpanAttributes,
+  isPlainObject,
+  toJsonable,
+} from "@respan/respan-sdk";
 import {
   CONTEXT_KEY_ALLOW_TRACE_CONTENT,
   SpanAttributes,
@@ -46,31 +50,9 @@ export function data(value: unknown, key: PropertyKey): any {
 }
 
 /** Snapshot data properties only: telemetry never evaluates customer code. */
-export function snapshot(value: unknown, seen = new WeakSet<object>()): any {
-  if (value === null || ["string", "number", "boolean"].includes(typeof value))
-    return value;
-  if (
-    typeof value !== "object" ||
-    types.isProxy(value) ||
-    seen.has(value as object)
-  )
-    return undefined;
-  seen.add(value as object);
-  const out: any = Array.isArray(value) ? [] : {};
-  for (const key of Object.keys(value as object)) {
-    const descriptor = Object.getOwnPropertyDescriptor(value, key);
-    if (!descriptor || !("value" in descriptor)) continue;
-    const copied = snapshot(descriptor.value, seen);
-    if (copied !== undefined)
-      Object.defineProperty(out, key, {
-        value: copied,
-        enumerable: true,
-        configurable: true,
-        writable: true,
-      });
-  }
-  seen.delete(value as object);
-  return out;
+export function snapshot(value: unknown): any {
+  if (value === undefined) return undefined;
+  return toJsonable(value);
 }
 
 function denied(value: unknown): boolean {
@@ -198,7 +180,8 @@ export function guard(span: ReadableSpan, policy: CapturePolicy): ReadableSpan {
         return attrs;
       },
       set(value) {
-        attrs = snapshot(value) ?? {};
+        const copiedAttrs = snapshot(value);
+        attrs = isPlainObject(copiedAttrs) ? copiedAttrs : {};
         strip(attrs, policy);
       },
     },
@@ -207,12 +190,14 @@ export function guard(span: ReadableSpan, policy: CapturePolicy): ReadableSpan {
       configurable: false,
       get() {
         strip(attrs, policy);
-        events = snapshot(events) ?? [];
+        const copiedEvents = snapshot(events);
+        events = Array.isArray(copiedEvents) ? copiedEvents : [];
         if (!policy.inputs || !policy.outputs) events.length = 0;
         return events;
       },
       set(value) {
-        events = Array.isArray(value) ? (snapshot(value) ?? []) : [];
+        const copiedEvents = Array.isArray(value) ? snapshot(value) : undefined;
+        events = Array.isArray(copiedEvents) ? copiedEvents : [];
         if (!policy.inputs || !policy.outputs) events.length = 0;
       },
     },
@@ -221,13 +206,15 @@ export function guard(span: ReadableSpan, policy: CapturePolicy): ReadableSpan {
       configurable: false,
       get() {
         strip(attrs, policy);
-        status = snapshot(status) ?? { code: 0 };
+        const copiedStatus = snapshot(status);
+        status = isPlainObject(copiedStatus) ? (copiedStatus as any) : { code: 0 };
         if ((!policy.inputs || !policy.outputs) && status.message !== undefined)
           delete status.message;
         return status;
       },
       set(value) {
-        status = snapshot(value) ?? { code: 0 };
+        const copiedStatus = snapshot(value);
+        status = isPlainObject(copiedStatus) ? (copiedStatus as any) : { code: 0 };
         if ((!policy.inputs || !policy.outputs) && status.message !== undefined)
           delete status.message;
       },

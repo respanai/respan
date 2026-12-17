@@ -7,11 +7,13 @@ import { SpanAttributes } from "@traceloop/ai-semantic-conventions";
 import {
   RESPAN_SPAN_ATTRIBUTES_MAP,
   RespanSpanAttributes,
+  safeJsonStringify,
 } from "@respan/respan-sdk";
 import { MultiProcessorManager } from "./manager.js";
 import { getEntityPath, getPropagatedAttributes } from "../utils/context.js";
 import { LOG_PREFIX, LOG_PREFIX_DEBUG, LOG_PREFIX_ERROR } from "../constants/index.js";
 import { mergeCanonicalMetadataAttributes } from "../utils/metadata.js";
+import { debugLog } from "../utils/logger.js";
 import {
   acquireSpanTransformerHost,
   releaseSpanTransformerHost,
@@ -68,7 +70,7 @@ export class RespanCompositeProcessor implements SpanProcessor {
     ) {
       // This is an auto-instrumentation span within an entity context
       // Add the entityPath attribute so it doesn't get filtered out
-      console.debug(
+      debugLog(
         `[Respan Debug] Adding entityPath to auto-instrumentation span: ${readableSpan.name} (entityPath: ${entityPath})`
       );
 
@@ -92,7 +94,7 @@ export class RespanCompositeProcessor implements SpanProcessor {
             )
           );
         } else if (key === "prompt" && typeof value === "object") {
-          span.setAttribute(attrKey, JSON.stringify(value));
+          span.setAttribute(attrKey, safeJsonStringify(value));
         } else {
           span.setAttribute(attrKey, value as any);
         }
@@ -153,7 +155,7 @@ export class RespanCompositeProcessor implements SpanProcessor {
       if (kindStr === "workflow") {
         // Workflow spans are promoted to root (clear parentSpanId).
         // This ensures the workflow is the top-level span in the trace.
-        console.debug(
+        debugLog(
           `[Respan Debug] Processing workflow span as root: ${span.name}`
         );
 
@@ -175,7 +177,7 @@ export class RespanCompositeProcessor implements SpanProcessor {
         this._processorManager.onEnd(rootSpan);
       } else {
         // Task, tool, agent spans keep their parent — preserving the hierarchy.
-        console.debug(
+        debugLog(
           `[Respan Debug] Processing decorated span: ${span.name} (kind: ${spanKind})`
         );
         this._processorManager.onEnd(span);
@@ -185,14 +187,14 @@ export class RespanCompositeProcessor implements SpanProcessor {
       // Filter out HTTP/fetch noise (Next.js auto-instrumentation) — these are just the
       // underlying network calls for LLM requests that are already captured by ai.* spans.
       if (span.name.startsWith("fetch ") || span.name.startsWith("start response")) {
-        console.debug(
+        debugLog(
           `[Respan Debug] Filtering out HTTP noise within entity context: ${span.name}`
         );
         return;
       }
 
       // Keep it as a normal child span (preserve parent relationships)
-      console.debug(
+      debugLog(
         `[Respan Debug] Processing child span within entity context: ${span.name} (entityPath: ${entityPath})`
       );
 
@@ -200,7 +202,7 @@ export class RespanCompositeProcessor implements SpanProcessor {
       this._processorManager.onEnd(span);
     } else if (isLLMSpan) {
       // This is an LLM instrumentation span - keep it!
-      console.debug(
+      debugLog(
         `[Respan Debug] Processing LLM instrumentation span: ${span.name}`
       );
 
@@ -208,19 +210,19 @@ export class RespanCompositeProcessor implements SpanProcessor {
       this._processorManager.onEnd(span);
     } else if (span.attributes[RespanSpanAttributes.OPENINFERENCE_SPAN_KIND] !== undefined) {
       // OpenInference span — already enriched by OpenInferenceTranslator processor
-      console.debug(
+      debugLog(
         `[Respan Debug] Processing OpenInference span: ${span.name} (kind: ${span.attributes[RespanSpanAttributes.OPENINFERENCE_SPAN_KIND]})`
       );
       this._processorManager.onEnd(span);
     } else if (span.attributes[RespanSpanAttributes.RESPAN_LOG_TYPE] !== undefined) {
       // Enriched Respan span (from an instrumentation plugin)
-      console.debug(
+      debugLog(
         `[Respan Debug] Processing enriched Respan span: ${span.name}`
       );
       this._processorManager.onEnd(span);
     } else {
       // This span has none of the above - it's pure auto-instrumentation noise (HTTP calls, etc.)
-      console.debug(
+      debugLog(
         `[Respan Debug] Filtering out auto-instrumentation span: ${span.name}`
       );
     }

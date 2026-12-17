@@ -31,7 +31,11 @@ import {
   ATTR_GEN_AI_INPUT_MESSAGES,
   ATTR_GEN_AI_OUTPUT_MESSAGES,
 } from "@opentelemetry/semantic-conventions/incubating";
-import { RespanSpanAttributes } from "@respan/respan-sdk";
+import {
+  REDACTED_VALUE,
+  RespanSpanAttributes,
+  isSensitiveKey,
+} from "@respan/respan-sdk";
 import {
   STRANDS_AGENT_TOOLS_ATTR,
   STRANDS_TOOL_JSON_SCHEMA_ATTR,
@@ -216,12 +220,23 @@ export function dataProperty(source: unknown, key: string): any {
   return descriptor && "value" in descriptor ? descriptor.value : undefined;
 }
 
+const MAX_COPY_DEPTH = 16;
+const MAX_COPY_NODES = 25_000;
+const MAX_COPY_PROPERTIES = 1_000;
+const MAX_COPY_ARRAY_LENGTH = 10_000;
+
 /** Read native OTel data properties only; never invoke payload getters or toJSON. */
-export function copyData(value: unknown, seen = new WeakSet<object>()): any {
+export function copyData(
+  value: unknown,
+  seen = new WeakSet<object>(),
+  depth = 0,
+  budget = { nodes: 0 },
+): any {
   if (value === null || typeof value === "string" || typeof value === "boolean")
     return value;
   if (typeof value === "number")
     return Number.isFinite(value) ? value : undefined;
+  if (typeof value === "bigint") return value.toString();
   if (
     !value ||
     typeof value !== "object" ||
@@ -232,27 +247,69 @@ export function copyData(value: unknown, seen = new WeakSet<object>()): any {
   const proto = Object.getPrototypeOf(value);
   if (!Array.isArray(value) && proto !== Object.prototype && proto !== null)
     return undefined;
+  if (depth >= MAX_COPY_DEPTH)
+    return Array.isArray(value) ? "<Array>" : "<Object>";
+  if (budget.nodes >= MAX_COPY_NODES) return "<Truncated>";
+  budget.nodes += 1;
   seen.add(value);
-  const descriptors = Object.getOwnPropertyDescriptors(value);
-  const output: any = Array.isArray(value) ? [] : {};
-  for (const key of Object.keys(descriptors)) {
-    if (
-      key === "length" ||
-      !descriptors[key].enumerable ||
-      !("value" in descriptors[key])
-    )
-      continue;
-    const copied = copyData(descriptors[key].value, seen);
-    if (copied !== undefined)
-      Object.defineProperty(output, key, {
-        value: copied,
-        enumerable: true,
-        writable: true,
-        configurable: true,
-      });
+  try {
+    const descriptors = Object.getOwnPropertyDescriptors(value);
+    const output: any = Array.isArray(value) ? [] : {};
+    const keys = Object.keys(descriptors);
+    const maxCount = Array.isArray(value)
+      ? MAX_COPY_ARRAY_LENGTH
+      : MAX_COPY_PROPERTIES;
+    const limit = Math.min(keys.length, maxCount);
+    let truncatedByBudget = false;
+    for (let i = 0; i < limit; i++) {
+      if (budget.nodes >= MAX_COPY_NODES) {
+        truncatedByBudget = true;
+        if (Array.isArray(output)) output.push("<Truncated>");
+        else
+          Object.defineProperty(output, "...", {
+            value: "<Truncated>",
+            enumerable: true,
+            configurable: true,
+            writable: true,
+          });
+        break;
+      }
+      const key = keys[i];
+      if (
+        key === "length" ||
+        !descriptors[key].enumerable ||
+        !("value" in descriptors[key])
+      )
+        continue;
+      const raw = descriptors[key].value;
+      const copied =
+        !Array.isArray(value) && isSensitiveKey(key)
+          ? raw === null
+            ? null
+            : REDACTED_VALUE
+          : copyData(raw, seen, depth + 1, budget);
+      if (copied !== undefined)
+        Object.defineProperty(output, key, {
+          value: copied,
+          enumerable: true,
+          writable: true,
+          configurable: true,
+        });
+    }
+    if (!truncatedByBudget && keys.length > maxCount) {
+      if (Array.isArray(output)) output.push("<Truncated>");
+      else
+        Object.defineProperty(output, "...", {
+          value: "<Truncated>",
+          enumerable: true,
+          configurable: true,
+          writable: true,
+        });
+    }
+    return output;
+  } finally {
+    seen.delete(value);
   }
-  seen.delete(value);
-  return output;
 }
 
 function attributes(

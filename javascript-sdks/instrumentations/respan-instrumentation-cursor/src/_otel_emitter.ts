@@ -4,7 +4,11 @@ import {
   type Span,
   type Attributes,
 } from "@opentelemetry/api";
-import { RespanLogType, RespanSpanAttributes } from "@respan/respan-sdk";
+import {
+  RespanLogType,
+  RespanSpanAttributes,
+  safeJsonStringify,
+} from "@respan/respan-sdk";
 import { getPropagatedAttributes } from "@respan/tracing";
 import { SpanAttributes } from "@traceloop/ai-semantic-conventions";
 import { ATTR_GEN_AI_TOOL_CALL_ID } from "@opentelemetry/semantic-conventions/incubating";
@@ -340,19 +344,5 @@ export function emitFinalCursorRunSpans(state: CursorRunState): void {
   state.capture.end();
 }
 export function json(value: unknown): string {
-  const seen = new WeakSet<object>();
-  try {
-    return (
-      JSON.stringify(value, (_key, next) => {
-        if (typeof next === "bigint") return next.toString();
-        if (next && typeof next === "object") {
-          if (seen.has(next)) return "[Circular]";
-          seen.add(next);
-        }
-        return next;
-      }) ?? "null"
-    );
-  } catch {
-    return "[Unserializable]";
-  }
+  return safeJsonStringify(value, { fallback: '"[Unserializable]"' });
 }

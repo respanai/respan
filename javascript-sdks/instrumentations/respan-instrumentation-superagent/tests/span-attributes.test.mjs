@@ -103,3 +103,22 @@ test("known SDK options preserve false and zero without extra properties", () =>
   });
   assert.equal(calls, 0);
 });
+
+test("bounded serialization redacts credentials and guards class instances, cycles, and deep nesting", () => {
+  class FakeClient {
+    constructor() {
+      this.apiKey = "sk-secret";
+    }
+  }
+  const cyclic = { authorization: "Bearer sa-secret", client: new FakeClient() };
+  cyclic.self = cyclic;
+  let deep = { secret: "sa-sec" };
+  for (let i = 0; i < 24; i += 1) deep = { child: deep };
+  const out = safeJsonStringify({ cyclic, deep });
+  for (const s of ["sk-secret", "sa-secret", "sa-sec"]) {
+    assert.ok(!out.includes(s));
+  }
+  assert.ok(out.includes("<FakeClient>"));
+  assert.ok(out.includes("<Circular Object>"));
+  assert.ok(out.includes("<Object>"));
+});

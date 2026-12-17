@@ -1,4 +1,4 @@
-import { RespanSpanAttributes } from "@respan/respan-sdk";
+import { RespanSpanAttributes, safeJsonStringify, toJsonable, isPlainObject } from "@respan/respan-sdk";
 
 type MetadataRecord = Record<string, unknown>;
 
@@ -44,24 +44,28 @@ export function mergeCanonicalMetadataAttributes(
 }
 
 function metadataRecord(value: unknown): MetadataRecord {
-  if (isRecord(value)) return { ...value };
+  if (isPlainObject(value)) {
+    const normalized = toJsonable(value);
+    return isRecord(normalized) ? normalized : {};
+  }
+  if (typeof value === "object" && value !== null && !Array.isArray(value)) {
+    const normalized = toJsonable(value);
+    return isRecord(normalized) ? normalized : { value: normalized };
+  }
   if (typeof value === "string") {
     try {
       const parsed = JSON.parse(value) as unknown;
-      return isRecord(parsed) ? { ...parsed } : { value: parsed };
+      const normalized = toJsonable(parsed);
+      return isRecord(normalized) ? normalized : { value: normalized };
     } catch {
       return { value };
     }
   }
-  return value === undefined || value === null ? {} : { value };
+  return value === undefined || value === null ? {} : { value: toJsonable(value) };
 }
 
 function safeJson(value: unknown): string {
-  try {
-    return JSON.stringify(value);
-  } catch {
-    return JSON.stringify({ value: String(value) });
-  }
+  return safeJsonStringify(value, { fallback: JSON.stringify({ value: "<Unserializable>" }) });
 }
 
 function isRecord(value: unknown): value is MetadataRecord {

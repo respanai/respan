@@ -13,6 +13,7 @@
  */
 
 import { createHash } from "node:crypto";
+import { safeJsonStringify } from "@respan/respan-sdk";
 import { RespanTelemetry } from "@respan/tracing";
 
 import { DEFAULT_RESPAN_BASE_URL, resolvePiRespanConfig, type PiRespanConfig } from "./_config.js";
@@ -410,7 +411,7 @@ export function runtimeKey(config: PiRespanConfig): string {
   const apiKeyHash = config.apiKey
     ? createHash("sha256").update(config.apiKey).digest("hex")
     : undefined;
-  return JSON.stringify([
+  return safeJsonStringify([
     apiKeyHash,
     config.baseURL,
     config.workflowName,

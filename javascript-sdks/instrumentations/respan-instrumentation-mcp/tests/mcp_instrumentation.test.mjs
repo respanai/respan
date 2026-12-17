@@ -1071,3 +1071,22 @@ test("native independent lanes reject ambiguous late attributes events and statu
   await env.close();
   p.deactivate();
 });
+
+test("bounded serialization redacts credentials and guards class instances, cycles, and deep nesting", () => {
+  class FakeMcpClient {
+    constructor() {
+      this.apiKey = "sk-secret";
+    }
+  }
+  const cyclic = { authorization: "Bearer auth-secret", client: new FakeMcpClient() };
+  cyclic.self = cyclic;
+  let deep = { token: "tok-secret" };
+  for (let i = 0; i < 24; i += 1) deep = { child: deep };
+  const out = safeJson({ cyclic, deep });
+  for (const s of ["sk-secret", "auth-secret", "tok-secret"]) {
+    assert.ok(!out.includes(s));
+  }
+  assert.ok(out.includes("<FakeMcpClient>"));
+  assert.ok(out.includes("<Circular Object>"));
+  assert.ok(out.includes("<Object>"));
+});

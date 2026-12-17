@@ -567,3 +567,23 @@ test("activity lifecycle spans remain uncorrelated noise", async () => {
     await harness.provider.shutdown();
   }
 });
+
+test("bounded serialization redacts credentials and guards class instances, cycles, and deep nesting", async () => {
+  const { safeJson } = await import("../dist/_translator.js");
+  class FakeLiveKitClient {
+    constructor() {
+      this.apiKey = "sk-secret";
+    }
+  }
+  const cyclic = { authorization: "Bearer lk-secret", client: new FakeLiveKitClient() };
+  cyclic.self = cyclic;
+  let deep = { token: "lk-tok" };
+  for (let i = 0; i < 24; i += 1) deep = { child: deep };
+  const out = safeJson({ cyclic, deep });
+  for (const s of ["sk-secret", "lk-secret", "lk-tok"]) {
+    assert.ok(!out.includes(s));
+  }
+  assert.ok(out.includes("<FakeLiveKitClient>"));
+  assert.ok(out.includes("<Circular Object>"));
+  assert.ok(out.includes("<Object>"));
+});

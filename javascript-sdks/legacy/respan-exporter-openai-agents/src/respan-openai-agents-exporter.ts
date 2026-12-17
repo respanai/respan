@@ -10,6 +10,8 @@ import {
 import {
   RespanPayload,
   RespanPayloadSchema,
+  safeJsonStringify,
+  toJsonable,
 } from "@respan/respan-sdk";
 
 // Define span data types based on OpenAI Agents SDK
@@ -112,13 +114,13 @@ function responseDataToRespanLog(
                   arguments:
                     typeof item.arguments === "string"
                       ? item.arguments
-                      : JSON.stringify(item.arguments || {}),
+                      : safeJsonStringify(item.arguments || {}),
                 },
                 ...(item.output && {
                   result:
                     typeof item.output === "string"
                       ? item.output
-                      : JSON.stringify(item.output),
+                      : safeJsonStringify(item.output),
                 }),
               });
             } else {
@@ -490,8 +492,12 @@ export class RespanSpanExporter implements TracingExporter {
 
       // Extract custom metadata from trace if available
       try {
-        const traceJson = JSON.parse(JSON.stringify(item));
-        if (traceJson.metadata && typeof traceJson.metadata === "object") {
+        const rawTrace =
+          typeof (item as any).toJSON === "function"
+            ? (item as any).toJSON()
+            : item;
+        const traceJson = toJsonable(rawTrace) as Record<string, any> | undefined;
+        if (traceJson?.metadata && typeof traceJson.metadata === "object") {
           // Merge trace metadata with any existing metadata
           traceData.metadata = {
             ...traceData.metadata,
@@ -511,7 +517,11 @@ export class RespanSpanExporter implements TracingExporter {
       // Note: Span timing properties are accessed via the JSON structure
       let spanJson: Record<string, any> = {};
       try {
-        spanJson = JSON.parse(JSON.stringify(item)) ?? {};
+        const rawSpan =
+          typeof (item as any).toJSON === "function"
+            ? (item as any).toJSON()
+            : item;
+        spanJson = (toJsonable(rawSpan) as Record<string, any>) ?? {};
       } catch {
         spanJson = {
           started_at: item.startedAt,
@@ -696,9 +706,13 @@ export class RespanSpanExporter implements TracingExporter {
         // Try to extract metadata from the first span if available
         try {
           const firstSpan = spans[0];
-          const spanJson = JSON.parse(JSON.stringify(firstSpan));
+          const rawFirst =
+            typeof (firstSpan as any).toJSON === "function"
+              ? (firstSpan as any).toJSON()
+              : firstSpan;
+          const spanJson = toJsonable(rawFirst) as Record<string, any> | undefined;
           if (
-            spanJson._trace &&
+            spanJson?._trace &&
             spanJson._trace.metadata &&
             typeof spanJson._trace.metadata === "object"
           ) {
@@ -748,7 +762,7 @@ export class RespanSpanExporter implements TracingExporter {
         const response = await fetch(this.endpoint, {
           method: "POST",
           headers,
-          body: JSON.stringify(payload),
+          body: safeJsonStringify(payload, { maxLength: Infinity }),
           signal,
         });
 

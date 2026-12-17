@@ -1,6 +1,10 @@
 import { Span, context, SpanStatusCode } from "@opentelemetry/api";
 import { suppressTracing } from "@opentelemetry/core";
-import { RespanSpanAttributes } from "@respan/respan-sdk";
+import {
+  RespanSpanAttributes,
+  isPlainObject,
+  safeJsonStringifyOrUndefined,
+} from "@respan/respan-sdk";
 import {
   ASSOCIATION_PROPERTIES_KEY,
   ENTITY_NAME_KEY,
@@ -344,109 +348,14 @@ export function withTool<
   );
 }
 
-const MAX_SERIALIZATION_DEPTH = 32;
+const MAX_SERIALIZATION_DEPTH = 16;
 const MAX_SERIALIZED_LENGTH = 1_000_000;
 
-function isPlainObject(value: object): boolean {
-  const proto = Object.getPrototypeOf(value);
-  return proto === Object.prototype || proto === null;
-}
-
-function serializeEntityValue(
-  value: unknown,
-  seen: Set<object> = new Set(),
-  depth = 0
-): unknown {
-  if (
-    value === null ||
-    value === undefined ||
-    typeof value === "boolean" ||
-    typeof value === "string"
-  ) {
-    return value;
-  }
-  if (typeof value === "number") {
-    return Number.isFinite(value) ? value : String(value);
-  }
-  if (typeof value === "bigint") {
-    return value.toString();
-  }
-  if (typeof value === "symbol") {
-    return String(value);
-  }
-  if (typeof value === "function") {
-    return value.name ? `<Function:${value.name}>` : "<Function>";
-  }
-  if (value instanceof Date) {
-    return Number.isNaN(value.getTime()) ? "<Invalid Date>" : value.toISOString();
-  }
-  if (value instanceof RegExp) {
-    return value.toString();
-  }
-  if (ArrayBuffer.isView(value)) {
-    return `<${value.constructor?.name || "Binary"}: ${value.byteLength} bytes>`;
-  }
-  if (value instanceof ArrayBuffer) {
-    return `<ArrayBuffer: ${value.byteLength} bytes>`;
-  }
-
-  if (typeof value !== "object") {
-    return String(value);
-  }
-
-  const typeName = value.constructor?.name || "Object";
-  if (depth >= MAX_SERIALIZATION_DEPTH) {
-    return `<${typeName}>`;
-  }
-  if (seen.has(value)) {
-    return `<Circular ${typeName}>`;
-  }
-
-  seen.add(value);
-  try {
-    if (Array.isArray(value)) {
-      return value.map((item) => serializeEntityValue(item, seen, depth + 1));
-    }
-    if (value instanceof Set) {
-      return Array.from(value, (item) =>
-        serializeEntityValue(item, seen, depth + 1)
-      );
-    }
-    if (value instanceof Map) {
-      return Object.fromEntries(
-        Array.from(value.entries(), ([k, v]) => [
-          String(k),
-          serializeEntityValue(v, seen, depth + 1),
-        ])
-      );
-    }
-    if (isPlainObject(value)) {
-      const cleaned: Record<string, unknown> = {};
-      for (const [key, nestedValue] of Object.entries(value)) {
-        cleaned[key] = serializeEntityValue(nestedValue, seen, depth + 1);
-      }
-      return cleaned;
-    }
-  } finally {
-    seen.delete(value);
-  }
-
-  return `<${typeName}>`;
-}
-
 function serialize(input: unknown): string | undefined {
-  try {
-    const serialized = JSON.stringify(serializeEntityValue(input));
-    if (
-      serialized === undefined ||
-      serialized.length >= MAX_SERIALIZED_LENGTH
-    ) {
-      return undefined;
-    }
-    return serialized;
-  } catch {
-    return undefined;
-  }
+  return safeJsonStringifyOrUndefined(input, {
+    maxDepth: MAX_SERIALIZATION_DEPTH,
+    maxLength: MAX_SERIALIZED_LENGTH,
+  });
 }
 
 function entity(

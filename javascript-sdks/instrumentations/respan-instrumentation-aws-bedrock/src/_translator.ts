@@ -1,3 +1,4 @@
+import { safeJsonStringify, toJsonable } from "@respan/respan-sdk";
 import { snapshot } from "./_privacy.js";
 import {
   ASSISTANT_ROLE,
@@ -49,56 +50,75 @@ export interface BedrockResponse {
 }
 
 export function safeJson(value: unknown): string {
-  try {
-    return JSON.stringify(
-      toSerializableValue(snapshot(value)),
-      (_key, innerValue) =>
-        typeof innerValue === "bigint" ? innerValue.toString() : innerValue,
-    );
-  } catch {
-    return "null";
-  }
+  return safeJsonStringify(toSerializableValue(snapshot(value)));
 }
 
 export function toJsonAttr(value: unknown): string {
   return typeof value === "string" ? value : safeJson(value);
 }
 
-export function toSerializableValue(value: unknown): unknown {
-  if (value === null || value === undefined) {
-    return value;
-  }
-  if (
-    typeof value === "string" ||
-    typeof value === "number" ||
-    typeof value === "boolean"
-  ) {
-    return value;
-  }
-  if (typeof value === "bigint") {
-    return value.toString();
+export function toSerializableValue(
+  value: unknown,
+  seen = new WeakSet<object>(),
+  depth = 0,
+): unknown {
+  if (value === undefined) {
+    return undefined;
   }
   if (value instanceof Uint8Array) {
-    return Array.from(value);
+    return Array.from(value.subarray(0, 10_000));
   }
   if (value instanceof ArrayBuffer) {
-    return Array.from(new Uint8Array(value));
+    return Array.from(new Uint8Array(value).subarray(0, 10_000));
+  }
+  if (depth >= 16 || !value || typeof value !== "object") {
+    return toJsonable(value);
+  }
+  if (seen.has(value)) {
+    return Array.isArray(value) ? "<Circular Array>" : "<Circular Object>";
   }
   if (Array.isArray(value)) {
-    return value.map((item) => toSerializableValue(item));
-  }
-  if (typeof value === "object") {
-    const record = value as Record<string, unknown>;
-    const output: Record<string, unknown> = {};
-    for (const [key, innerValue] of Object.entries(record)) {
-      if (typeof innerValue === "function") {
-        continue;
-      }
-      output[key] = toSerializableValue(innerValue);
+    seen.add(value);
+    try {
+      return value
+        .slice(0, 10_000)
+        .map((item) => toSerializableValue(item, seen, depth + 1));
+    } finally {
+      seen.delete(value);
     }
-    return output;
   }
-  return String(value);
+  const proto = Object.getPrototypeOf(value);
+  if (proto === Object.prototype || proto === null) {
+    const base = toJsonable(value);
+    if (!base || typeof base !== "object" || Array.isArray(base)) {
+      return base;
+    }
+    seen.add(value);
+    try {
+      const record = base as Record<string, unknown>;
+      for (const key of Object.keys(value)) {
+        if (!(key in record) || record[key] === "[REDACTED]") continue;
+        const desc = Object.getOwnPropertyDescriptor(value, key);
+        if (!desc || !("value" in desc)) continue;
+        const raw = desc.value;
+        if (
+          raw instanceof Uint8Array ||
+          raw instanceof ArrayBuffer ||
+          Array.isArray(raw) ||
+          (raw &&
+            typeof raw === "object" &&
+            (Object.getPrototypeOf(raw) === Object.prototype ||
+              Object.getPrototypeOf(raw) === null))
+        ) {
+          record[key] = toSerializableValue(raw, seen, depth + 1);
+        }
+      }
+      return record;
+    } finally {
+      seen.delete(value);
+    }
+  }
+  return toJsonable(value);
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

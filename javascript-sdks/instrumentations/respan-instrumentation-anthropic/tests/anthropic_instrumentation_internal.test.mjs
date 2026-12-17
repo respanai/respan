@@ -1040,3 +1040,23 @@ for (const final of [
       );
     },
   );
+
+test("bounded serialization redacts credentials and guards class instances and cycles", async () => {
+  const { safeJson } = await import("../dist/_helpers.js");
+  class FakeClient {
+    constructor() {
+      this.apiKey = "sk-secret";
+    }
+  }
+  const cyclic = { authorization: "Bearer auth-secret", client: new FakeClient() };
+  cyclic.self = cyclic;
+  let deep = { cookie: "cookie-secret" };
+  for (let i = 0; i < 24; i += 1) deep = { child: deep };
+  const out = safeJson({ cyclic, deep });
+  for (const s of ["sk-secret", "auth-secret", "cookie-secret"]) {
+    assert.ok(!out.includes(s));
+  }
+  assert.ok(out.includes("<FakeClient>"));
+  assert.ok(out.includes("<Circular Object>"));
+  assert.ok(out.includes("<Object>"));
+});

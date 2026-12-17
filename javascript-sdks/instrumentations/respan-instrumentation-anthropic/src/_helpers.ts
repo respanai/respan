@@ -2,16 +2,13 @@ import { existsSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
+import { safeJsonStringify } from "@respan/respan-sdk";
 import { snapshot } from "./_privacy.js";
 export const PACKAGE_VERSION = createRequire(import.meta.url)("../package.json")
   .version as string;
 export const INSTRUMENTATION_LIBRARY_NAME = "@respan/instrumentation-anthropic";
 export function safeJson(value: unknown): string {
-  try {
-    return JSON.stringify(snapshot(value)) ?? "null";
-  } catch {
-    return "null";
-  }
+  return safeJsonStringify(value);
 }
 export function textOrJson(value: unknown): string {
   return typeof value === "string" ? value : safeJson(value);

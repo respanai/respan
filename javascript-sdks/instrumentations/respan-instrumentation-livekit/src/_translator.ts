@@ -17,7 +17,11 @@ import {
   ATTR_GEN_AI_USAGE_INPUT_TOKENS,
   ATTR_GEN_AI_USAGE_OUTPUT_TOKENS,
 } from "@opentelemetry/semantic-conventions/incubating";
-import { RespanLogType, RespanSpanAttributes } from "@respan/respan-sdk";
+import {
+  RespanLogType,
+  RespanSpanAttributes,
+  safeJsonStringify,
+} from "@respan/respan-sdk";
 import { SpanAttributes } from "@traceloop/ai-semantic-conventions";
 import {
   LIVEKIT_LOG_METHOD_TS_TRACING,
@@ -938,11 +942,7 @@ export function stripLiveKitRawAttributes(attrs: MutableAttributes): void {
 }
 
 export function safeJson(value: unknown): string {
-  try {
-    return JSON.stringify(value ?? null);
-  } catch {
-    return JSON.stringify(String(value));
-  }
+  return safeJsonStringify(value);
 }
 
 /** Bridge native release formats on the export copy, leaving vendor objects intact. */

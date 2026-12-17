@@ -251,3 +251,23 @@ test("mapping never invokes getters, toJSON, toString, custom iterators or proxy
     undefined,
   );
 });
+
+test("bounded serialization redacts credentials and guards class instances, cycles, and deep nesting", async () => {
+  const { safeJsonString } = await import("../dist/_helpers.js");
+  class FakeWriterClient {
+    constructor() {
+      this.apiKey = "sk-secret";
+    }
+  }
+  const cyclic = { api_key: "sk-writer-secret", client: new FakeWriterClient() };
+  cyclic.self = cyclic;
+  let deep = { password: "pw-secret" };
+  for (let i = 0; i < 24; i += 1) deep = { child: deep };
+  const out = safeJsonString({ cyclic, deep });
+  for (const s of ["sk-secret", "sk-writer-secret", "pw-secret"]) {
+    assert.ok(!out.includes(s));
+  }
+  assert.ok(out.includes("<FakeWriterClient>"));
+  assert.ok(out.includes("<Circular Object>"));
+  assert.ok(out.includes("<Object>"));
+});

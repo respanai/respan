@@ -1,4 +1,5 @@
 import { types } from "node:util";
+import { safeJsonStringify, toJsonable } from "@respan/respan-sdk";
 
 export type Row = Record<string, any>;
 
@@ -22,32 +23,14 @@ export function string(value: unknown): string | undefined {
   return typeof value === "string" ? value : undefined;
 }
 
-/** JSON-compatible snapshot, with no arbitrary size or collection limits. */
-export function snapshot(value: unknown, seen = new WeakSet<object>()): any {
-  if (value === null || primitive(value)) return value;
-  if (!value || typeof value !== "object" || types.isProxy(value))
-    return undefined;
-  if (seen.has(value)) return "[Circular]";
-  seen.add(value);
-  let result: any;
-  if (Array.isArray(value)) {
-    result = Array.from(
-      { length: value.length },
-      (_, index) => snapshot(data(value, String(index)), seen) ?? null,
-    );
-  } else {
-    result = Object.create(null);
-    for (const key of Object.keys(value)) {
-      const item = snapshot(data(value, key), seen);
-      if (item !== undefined) result[key] = item;
-    }
-  }
-  seen.delete(value);
-  return result;
+/** Bounded, redacted, JSON-compatible snapshot. */
+export function snapshot(value: unknown): any {
+  if (value === undefined) return undefined;
+  return toJsonable(value);
 }
 
 export function json(value: unknown): string {
-  return JSON.stringify(value) ?? "null";
+  return safeJsonStringify(value);
 }
 
 export function merge(

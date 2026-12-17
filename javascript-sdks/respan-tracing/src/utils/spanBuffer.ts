@@ -1,6 +1,7 @@
 import { context, trace, SpanKind, SpanContext, ROOT_CONTEXT, Context } from "@opentelemetry/api";
 import { ReadableSpan, Span } from "@opentelemetry/sdk-trace-base";
 import { hrTime } from "@opentelemetry/core";
+import { debugLog } from "./logger.js";
 
 /**
  * Interface for managing buffered spans.
@@ -117,7 +118,7 @@ class SpanBufferImpl implements SpanBuffer {
     // @ts-ignore - Access internal span for buffering
     this.spans.push(span as unknown as ReadableSpan);
 
-    console.debug(
+    debugLog(
       `[Respan] Buffered span: ${name} (total: ${this.spans.length})`
     );
   }
@@ -133,7 +134,7 @@ class SpanBufferImpl implements SpanBuffer {
   clearSpans(): void {
     const count = this.spans.length;
     this.spans = [];
-    console.debug(`[Respan] Cleared ${count} buffered spans`);
+    debugLog(`[Respan] Cleared ${count} buffered spans`);
   }
 
   private generateSpanId(): string {
@@ -184,11 +185,11 @@ export class SpanBufferManager {
       const spanArray = Array.isArray(spans) ? spans : spans.getAllSpans();
 
       if (spanArray.length === 0) {
-        console.debug("[Respan] No spans to process");
+        debugLog("[Respan] No spans to process");
         return true;
       }
 
-      console.debug(`[Respan] Processing ${spanArray.length} buffered spans`);
+      debugLog(`[Respan] Processing ${spanArray.length} buffered spans`);
 
       // Get the SDK instance to access processors
       const { getClient } = await import("./tracing.js");
@@ -226,7 +227,7 @@ export class SpanBufferManager {
         activeSpanProcessor.onEnd(span);
       }
 
-      console.debug("[Respan] Successfully processed buffered spans");
+      debugLog("[Respan] Successfully processed buffered spans");
       return true;
     } catch (error) {
       console.error("[Respan] Error processing spans:", error);

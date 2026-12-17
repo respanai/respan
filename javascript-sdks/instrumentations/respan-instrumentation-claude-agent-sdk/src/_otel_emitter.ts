@@ -10,6 +10,8 @@ import {
   RespanLogType,
   RespanSpanAttributes,
   ToolCallSchema,
+  safeJsonStringify,
+  toJsonable,
 } from "@respan/respan-sdk";
 import {
   buildReadableSpan,
@@ -1700,13 +1702,7 @@ function buildClaudeReadableSpan(
 }
 
 function safeJson(value: unknown): string {
-  try {
-    return JSON.stringify(toSerializableValue(value), (_key, innerValue) =>
-      typeof innerValue === "bigint" ? innerValue.toString() : innerValue,
-    );
-  } catch {
-    return String(value);
-  }
+  return safeJsonStringify(value);
 }
 
 function parseJsonObject(value: string, fallback: unknown): unknown {
@@ -1738,38 +1734,7 @@ function toSerializableValue(value: unknown): unknown {
   if (value === null || value === undefined) {
     return undefined;
   }
-  if (
-    typeof value === "string" ||
-    typeof value === "number" ||
-    typeof value === "boolean"
-  ) {
-    return value;
-  }
-  if (typeof value === "bigint") {
-    return value.toString();
-  }
-  if (value instanceof Date) {
-    return value.toISOString();
-  }
-  if (Array.isArray(value)) {
-    return value
-      .map((item) => toSerializableValue(item))
-      .filter((item) => item !== undefined);
-  }
-  if (typeof value === "object") {
-    const normalizedObject: Record<string, unknown> = {};
-    Object.entries(value as Record<string, unknown>).forEach(([key, itemValue]) => {
-      const normalizedValue = toSerializableValue(itemValue);
-      if (normalizedValue !== undefined) {
-        normalizedObject[key] = normalizedValue;
-      }
-    });
-    return normalizedObject;
-  }
-  if (typeof value === "function" || typeof value === "symbol") {
-    return undefined;
-  }
-  return String(value);
+  return toJsonable(value);
 }
 
 function coerceInteger(value: unknown): number | null {

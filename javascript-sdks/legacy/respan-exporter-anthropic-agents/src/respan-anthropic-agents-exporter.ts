@@ -7,6 +7,7 @@ import {
   RESPAN_TRACING_INGEST_ENDPOINT,
   type SessionState,
   fetchWithRetry,
+  safeJsonStringify,
 } from "@respan/respan-sdk";
 import {
   buildTraceNameFromPrompt,
@@ -729,7 +730,7 @@ export class RespanAnthropicAgentsExporter {
       return;
     }
 
-    const body = JSON.stringify({ data: payloads });
+    const body = safeJsonStringify({ data: payloads }, { maxLength: Infinity });
     const headers: Record<string, string> = {
       Authorization: `Bearer ${this.apiKey}`,
       "Content-Type": "application/json",

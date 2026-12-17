@@ -603,7 +603,7 @@ test("security: untrusted RESPAN_BASE_URL does not redirect createTracingRuntime
         console.debug = (...args) => {
           if (args[0] === "[Respan Debug] Tracing configuration:") configs.push(args[1]);
         };
-        const rt = createTracingRuntime({ apiKey: "sk-test", instrumentations: [] });
+        const rt = createTracingRuntime({ apiKey: "sk-test", instrumentations: [], logLevel: "debug" });
         await rt.initialize();
         await rt.shutdown();
         process.stdout.write("CONFIGS:" + JSON.stringify(configs) + "\\n");

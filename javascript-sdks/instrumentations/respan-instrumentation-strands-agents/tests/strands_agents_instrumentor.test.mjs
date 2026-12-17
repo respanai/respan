@@ -540,3 +540,28 @@ test("agent schemas merge inherited metadata without LLM request fields", () => 
   assert.equal(span.attributes["gen_ai.usage.input_tokens"], undefined);
   assert.equal(span.attributes["llm.usage.total_tokens"], undefined);
 });
+
+test("copyData enforces depth/node bounds and redacts credential keys", async () => {
+  const { copyData } = await import("../dist/_privacy.js");
+  class FakeStrandsClient {
+    constructor() {
+      this.apiKey = "sk-secret";
+    }
+  }
+  let deep = { leaf: "ok" };
+  for (let i = 0; i < 24; i += 1) deep = { child: deep };
+  const wide = {};
+  for (let i = 0; i < 1200; i += 1) wide[`k${i}`] = i;
+  const copied = copyData({
+    api_key: "sk-strands-secret",
+    authorization: "Bearer strands-auth",
+    client: new FakeStrandsClient(),
+    deep,
+    wide,
+  });
+  assert.equal(copied.api_key, "[REDACTED]");
+  assert.equal(copied.authorization, "[REDACTED]");
+  assert.equal(copied.client, undefined);
+  assert.equal(copied.wide["..."], "<Truncated>");
+  assert.ok(JSON.stringify(copied.deep).includes("<Object>"));
+});

@@ -563,3 +563,23 @@ test("nonconfigurable actual span attributes obey privacy finalization", async (
     spans().every((s) => s.attributes["private-constructor"] === undefined),
   );
 });
+
+test("bounded serialization redacts credentials and guards class instances, cycles, and deep nesting", async () => {
+  const { json } = await import("../dist/_data.js");
+  class FakeCodexClient {
+    constructor() {
+      this.apiKey = "sk-secret";
+    }
+  }
+  const cyclic = { api_key: "sk-codex-secret", client: new FakeCodexClient() };
+  cyclic.self = cyclic;
+  let deep = { secret: "codex-sec" };
+  for (let i = 0; i < 24; i += 1) deep = { child: deep };
+  const out = json({ cyclic, deep });
+  for (const s of ["sk-secret", "sk-codex-secret", "codex-sec"]) {
+    assert.ok(!out.includes(s));
+  }
+  assert.ok(out.includes("<FakeCodexClient>"));
+  assert.ok(out.includes("<Circular Object>"));
+  assert.ok(out.includes("<Object>"));
+});
