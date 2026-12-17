@@ -37,6 +37,7 @@ import re
 import stat
 import tempfile
 import time
+import urllib.parse
 from collections.abc import Awaitable, Callable, Iterable, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -412,7 +413,17 @@ def _mask_json(text: str, secrets: Sequence[str]) -> str:
     for secret in sorted(set(secrets), key=len, reverse=True):
         if not secret:
             continue
-        for variant in {secret, json.dumps(secret)[1:-1]}:
+        variants = sorted(
+            {
+                secret,
+                json.dumps(secret)[1:-1],
+                urllib.parse.quote(secret, safe=""),
+                urllib.parse.quote_plus(secret),
+            },
+            key=len,
+            reverse=True,
+        )
+        for variant in variants:
             text = text.replace(variant, "*" * len(secret))
     return text
 
@@ -664,6 +675,11 @@ def _html_text(value: Any) -> str:
     return re.sub(r"[^0-9A-Za-z_.:-]", "", str(value or ""))
 
 
+def _safe_filename(value: Any) -> str:
+    cleaned = re.sub(r"[^A-Za-z0-9._-]", "", str(value or "")).strip(".")
+    return cleaned or "recording"
+
+
 def _ensure_private_replay_dir(directory: Optional[Path] = None) -> Path:
     folder = directory or Path(tempfile.gettempdir()) / LOCAL_REPLAY_DIR
     if folder.is_symlink():
@@ -719,7 +735,7 @@ def write_local_replay(
         else:
             body_bytes = body
             html_text = player_html(json.loads(raw_json))
-        name = _html_text(trace_id) or "recording"
+        name = _safe_filename(trace_id)
         gz_path = folder / f"{name}.json.gz"
         _write_private_bytes(gz_path, body_bytes)
         html_path = folder / f"{name}.html"

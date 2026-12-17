@@ -119,7 +119,7 @@ config file never contains it.`;
       const maxSizeBytes = flags['max-size-mib'] * 1024 * 1024;
       const queueSize = flags['queue-size'];
       const dataDir = expandHome(flags['data-dir'] ?? paths.dataDir);
-      const env = { ...process.env, RESPAN_API_KEY: apiKey };
+      const env = { ...process.env, RESPAN_API_KEY: apiKey, RESPAN_COLLECTOR_EXPORT_URL: exportUrl };
 
       if (mode === 'docker') {
         // Everything is passed as container env; the mounted file is the pure template.

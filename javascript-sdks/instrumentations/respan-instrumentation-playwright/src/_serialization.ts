@@ -8,6 +8,7 @@ import {
   NAME_VALUE_CREDENTIAL_CONTAINER_KEYS,
   OUTPUT_TEXT_LIMIT,
   REDACTED_TEXT,
+  SENSITIVE_URL_PARAM,
   SENSITIVE_VALUE_CONTAINER_KEYS,
   STORAGE_STATE_METHODS,
   TRUNCATED_SUFFIX,
@@ -16,7 +17,7 @@ import { imagePart, isImage } from "./_shared.js";
 
 type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
 type Row = Record<string, any>;
-const MAX_DEPTH = 8;
+const MAX_DEPTH = 12;
 /** Read-only accessors Playwright objects answer locally (no browser round trip). */
 const DESCRIBED = ["url", "status", "method", "suggestedFilename"] as const;
 
@@ -31,6 +32,72 @@ function text(value: string): string {
   return value.length <= OUTPUT_TEXT_LIMIT ? value : value.slice(0, OUTPUT_TEXT_LIMIT) + TRUNCATED_SUFFIX.replace("{size}", String(value.length));
 }
 
+const SECRET_PLACEHOLDER_VALUE = /^<secret>[^<]+<\/secret>$/;
+
+function scrubUrlKeyValuePairs(segment: string): string {
+  if (!segment.includes("=")) return segment;
+  return segment
+    .split("&")
+    .map((pair) => {
+      const eqIndex = pair.indexOf("=");
+      if (eqIndex === -1) return pair;
+      const rawKey = pair.slice(0, eqIndex);
+      const rawValue = pair.slice(eqIndex + 1);
+      let decodedKey = rawKey;
+      let decodedValue = rawValue;
+      try {
+        decodedKey = decodeURIComponent(rawKey.replace(/\+/g, " "));
+      } catch {
+        // Keep raw key when percent-encoding is malformed.
+      }
+      try {
+        decodedValue = decodeURIComponent(rawValue.replace(/\+/g, " "));
+      } catch {
+        // Keep raw value when percent-encoding is malformed.
+      }
+      if (!SENSITIVE_URL_PARAM.test(decodedKey)) return pair;
+      if (SECRET_PLACEHOLDER_VALUE.test(decodedValue)) return pair;
+      return `${rawKey}=${REDACTED_TEXT}`;
+    })
+    .join("&");
+}
+
+function scrubUrlHash(hash: string): string {
+  if (!hash || hash === "#") return hash;
+  const body = hash.slice(1);
+  const qIndex = body.indexOf("?");
+  if (qIndex !== -1) {
+    return `#${body.slice(0, qIndex + 1)}${scrubUrlKeyValuePairs(body.slice(qIndex + 1))}`;
+  }
+  return `#${scrubUrlKeyValuePairs(body)}`;
+}
+
+/** Strip userinfo and sensitive query/hash parameters from a captured URL. */
+export function sanitizeUrl(rawUrl: string): string {
+  if (!rawUrl) return rawUrl;
+  const hashIndex = rawUrl.indexOf("#");
+  const beforeHash = hashIndex === -1 ? rawUrl : rawUrl.slice(0, hashIndex);
+  const rawHash = hashIndex === -1 ? "" : rawUrl.slice(hashIndex);
+  const queryIndex = beforeHash.indexOf("?");
+  const rawBase = queryIndex === -1 ? beforeHash : beforeHash.slice(0, queryIndex);
+  const rawQuery = queryIndex === -1 ? "" : beforeHash.slice(queryIndex + 1);
+
+  let cleanBase: string;
+  try {
+    const parsed = new URL(rawBase);
+    parsed.username = "";
+    parsed.password = "";
+    cleanBase = parsed.toString();
+  } catch {
+    const schemeMatch = rawBase.match(/^([a-z][a-z0-9+.-]*:\/\/)[^/?#@]+(?::[^@]*)?@(.*)$/i);
+    cleanBase = schemeMatch ? `${schemeMatch[1]}${schemeMatch[2]}` : rawBase.replace(/^[^/:?#@]+:[^@]+@/, "");
+  }
+
+  const querySuffix = queryIndex === -1 ? "" : `?${scrubUrlKeyValuePairs(rawQuery)}`;
+  const hashSuffix = hashIndex === -1 ? "" : scrubUrlHash(rawHash);
+  return `${cleanBase}${querySuffix}${hashSuffix}`;
+}
+
 /** A Playwright object (Page, Response, ElementHandle, ...), from what it keeps locally. */
 function describe(value: Row): Json {
   const described: Row = { type: value._type };
@@ -39,7 +106,9 @@ function describe(value: Row): Json {
     if (typeof accessor !== "function" || accessor.length || accessor.constructor?.name === "AsyncFunction") continue;
     try {
       const result = accessor.call(value);
-      if (typeof result === "string" || typeof result === "number") described[name] = result;
+      if (typeof result === "string" || typeof result === "number") {
+        described[name] = name === "url" && typeof result === "string" ? sanitizeUrl(result) : result;
+      }
     } catch {
       // A closed page or a disposed object: leave the field out.
     }
@@ -54,10 +123,6 @@ function isPlaywrightObject(value: Row): boolean {
 function isPlainObject(value: object): boolean {
   const prototype = Object.getPrototypeOf(value);
   return prototype === Object.prototype || prototype === null;
-}
-
-function isPrimitiveRedacted(value: unknown): boolean {
-  return typeof value === "string" || typeof value === "number" || typeof value === "boolean";
 }
 
 function optionsForMethod(method: string | undefined): JsonableOptions {
@@ -123,11 +188,11 @@ export function jsonable(value: unknown, depth = 0, options: JsonableOptions = {
     const out: Record<string, Json> = {};
     for (const [key, item] of Object.entries(row)) {
       if (item === undefined || typeof item === "function") continue;
-      if (isSensitiveNamedValue && key === "value" && isPrimitiveRedacted(item)) {
+      if (isSensitiveNamedValue && key === "value" && item !== null) {
         out[key] = REDACTED_TEXT;
         continue;
       }
-      if (credentials.test(key) && isPrimitiveRedacted(item)) {
+      if (credentials.test(key) && item !== null) {
         out[key] = REDACTED_TEXT;
         continue;
       }

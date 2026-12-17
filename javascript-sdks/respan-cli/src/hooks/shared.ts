@@ -30,8 +30,7 @@ export function ensureSecureDir(dir: string): void {
 export function resolveTracesEndpoint(baseUrl?: string): string {
   const DEFAULT = 'https://api.respan.ai/api/v2/traces';
   if (!baseUrl) return DEFAULT;
-  validateSafeUrl(baseUrl, 'Base URL');
-  const normalized = baseUrl.trim().replace(/\/+$/, '');
+  const normalized = validateSafeUrl(baseUrl, 'Base URL').toString().replace(/\/+$/, '');
   if (normalized.endsWith('/api')) return `${normalized}/v2/traces`;
   return `${normalized}/api/v2/traces`;
 }
@@ -111,8 +110,7 @@ export function debug(message: string): void {
 const DEFAULT_BASE_URL = 'https://api.respan.ai/api';
 
 function normalizeHookBaseUrl(raw: string): string {
-  validateSafeUrl(raw, 'Base URL');
-  const stripped = raw.trim().replace(/\/+$/, '');
+  const stripped = validateSafeUrl(raw, 'Base URL').toString().replace(/\/+$/, '');
   return stripped.endsWith('/api') ? stripped : `${stripped}/api`;
 }
 
@@ -497,7 +495,7 @@ export async function postOtlpPayload(
   apiKey: string,
   context: string,
 ): Promise<void> {
-  validateSafeUrl(url, 'Traces endpoint');
+  const safeUrl = validateSafeUrl(url, 'Traces endpoint').toString();
   const headers: Record<string, string> = {
     'Authorization': `Bearer ${apiKey}`,
     'Content-Type': 'application/json',
@@ -508,7 +506,7 @@ export async function postOtlpPayload(
     try {
       const controller = new AbortController();
       const timeout = setTimeout(() => controller.abort(), 30_000);
-      const response = await fetch(url, {
+      const response = await fetch(safeUrl, {
         method: 'POST',
         headers,
         body: typeof body === 'string' ? body : new Uint8Array(body),

@@ -864,29 +864,82 @@ export function gitMetadataFor(cwd: string | undefined): PiGitInfo | undefined {
 }
 
 const SENSITIVE_QUERY_PARAM =
-  /^(token|access_token|refresh_token|api_?key|secret|password|passphrase|auth|credential|signature|x-amz-security-token|x-amz-signature)$/i;
+  /^(token|access[_-]?token|refresh[_-]?token|private[_-]?token|oauth[_-]?token|github[_-]?token|api[-_]?key|x-api-key|secret|client_secret|password|passphrase|auth|credential|signature|sig|jwt|x-amz-security-token|x-amz-signature)$/i;
+
+function scrubKeyValuePairs(segment: string): string {
+  if (!segment.includes("=")) {
+    return segment;
+  }
+  return segment
+    .split("&")
+    .map((pair) => {
+      const eqIndex = pair.indexOf("=");
+      if (eqIndex === -1) {
+        return pair;
+      }
+      const rawKey = pair.slice(0, eqIndex);
+      let decodedKey = rawKey;
+      try {
+        decodedKey = decodeURIComponent(rawKey.replace(/\+/g, " "));
+      } catch {
+        // Keep raw key when percent-encoding is malformed.
+      }
+      return SENSITIVE_QUERY_PARAM.test(decodedKey) ? `${rawKey}=REDACTED` : pair;
+    })
+    .join("&");
+}
+
+function scrubHash(hash: string): string {
+  if (!hash || hash === "#") {
+    return hash;
+  }
+  const body = hash.slice(1);
+  const queryIndex = body.indexOf("?");
+  if (queryIndex !== -1) {
+    return `#${body.slice(0, queryIndex + 1)}${scrubKeyValuePairs(body.slice(queryIndex + 1))}`;
+  }
+  return `#${scrubKeyValuePairs(body)}`;
+}
 
 export function stripCredentials(url: string | undefined): string | undefined {
   if (!url) {
     return undefined;
   }
-  try {
-    const parsed = new URL(url);
-    parsed.username = "";
-    parsed.password = "";
-    for (const key of [...parsed.searchParams.keys()]) {
-      if (SENSITIVE_QUERY_PARAM.test(key)) {
-        parsed.searchParams.set(key, "REDACTED");
+  if (/^[a-z][a-z0-9+.-]*:\/\//i.test(url)) {
+    try {
+      const parsed = new URL(url);
+      parsed.username = "";
+      parsed.password = "";
+      for (const key of [...parsed.searchParams.keys()]) {
+        if (SENSITIVE_QUERY_PARAM.test(key)) {
+          parsed.searchParams.set(key, "REDACTED");
+        }
       }
+      if (parsed.hash) {
+        parsed.hash = scrubHash(parsed.hash);
+      }
+      return parsed.toString();
+    } catch {
+      // Fall through to string-level scrubbing below.
     }
-    return parsed.toString();
-  } catch {
-    const schemeMatch = url.match(/^([a-z][a-z0-9+.-]*:\/\/)[^/]*@(.*)$/i);
-    if (schemeMatch) {
-      return `${schemeMatch[1]}${schemeMatch[2]}`;
-    }
-    return url.replace(/^[^/:]+:[^/@]+@/, "");
   }
+  const hashIndex = url.indexOf("#");
+  const beforeHash = hashIndex === -1 ? url : url.slice(0, hashIndex);
+  const rawHash = hashIndex === -1 ? "" : url.slice(hashIndex);
+  const queryIndex = beforeHash.indexOf("?");
+  let base = queryIndex === -1 ? beforeHash : beforeHash.slice(0, queryIndex);
+  const rawQuery = queryIndex === -1 ? "" : beforeHash.slice(queryIndex + 1);
+
+  const schemeMatch = base.match(/^([a-z][a-z0-9+.-]*:\/\/)[^/?#@]+(?::[^@]*)?@(.*)$/i);
+  if (schemeMatch) {
+    base = `${schemeMatch[1]}${schemeMatch[2]}`;
+  } else {
+    base = base.replace(/^[^/:?#@]+:[^@]+@/, "");
+  }
+
+  const querySuffix = queryIndex === -1 ? "" : `?${scrubKeyValuePairs(rawQuery)}`;
+  const hashSuffix = hashIndex === -1 ? "" : scrubHash(rawHash);
+  return `${base}${querySuffix}${hashSuffix}`;
 }
 
 // Duck-typed data remains supported, but customer-defined accessors are passive.

@@ -316,3 +316,78 @@ test('isBinaryInstalled uses PATH lookup without shell execution', () => {
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('writeTextFile refuses symlinks and collector config --output preserves existing dir mode', posixOnly, async () => {
+  const { writeTextFile } = await import('../dist/lib/integrate.js');
+  const dir = fs.mkdtempSync(join(tmpdir(), 'respan-writetext-'));
+  try {
+    fs.chmodSync(dir, 0o755);
+    const outside = join(dir, 'outside.txt');
+    fs.writeFileSync(outside, 'keep');
+    const linkPath = join(dir, 'link.txt');
+    fs.symlinkSync(outside, linkPath);
+    assert.throws(() => writeTextFile(linkPath, 'overwrite', 0o600), /symbolic link/);
+    assert.equal(fs.readFileSync(outside, 'utf-8'), 'keep');
+
+    const cli = resolve('bin/run.js');
+    const outFile = join(dir, 'collector.yaml');
+    const res = spawnSync(process.execPath, [cli, 'collector', 'config', '--output', outFile], {
+      env: { ...process.env, HOME: dir, USERPROFILE: dir, NO_COLOR: '1' },
+      encoding: 'utf8',
+      timeout: 10000,
+    });
+    assert.equal(res.status, 0, res.stderr);
+    assert.equal(modeOf(dir), 0o755);
+    assert.equal(modeOf(outFile), 0o600);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('writeTextFile refuses symlinks before writing on any platform', async () => {
+  const { writeTextFile } = await import('../dist/lib/integrate.js');
+  const dir = fs.mkdtempSync(join(tmpdir(), 'respan-writetext-any-'));
+  try {
+    const target = join(dir, 'target.txt');
+    fs.writeFileSync(target, 'original');
+    const origLstat = fs.lstatSync;
+    withPatchedFs(
+      'lstatSync',
+      (p) => (p === target ? { isSymbolicLink: () => true } : origLstat(p)),
+      () => {
+        assert.throws(() => writeTextFile(target, 'overwritten', 0o600), /symbolic link/);
+      },
+    );
+    assert.equal(fs.readFileSync(target, 'utf-8'), 'original');
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('waitForBrowserLogin validates RESPAN_LOGIN_URL before binding callback port', async () => {
+  const { createServer } = await import('node:net');
+  const { waitForBrowserLogin } = await import('../dist/commands/auth/login.js');
+  const prevLoginUrl = process.env.RESPAN_LOGIN_URL;
+  const blocker = createServer();
+  let listening = false;
+  try {
+    await new Promise((resolveListen) => {
+      blocker.once('error', () => resolveListen());
+      blocker.listen(18392, '127.0.0.1', () => {
+        listening = true;
+        resolveListen();
+      });
+    });
+    process.env.RESPAN_LOGIN_URL = 'http://evil.example.com/login';
+    await assert.rejects(
+      () => waitForBrowserLogin(false, 'https://api.respan.ai'),
+      /HTTPS/,
+    );
+  } finally {
+    if (prevLoginUrl === undefined) delete process.env.RESPAN_LOGIN_URL;
+    else process.env.RESPAN_LOGIN_URL = prevLoginUrl;
+    if (listening) {
+      await new Promise((resolveClose) => blocker.close(resolveClose));
+    }
+  }
+});

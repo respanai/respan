@@ -3,8 +3,17 @@
 from __future__ import annotations
 
 import json
+import logging
+import math
 from collections import defaultdict
+from collections.abc import Mapping, Sequence
+from dataclasses import fields, is_dataclass
+from datetime import date, datetime
+from decimal import Decimal
+from enum import Enum
+from pathlib import PurePath
 from typing import Any
+from uuid import UUID
 
 from opentelemetry.context import Context
 from opentelemetry.sdk.trace import ReadableSpan, Span, SpanProcessor
@@ -24,6 +33,8 @@ from respan_sdk.constants.span_attributes import (
     RESPAN_SPAN_TOOL_CALLS,
     RESPAN_SPAN_TOOLS,
 )
+
+logger = logging.getLogger(__name__)
 
 COHERE_SCOPE_NAME = "opentelemetry.instrumentation.cohere"
 COHERE_SPAN_NAMES = {
@@ -55,10 +66,101 @@ _OFF_CONTRACT_ALIASES = {
 }
 
 
+_MAX_SERIALIZATION_DEPTH = 32
+
+
+def _structured_value(
+    value: Any,
+    *,
+    _seen: set[int] | None = None,
+    _depth: int = 0,
+) -> Any:
+    if value is None or isinstance(value, bool):
+        return value
+    if isinstance(value, Enum):
+        return _structured_value(value.value, _seen=_seen, _depth=_depth)
+    if isinstance(value, (str, int)):
+        return value
+    if isinstance(value, float):
+        return value if math.isfinite(value) else str(value)
+    if isinstance(value, (datetime, date)):
+        return value.isoformat()
+    if isinstance(value, (UUID, Decimal, PurePath)):
+        return str(value)
+    if isinstance(value, (bytes, bytearray, memoryview)):
+        return f"<{type(value).__name__}: {len(value)} bytes>"
+
+    if _depth >= _MAX_SERIALIZATION_DEPTH:
+        return f"<{type(value).__name__}>"
+
+    seen = set() if _seen is None else _seen
+    obj_id = id(value)
+    if obj_id in seen:
+        return f"<Circular {type(value).__name__}>"
+
+    seen.add(obj_id)
+    try:
+        if isinstance(value, Mapping):
+            return {
+                str(key): _structured_value(item, _seen=seen, _depth=_depth + 1)
+                for key, item in value.items()
+            }
+        if (
+            isinstance(value, Sequence)
+            and not isinstance(value, (str, bytes, bytearray, memoryview))
+        ) or isinstance(value, (set, frozenset)):
+            return [
+                _structured_value(item, _seen=seen, _depth=_depth + 1)
+                for item in value
+            ]
+
+        if not isinstance(value, type):
+            for method_name in ("model_dump", "dict"):
+                method = getattr(value, method_name, None)
+                if not callable(method):
+                    continue
+                try:
+                    dumped = method()
+                except Exception as exc:  # noqa: BLE001 - optional SDK serializers must not break calls
+                    logger.debug("Cohere serializer unavailable: %s", type(exc).__name__)
+                    return f"<{type(value).__name__}>"
+                if isinstance(dumped, Mapping):
+                    return _structured_value(dumped, _seen=seen, _depth=_depth + 1)
+
+            tolist = getattr(value, "tolist", None)
+            if callable(tolist):
+                try:
+                    converted = tolist()
+                except Exception as exc:  # noqa: BLE001 - optional SDK serializers must not break calls
+                    logger.debug("Cohere serializer unavailable: %s", type(exc).__name__)
+                    return f"<{type(value).__name__}>"
+                return _structured_value(converted, _seen=seen, _depth=_depth + 1)
+
+            if is_dataclass(value):
+                return {
+                    field.name: _structured_value(
+                        getattr(value, field.name), _seen=seen, _depth=_depth + 1
+                    )
+                    for field in fields(value)
+                }
+    finally:
+        seen.discard(obj_id)
+
+    return f"<{type(value).__name__}>"
+
+
+def _json_attribute(value: Any) -> str:
+    return json.dumps(
+        _structured_value(value),
+        ensure_ascii=False,
+        separators=(",", ":"),
+    )
+
+
 def _safe_json_str(value: Any) -> str:
     if isinstance(value, str):
         return value
-    return json.dumps(value, default=str)
+    return _json_attribute(value)
 
 
 def _parse_json(value: Any) -> Any:

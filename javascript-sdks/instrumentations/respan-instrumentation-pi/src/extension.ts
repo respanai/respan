@@ -15,7 +15,7 @@
 import { createHash } from "node:crypto";
 import { RespanTelemetry } from "@respan/tracing";
 
-import { resolvePiRespanConfig, type PiRespanConfig } from "./_config.js";
+import { DEFAULT_RESPAN_BASE_URL, resolvePiRespanConfig, type PiRespanConfig } from "./_config.js";
 import { PiInstrumentor } from "./index.js";
 import type { PiExtensionAPI, PiExtensionContextLike } from "./_pi_types.js";
 
@@ -68,7 +68,7 @@ type RespanTelemetryOptions = NonNullable<ConstructorParameters<typeof RespanTel
 export function createTracingRuntime(options: PiRuntimeOptions): RespanLike {
   const telemetry = new RespanTelemetry({
     apiKey: options.apiKey,
-    baseURL: options.baseURL,
+    baseURL: options.baseURL || DEFAULT_RESPAN_BASE_URL,
     appName: options.appName,
     disabledInstrumentations: TRACELOOP_INSTRUMENTATIONS as RespanTelemetryOptions["disabledInstrumentations"],
     silenceInitializationMessage: options.silenceInitializationMessage,

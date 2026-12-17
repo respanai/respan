@@ -1,0 +1,11 @@
+{
+  "summary": "Close red-team hardening bypasses across publish workflow, CLI, JS instrumentations, and Python SDKs",
+  "packages": {
+    "@respan/cli": "patch",
+    "@respan/instrumentation-pi": "patch",
+    "@respan/instrumentation-playwright": "patch",
+    "respan-tracing": "patch",
+    "respan-instrumentation-cohere": "patch",
+    "respan-exporter-openai-agents": "patch"
+  }
+}

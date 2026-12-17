@@ -15,8 +15,7 @@ export interface AuthConfig {
 
 export function normalizeBaseUrl(baseUrl?: string): string {
   const raw = baseUrl || DEFAULT_BASE_URL;
-  validateSafeUrl(raw, 'Base URL');
-  return raw.trim().replace(/\/+$/, '');
+  return validateSafeUrl(raw, 'Base URL').toString().replace(/\/+$/, '');
 }
 
 /**
@@ -82,8 +81,8 @@ function credentialToAuth(cred: Credential, baseUrl: string): AuthConfig {
 
 export async function refreshJwtToken(credential: Credential & { type: 'jwt' }): Promise<{ access: string }> {
   const origin = normalizeBaseUrl(credential.baseUrl).replace(/\/api\/?$/, '');
-  validateSafeUrl(origin, 'Base URL');
-  const response = await fetch(`${origin}/auth/jwt/refresh/`, {
+  const safeOrigin = validateSafeUrl(origin, 'Base URL').toString().replace(/\/+$/, '');
+  const response = await fetch(`${safeOrigin}/auth/jwt/refresh/`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ refresh: credential.refreshToken }),

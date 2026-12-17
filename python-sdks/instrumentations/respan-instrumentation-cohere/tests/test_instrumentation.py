@@ -500,3 +500,28 @@ def test_structured_value_bounds_arbitrary_objects_and_cycles():
     for _ in range(40):
         deep = {"child": deep}
     assert "<dict>" in _instrumentation._json_attribute(deep)
+
+
+def test_processor_safe_json_str_uses_bounded_serialization():
+    class SecretObj:
+        def __str__(self):
+            return "SecretObj(api_key=sk-leaked-in-str)"
+
+    obj = SecretObj()
+    span = FakeSpan(
+        {
+            SpanAttributes.LLM_SYSTEM: "Cohere",
+            SpanAttributes.LLM_REQUEST_TYPE: LLMRequestTypeValues.CHAT.value,
+            f"{SpanAttributes.LLM_PROMPTS}.0.content": [{"type": "obj", "val": obj}],
+            SpanAttributes.LLM_REQUEST_FUNCTIONS: [{"name": "fn", "client": obj}],
+        }
+    )
+
+    CohereSpanProcessor().on_end(span)
+
+    prompt_content = span._attributes[f"{SpanAttributes.LLM_PROMPTS}.0.content"]
+    funcs = span._attributes[SpanAttributes.LLM_REQUEST_FUNCTIONS]
+    assert "sk-leaked-in-str" not in prompt_content
+    assert "sk-leaked-in-str" not in funcs
+    assert json.loads(prompt_content) == [{"type": "obj", "val": "<SecretObj>"}]
+    assert json.loads(funcs) == [{"name": "fn", "client": "<SecretObj>"}]

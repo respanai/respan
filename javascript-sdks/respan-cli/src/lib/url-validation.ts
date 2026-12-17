@@ -9,6 +9,9 @@ export function validateSafeUrl(raw: string, label = 'URL'): URL {
   if (CONTROL_CHAR_RE.test(raw)) {
     throw new Error(`${label} must not contain control characters.`);
   }
+  if (raw.includes('\\')) {
+    throw new Error(`${label} must not contain backslashes.`);
+  }
   let url: URL;
   try {
     url = new URL(raw);

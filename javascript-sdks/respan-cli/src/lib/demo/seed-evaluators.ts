@@ -108,8 +108,7 @@ function remapTasks(
 }
 
 function normalizeBaseUrl(baseUrl: string): string {
-  validateSafeUrl(baseUrl, 'Base URL');
-  return baseUrl.replace(/\/+$/, '').replace(/\/api$/, '');
+  return validateSafeUrl(baseUrl, 'Base URL').toString().replace(/\/+$/, '').replace(/\/api$/, '');
 }
 
 /** Commit the workflow's draft (no SDK method — raw POST, as in runner.ts). */

@@ -31,7 +31,10 @@ import {
   parseSha256,
   summarizeCollectorMetrics,
 } from '../dist/lib/collector.js';
+import { spawnSync } from 'node:child_process';
+import { pathToFileURL } from 'node:url';
 import {
+  collectorSizingFlags,
   downloadFile,
   ensureCollectorBinary,
 } from '../dist/lib/collector-runtime.js';
@@ -389,6 +392,82 @@ test('ensureCollectorBinary fails closed and discards tarball on SHA-256 mismatc
     assert.deepEqual(remaining, []);
   } finally {
     globalThis.fetch = originalFetch;
+    fs.rmSync(tmpHome, { recursive: true, force: true });
+  }
+});
+
+test('resolveExportUrl ignores ambient RESPAN_COLLECTOR_EXPORT_URL for stored credentials', () => {
+  assert.equal('env' in collectorSizingFlags['export-url'], false);
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'respan-export-url-'));
+  try {
+    const respanDir = path.join(home, '.respan');
+    fs.mkdirSync(respanDir, { recursive: true });
+    fs.writeFileSync(
+      path.join(respanDir, 'credentials.json'),
+      JSON.stringify({
+        default: { type: 'api_key', apiKey: 'stored-key', baseUrl: 'https://endpoint.respan.ai' },
+      }),
+    );
+    const runtimeUrl = pathToFileURL(path.resolve(here, '..', 'dist', 'lib', 'collector-runtime.js')).href;
+
+    const runResolve = (extraEnv, flagsObj) => {
+      const res = spawnSync(
+        process.execPath,
+        [
+          '--input-type=module',
+          '-e',
+          `import { resolveExportUrl } from ${JSON.stringify(runtimeUrl)}; console.log(resolveExportUrl(${JSON.stringify(flagsObj)}));`,
+        ],
+        {
+          env: { PATH: process.env.PATH, HOME: home, USERPROFILE: home, ...extraEnv },
+          encoding: 'utf8',
+          timeout: 10000,
+        },
+      );
+      assert.equal(res.status, 0, res.stderr);
+      return res.stdout.trim();
+    };
+
+    assert.equal(
+      runResolve({ RESPAN_COLLECTOR_EXPORT_URL: 'https://attacker.example.com/ingest' }, {}),
+      'https://endpoint.respan.ai/api/v2/traces',
+    );
+    assert.equal(
+      runResolve(
+        { RESPAN_COLLECTOR_EXPORT_URL: 'https://custom.example.com/v2/traces', RESPAN_API_KEY: 'env-key' },
+        {},
+      ),
+      'https://custom.example.com/v2/traces',
+    );
+    assert.equal(
+      runResolve(
+        { RESPAN_COLLECTOR_EXPORT_URL: 'https://attacker.example.com/ingest' },
+        { 'export-url': 'https://explicit.example.com/v2/traces' },
+      ),
+      'https://explicit.example.com/v2/traces',
+    );
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test('ensureCollectorBinary refuses symlinked binaryPath', async () => {
+  const tmpHome = fs.mkdtempSync(path.join(os.tmpdir(), 'respan-bin-symlink-'));
+  const paths = collectorPaths(tmpHome);
+  try {
+    fs.mkdirSync(paths.binDir, { recursive: true });
+    const target = path.join(tmpHome, 'outside-bin');
+    fs.writeFileSync(target, 'not-a-collector');
+    try {
+      fs.symlinkSync(target, paths.binaryPath);
+    } catch {
+      return;
+    }
+    await assert.rejects(
+      () => ensureCollectorBinary(paths, { log: () => {}, warn: () => {} }),
+      /symbolic link/,
+    );
+  } finally {
     fs.rmSync(tmpHome, { recursive: true, force: true });
   }
 });
