@@ -80,7 +80,7 @@ class TestRespanClient:
         assert result == "test_result"
     
     @task(name="test_task_with_exception")
-    def test_task_with_exception(self):
+    def _run_task_with_exception(self):
         """Test exception recording with client API"""
         client = get_client()
         
@@ -94,7 +94,7 @@ class TestRespanClient:
     def test_exception_recording(self):
         """Test exception recording functionality"""
         with pytest.raises(ValueError, match="Test exception"):
-            self.test_task_with_exception()
+            self._run_task_with_exception()
     
     def test_context_operations(self):
         """Test context value operations"""

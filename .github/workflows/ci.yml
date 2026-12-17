@@ -371,3 +371,142 @@ jobs:
           )
           print("OK: openai instrumented after install ->", names)
           PY
+
+  guardrails:
+    needs: discover
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.11"
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+
+      - name: Check public-repo hygiene on changed files
+        env:
+          BASE_REF: ${{ needs.discover.outputs.base_ref }}
+          HEAD_REF: ${{ needs.discover.outputs.head_ref }}
+        run: |
+          python3 - <<'PY'
+          import os
+          import re
+          import subprocess
+          import sys
+          from pathlib import Path
+
+          base = os.environ["BASE_REF"]
+          head = os.environ["HEAD_REF"]
+          pattern = re.compile(
+              r"(?:D" + r"EV-\d{3,}|staging-" + r"api\.respan|respan-" + r"backend|super" + r"admin)"
+          )
+          diff = subprocess.run(
+              ["git", "diff", "--name-only", "--diff-filter=AM", "-z", base, head],
+              check=True,
+              capture_output=True,
+          )
+          violations = []
+          for raw in diff.stdout.split(b"\x00"):
+              if not raw:
+                  continue
+              path = Path(raw.decode("utf-8", errors="replace"))
+              if not path.is_file():
+                  continue
+              data = path.read_bytes()
+              if b"\x00" in data:
+                  continue
+              text = data.decode("utf-8", errors="replace")
+              for lineno, line in enumerate(text.splitlines(), 1):
+                  if pattern.search(line):
+                      violations.append(f"{path}:{lineno}: {line.strip()}")
+          if violations:
+              print("Public-repo hygiene violation(s) found:", file=sys.stderr)
+              for v in violations:
+                  print(f"  {v}", file=sys.stderr)
+              sys.exit(1)
+          print("Public-repo hygiene check passed.")
+          PY
+
+      - name: Verify workflow actions are SHA-pinned
+        run: |
+          python3 - <<'PY'
+          import re
+          import sys
+          from pathlib import Path
+
+          uses_re = re.compile(r"^\s*-?\s*uses:\s*([^\s#]+)")
+          sha_re = re.compile(r"^[^@]+@[0-9a-f]{40}$")
+          unpinned = []
+          for wf in sorted(Path(".github/workflows").glob("*.y*ml")):
+              for lineno, line in enumerate(wf.read_text().splitlines(), 1):
+                  match = uses_re.match(line)
+                  if not match:
+                      continue
+                  ref = match.group(1)
+                  if ref.startswith("./"):
+                      continue
+                  if not sha_re.match(ref):
+                      unpinned.append(f"{wf}:{lineno}: {ref}")
+          if unpinned:
+              print("Unpinned GitHub Actions found:", file=sys.stderr)
+              for item in unpinned:
+                  print(f"  {item}", file=sys.stderr)
+              sys.exit(1)
+          print("All workflow actions are SHA-pinned.")
+          PY
+
+      - name: Security lint changed Python source files
+        env:
+          BASE_REF: ${{ needs.discover.outputs.base_ref }}
+          HEAD_REF: ${{ needs.discover.outputs.head_ref }}
+        run: |
+          python3 - <<'PY'
+          import os
+          import re
+          import subprocess
+          import sys
+          from pathlib import Path
+
+          base = os.environ["BASE_REF"]
+          head = os.environ["HEAD_REF"]
+          diff = subprocess.run(
+              ["git", "diff", "--name-only", "--diff-filter=AM", "-z", base, head],
+              check=True,
+              capture_output=True,
+          )
+          src_py = [
+              p.decode("utf-8", errors="replace")
+              for p in diff.stdout.split(b"\x00")
+              if p
+          ]
+          targets = [
+              p for p in src_py
+              if re.match(r"^python-sdks/.*/src/.*\.py$", p) and Path(p).is_file()
+          ]
+          if not targets:
+              print("No changed Python src/ files to security-lint.")
+              sys.exit(0)
+          subprocess.run([sys.executable, "-m", "pip", "install", "ruff"], check=True)
+          subprocess.run(
+              [
+                  sys.executable,
+                  "-m",
+                  "ruff",
+                  "check",
+                  "--select",
+                  "S",
+                  "--ignore",
+                  "S101,S105,S110,S112,S311",
+                  *targets,
+              ],
+              check=True,
+          )
+          PY
+
+      - name: Run claude-tracing-plugin tests
+        run: node --test claude-tracing-plugin/tests/*.test.mjs

@@ -12,6 +12,14 @@ services:
     build: .
     image: respanai/collector:0.160.0
     restart: unless-stopped
+    user: "10001:10001"
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp
     environment:
       RESPAN_API_KEY: ${RESPAN_API_KEY:?set RESPAN_API_KEY}
       # Self-hosted / EU: point at your ingest endpoint.

@@ -5,11 +5,10 @@ Each test runs two turns of a real framework under one native conversation id
 session code, then reads the session back from the Respan API and expects both
 turns in it.
 
-Sends real data. Requires RESPAN_API_KEY and RESPAN_BASE_URL (point it at
-staging, e.g. https://staging-api.respan.ai/api); with a superadmin key also set
-RESPAN_E2E_PROJECT to the project the key writes to. The Agno test calls a model
-through the Respan gateway at the same base URL (RESPAN_E2E_MODEL, default
-gpt-4o-mini).
+Sends real data. Requires RESPAN_API_KEY and RESPAN_BASE_URL (e.g.
+https://api.respan.ai/api); optionally set RESPAN_E2E_PROJECT to target a
+specific project. The Agno test calls a model through the Respan gateway at
+the same base URL (RESPAN_E2E_MODEL, default gpt-4o-mini).
 """
 
 import os
@@ -36,7 +35,7 @@ def respan_env():
 def _session_trace_ids(api_key: str, base_url: str, session_id: str) -> set[str]:
     """The session's turns (one trace each), as the Sessions page reads them."""
     params = {"view": "turns"}
-    # A superadmin key has no org of its own: name the project the key writes to.
+    # Optional project filter when the key is scoped to multiple projects.
     if project := os.getenv("RESPAN_E2E_PROJECT"):
         params["project"] = project
     response = httpx.get(

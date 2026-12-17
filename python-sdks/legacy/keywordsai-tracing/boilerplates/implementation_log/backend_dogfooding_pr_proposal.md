@@ -76,7 +76,7 @@ from utils.telemetry.backend_exporter import BackendSpanExporter
 exporter = BackendSpanExporter()  # Uses context variables internally
 
 RespanTelemetry(
-    app_name="respan-backend",
+    app_name="my-backend-service",
     custom_exporter=exporter,  # ✅ Works
     enabled=True,
 )

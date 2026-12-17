@@ -40,8 +40,10 @@ updates:
       - "/python-sdks/respan"
       - "/python-sdks/respan-sdk"
       - "/python-sdks/respan-tracing"
+      - "/python-sdks/respan-tracing/tests"
       - "/python-sdks/respan-exporter-openai-agents"
       - "/python-sdks/instrumentations/*"
+      - "/python-sdks/instrumentations/*/tests"
       - "/python-sdks/legacy/*"
     schedule:
       interval: "weekly"
@@ -76,6 +78,24 @@ updates:
       prefix: "chore(docker)"
     groups:
       docker-minor-patch:
+        update-types:
+          - "minor"
+          - "patch"
+
+  - package-ecosystem: "docker-compose"
+    directory: "/collector"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+      time: "06:00"
+      timezone: "Etc/UTC"
+    open-pull-requests-limit: 5
+    cooldown:
+      default-days: 7
+    commit-message:
+      prefix: "chore(docker)"
+    groups:
+      docker-compose-minor-patch:
         update-types:
           - "minor"
           - "patch"

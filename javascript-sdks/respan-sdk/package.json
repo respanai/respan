@@ -22,6 +22,7 @@
   },
   "scripts": {
     "build": "tsc",
+    "test": "npm run build && node --input-type=module -e \"import assert from 'node:assert/strict'; const sdk = await import('./dist/index.js'); assert.equal(typeof sdk.executeWithRetry, 'function'); assert.equal(typeof sdk.fetchWithRetry, 'function'); assert.ok(sdk.RespanSpanAttributes);\"",
     "publish:package": "yarn npm publish",
     "release": "yarn build && yarn version patch && yarn publish:package"
   },
@@ -29,10 +30,10 @@
     "@opentelemetry/api": "^1.9.0",
     "@opentelemetry/core": "^2.10.0",
     "@opentelemetry/sdk-trace-base": "^2.10.0",
-    "typescript": "^5.8.3",
     "zod": "^4.1.12"
   },
   "devDependencies": {
-    "@types/node": "^22.15.29"
+    "@types/node": "^22.15.29",
+    "typescript": "^5.8.3"
   }
 }

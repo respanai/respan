@@ -404,8 +404,11 @@ class TestOtelOpenAIv052_ChatPromptLoss(unittest.TestCase):
         span.end()
 
         attrs = dict(span.attributes)
-        self.assertEqual(attrs.get("gen_ai.prompt.0.role"), "user")
-        self.assertEqual(attrs.get("gen_ai.prompt.0.content"), "Hello")
+        if "gen_ai.input.messages" in attrs:
+            self.assertIn("Hello", attrs["gen_ai.input.messages"])
+        else:
+            self.assertEqual(attrs.get("gen_ai.prompt.0.role"), "user")
+            self.assertEqual(attrs.get("gen_ai.prompt.0.content"), "Hello")
 
     def test_v052_run_async_thread_path_works_without_exception(self):
         """Control: run_async thread path is not root cause — works when no exception."""
@@ -429,10 +432,14 @@ class TestOtelOpenAIv052_ChatPromptLoss(unittest.TestCase):
         span.end()
 
         attrs = dict(span.attributes)
-        self.assertEqual(attrs.get("gen_ai.prompt.0.role"), "system")
-        self.assertEqual(attrs.get("gen_ai.prompt.0.content"), "You are helpful.")
-        self.assertEqual(attrs.get("gen_ai.prompt.1.role"), "user")
-        self.assertEqual(attrs.get("gen_ai.prompt.1.content"), "Hello")
+        if "gen_ai.input.messages" in attrs:
+            self.assertIn("You are helpful.", attrs["gen_ai.input.messages"])
+            self.assertIn("Hello", attrs["gen_ai.input.messages"])
+        else:
+            self.assertEqual(attrs.get("gen_ai.prompt.0.role"), "system")
+            self.assertEqual(attrs.get("gen_ai.prompt.0.content"), "You are helpful.")
+            self.assertEqual(attrs.get("gen_ai.prompt.1.role"), "user")
+            self.assertEqual(attrs.get("gen_ai.prompt.1.content"), "Hello")
 
 
 if __name__ == "__main__":

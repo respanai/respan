@@ -77,13 +77,18 @@ class RespanLogParams(PreprocessLogDataMixin, RespanBaseModel):
     tools: Optional[List[dict]] = None
     response_format: Optional[Dict] = None
     reasoning_effort: Optional[Union[str, None]] = None
+    service_tier: Optional[str] = None
     tool_choice: Optional[Union[Literal["auto", "none", "required"], ToolChoice]] = None
     top_logprobs: Optional[int] = None
     top_p: Optional[float] = None
+    verbosity: Optional[str] = None
+    extra_headers: Optional[Dict[str, str]] = None
+    web_search_options: Optional[dict] = None
     # endregion: chat completion params
 
     # region: litellm specific fields
     thinking: Optional[dict] = None  # For reasoning/thinking content
+    speed: Optional[str] = None  # Anthropic fast mode: "fast" or "standard"
     # endregion: litellm specific fields
 
     # region: log input/output
@@ -220,6 +225,13 @@ class RespanLogParams(PreprocessLogDataMixin, RespanBaseModel):
     disable_log: Optional[bool] = False
     request_breakdown: Optional[bool] = False
     # endregion: respan llm response control
+
+    @field_validator("speed", mode="before")
+    @classmethod
+    def _coerce_speed(cls, v):
+        if v is not None:
+            return str(v)
+        return v
 
     @model_validator(mode="before")
     @classmethod
@@ -431,6 +443,7 @@ class RespanFullLogParams(RespanLogParams):
     # region: dataset
     dataset_id: Optional[str] = None
     ds_run_at: Optional[datetime] = None
+    original_copy_unique_id: Optional[str] = None
     original_copy_storage_object_key: Optional[str] = None
     # endregion: dataset
 

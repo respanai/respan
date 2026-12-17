@@ -214,12 +214,14 @@
       "ecosystem": "python",
       "name": "respan-sdk",
       "path": "python-sdks/respan-sdk",
+      "python_tests": true,
       "registry": "pypi"
     },
     {
       "ecosystem": "python",
       "name": "respan-tracing",
       "path": "python-sdks/respan-tracing",
+      "python_tests": true,
       "registry": "pypi"
     },
     {

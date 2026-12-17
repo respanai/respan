@@ -1,0 +1,3 @@
+# Test-only dependencies for chat prompt capture patch and OpenAI auto-discovery tests.
+openai>=1.0.0
+opentelemetry-instrumentation-openai>=0.52.6
