@@ -1,6 +1,6 @@
 [tool.poetry]
 name = "respan-instrumentation-pinecone"
-version = "0.1.0"
+version = "0.2.1"
 description = "Respan instrumentation plugin for Pinecone"
 authors = ["Respan <team@respan.ai>"]
 license = "Apache 2.0"

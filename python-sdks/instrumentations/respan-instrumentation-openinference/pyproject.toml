@@ -1,6 +1,6 @@
 [tool.poetry]
 name = "respan-instrumentation-openinference"
-version = "1.2.2"
+version = "1.2.6"
 description = "Respan instrumentation wrapper for OpenInference"
 authors = ["Respan <team@respan.ai>"]
 license = "Apache 2.0"

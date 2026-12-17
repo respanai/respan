@@ -1,6 +1,6 @@
 [tool.poetry]
 name = "respan-sdk"
-version = "2.13.2"
+version = "2.14.0"
 description = "Respan SDK allows you to interact with the Respan API smoothly"
 authors = ["Respan <team@respan.ai>"]
 license = "MIT"
