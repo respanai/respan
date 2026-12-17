@@ -43,7 +43,7 @@
   "devDependencies": {
     "@openrouter/sdk": "^1.4.25",
     "@opentelemetry/context-async-hooks": "^2.10.0",
-    "@types/node": "^22.15.29",
+    "@types/node": "^26.6.11",
     "rimraf": "^6.0.1",
     "typescript": "^5.8.3",
     "zod": "^4.0.0"

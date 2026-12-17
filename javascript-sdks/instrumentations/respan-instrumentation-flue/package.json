@@ -48,7 +48,7 @@
     "@flue/opentelemetry": "2.2.2",
     "@flue/runtime": "2.2.2",
     "@opentelemetry/context-async-hooks": "^2.10.0",
-    "@types/node": "^22.15.29",
+    "@types/node": "^26.6.11",
     "typescript": "^5.7.3",
     "valibot": "^1.1.0"
   }

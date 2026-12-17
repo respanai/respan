@@ -57,7 +57,7 @@
     "@browserbasehq/stagehand": "4.2.1",
     "@opentelemetry/sdk-trace-base": "^2.10.0",
     "@respan/tracing": "^1.6.1",
-    "@types/node": "^22.15.29",
+    "@types/node": "^26.6.11",
     "typescript": "^5.7.3",
     "zod": "4.6.7"
   }

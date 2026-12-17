@@ -48,7 +48,7 @@
     "@opentelemetry/context-async-hooks": "^2.10.0",
     "@smithy/eventstream-codec": "^4.5.2",
     "@smithy/util-utf8": "^4.5.2",
-    "@types/node": "^22.15.29",
+    "@types/node": "^26.6.11",
     "typescript": "^5.7.3"
   }
 }

@@ -55,7 +55,7 @@
     "@llamaindex/core": "0.6.23",
     "@llamaindex/openai": "0.4.23",
     "@opentelemetry/context-async-hooks": "^2.10.0",
-    "@types/node": "^22.15.29",
+    "@types/node": "^26.6.11",
     "llamaindex": "^0.12.1",
     "typescript": "^5.7.3"
   }
