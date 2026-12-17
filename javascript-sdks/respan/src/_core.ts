@@ -1,7 +1,7 @@
 import { createRequire } from "node:module";
 import { pathToFileURL } from "node:url";
 import { RespanTelemetry, propagateAttributes, buildReadableSpan, injectSpan, ensureSpanId } from "@respan/tracing";
-import { RespanSpanAttributes, RespanLogType, safeJsonStringify } from "@respan/respan-sdk";
+import { RespanSpanAttributes, RespanLogType, safeJsonStringify, shouldCaptureTraceContent } from "@respan/respan-sdk";
 import type { RespanParams, RespanSpanNameStyle } from "@respan/respan-sdk";
 import type { ProcessorConfig } from "@respan/tracing";
 import type { RespanInstrumentation } from "./_types.js";
@@ -53,11 +53,13 @@ export class Respan {
   private _disabledInstrumentations: string[];
   private _instrumentationStatus: InstrumentationStatusEntry[] = [];
   private _initialized = false;
+  private readonly _traceContent?: boolean;
 
   constructor(options: RespanOptions = {}) {
     this._pendingInstrumentations = options.instrumentations ?? [];
     this._hasExplicitInstrumentations = options.instrumentations !== undefined;
     this._disabledInstrumentations = options.disabledInstrumentations ?? [];
+    this._traceContent = options.traceContent;
 
     // When explicit instrumentations are provided, disable ALL Traceloop
     // auto-discovery to avoid duplicates (explicit means exclusive).
@@ -321,6 +323,9 @@ export class Respan {
     }
 
     const completionTimestamps: Date[] = [];
+    const captureContent = shouldCaptureTraceContent({
+      traceContent: this._traceContent,
+    });
 
     for (const result of results) {
       const customId = result.custom_id ?? "";
@@ -346,22 +351,26 @@ export class Respan {
 
       const model = body.model ?? original.model ?? "";
 
+      const attributes: Record<string, any> = {
+        [RespanSpanAttributes.LLM_REQUEST_TYPE]: RespanLogType.CHAT,
+        [RespanSpanAttributes.GEN_AI_REQUEST_MODEL]: model,
+        [RespanSpanAttributes.GEN_AI_USAGE_PROMPT_TOKENS]: usage.prompt_tokens ?? 0,
+        [RespanSpanAttributes.GEN_AI_USAGE_COMPLETION_TOKENS]: usage.completion_tokens ?? 0,
+        "traceloop.entity.path": "batch_results",
+        "traceloop.span.kind": RespanLogType.TASK,
+        [RespanSpanAttributes.RESPAN_LOG_TYPE]: RespanLogType.CHAT,
+      };
+      if (captureContent) {
+        attributes["traceloop.entity.input"] = safeJsonStringify(messages);
+        attributes["traceloop.entity.output"] = safeJsonStringify(output);
+      }
+
       const span = buildReadableSpan({
         name: `batch:${customId}`,
         traceId: resolvedTraceId,
         parentId: parentSpanId,
         endTimeIso,
-        attributes: {
-          [RespanSpanAttributes.LLM_REQUEST_TYPE]: RespanLogType.CHAT,
-          [RespanSpanAttributes.GEN_AI_REQUEST_MODEL]: model,
-          [RespanSpanAttributes.GEN_AI_USAGE_PROMPT_TOKENS]: usage.prompt_tokens ?? 0,
-          [RespanSpanAttributes.GEN_AI_USAGE_COMPLETION_TOKENS]: usage.completion_tokens ?? 0,
-          "traceloop.entity.input": safeJsonStringify(messages),
-          "traceloop.entity.output": safeJsonStringify(output),
-          "traceloop.entity.path": "batch_results",
-          "traceloop.span.kind": RespanLogType.TASK,
-          [RespanSpanAttributes.RESPAN_LOG_TYPE]: RespanLogType.CHAT,
-        },
+        attributes,
         statusCode,
       });
       injectSpan(span);

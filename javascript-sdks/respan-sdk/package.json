@@ -22,7 +22,7 @@
   },
   "scripts": {
     "build": "tsc",
-    "test": "npm run build && node --input-type=module -e \"import assert from 'node:assert/strict'; const sdk = await import('./dist/index.js'); assert.equal(typeof sdk.executeWithRetry, 'function'); assert.equal(typeof sdk.fetchWithRetry, 'function'); assert.ok(sdk.RespanSpanAttributes);\"",
+    "test": "npm run build && node --input-type=module -e \"import assert from 'node:assert/strict'; import { ROOT_CONTEXT } from '@opentelemetry/api'; const sdk = await import('./dist/index.js'); assert.equal(typeof sdk.executeWithRetry, 'function'); assert.equal(typeof sdk.fetchWithRetry, 'function'); assert.equal(typeof sdk.isTraceContentDisabledByEnv, 'function'); assert.equal(typeof sdk.shouldCaptureTraceContent, 'function'); assert.ok(sdk.RespanSpanAttributes); assert.equal(sdk.shouldCaptureTraceContent(), true); assert.equal(sdk.shouldCaptureTraceContent({ traceContent: false }), false); assert.equal(sdk.shouldCaptureTraceContent({ context: ROOT_CONTEXT.setValue(sdk.ALLOW_TRACE_CONTENT_CONTEXT_KEY, false) }), false); for (const key of ['RESPAN_TRACE_CONTENT', 'TRACELOOP_TRACE_CONTENT']) { for (const v of ['0', 'false', 'no', 'off', 'FALSE', ' Off ']) { process.env[key] = v; assert.equal(sdk.isTraceContentDisabledByEnv(), true); assert.equal(sdk.shouldCaptureTraceContent({ traceContent: true }), false); } delete process.env[key]; }\"",
     "publish:package": "yarn npm publish",
     "release": "yarn build && yarn version patch && yarn publish:package"
   },

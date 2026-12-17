@@ -1,0 +1,11 @@
+{
+  "summary": "Add canonical trace-content opt-out helper in @respan/respan-sdk and align core and instrumentation packages to honor RESPAN_TRACE_CONTENT, TRACELOOP_TRACE_CONTENT, context, and traceContent opt-outs",
+  "packages": {
+    "@respan/respan-sdk": "minor",
+    "@respan/respan": "patch",
+    "@respan/instrumentation-openai": "patch",
+    "@respan/instrumentation-claude-agent-sdk": "patch",
+    "@respan/instrumentation-openai-agents": "patch",
+    "@respan/instrumentation-vercel": "patch"
+  }
+}

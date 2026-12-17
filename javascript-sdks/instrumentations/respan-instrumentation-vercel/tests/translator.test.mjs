@@ -1088,3 +1088,58 @@ test("a model call without a gateway link keeps its usage", () => {
   assert.equal(attrs["respan.gateway.log_id"], undefined);
   assert.equal(attrs["gen_ai.usage.input_tokens"], 5);
 });
+
+test("trace-content opt-outs cover RESPAN/TRACELOOP env variants and parentContext allow-content false", async () => {
+  const { ROOT_CONTEXT } = await import("@opentelemetry/api");
+  const { CONTEXT_KEY_ALLOW_TRACE_CONTENT } = await import("@traceloop/ai-semantic-conventions");
+
+  const makePayload = () => ({
+    ...baseLLMSpan,
+    "gen_ai.operation.name": "chat",
+    "traceloop.entity.input": "PRIVATE",
+    "gen_ai.system_instructions": "PRIVATE",
+    "gen_ai.input.messages": JSON.stringify([{ role: "user", parts: [{ type: "text", content: "PRIVATE" }] }]),
+    "gen_ai.output.messages": JSON.stringify([{ role: "assistant", parts: [{ type: "text", content: "PRIVATE" }] }]),
+    "llm.request.functions": "PRIVATE",
+  });
+
+  const assertStripped = (attrs) => {
+    assert.equal(attrs["traceloop.entity.input"], undefined);
+    assert.equal(attrs["traceloop.entity.output"], undefined);
+    assert.equal(attrs["gen_ai.prompt.0.content"], undefined);
+    assert.equal(attrs["gen_ai.completion.0.content"], undefined);
+    assert.equal(attrs["llm.request.functions"], undefined);
+    assert.equal(attrs["gen_ai.request.model"], "gpt-4o-mini");
+    assert.equal(attrs["gen_ai.usage.input_tokens"], 5);
+    assert.ok(!JSON.stringify(attrs).includes("PRIVATE"));
+  };
+
+  // parentContext opt-out at onStart survives end outside that context
+  const span = {
+    name: "chat fixture",
+    instrumentationScope: { name: "ai" },
+    attributes: makePayload(),
+    spanContext: () => ({ traceId: "trace-ctx-optout", spanId: "span-ctx-optout", traceFlags: 1 }),
+    setAttribute(key, value) {
+      this.attributes[key] = value;
+    },
+  };
+  const translator = new VercelAITranslator();
+  const optedOutContext = ROOT_CONTEXT.setValue(CONTEXT_KEY_ALLOW_TRACE_CONTENT, false);
+  translator.onStart(span, optedOutContext);
+  translator.onEnd(span);
+  assertStripped(span.attributes);
+
+  for (const envKey of ["RESPAN_TRACE_CONTENT", "TRACELOOP_TRACE_CONTENT"]) {
+    const previous = process.env[envKey];
+    try {
+      for (const value of ["false", "0", "no", "off", "FALSE"]) {
+        process.env[envKey] = value;
+        assertStripped(runTranslator("chat fixture", makePayload()));
+      }
+    } finally {
+      if (previous === undefined) delete process.env[envKey];
+      else process.env[envKey] = previous;
+    }
+  }
+});

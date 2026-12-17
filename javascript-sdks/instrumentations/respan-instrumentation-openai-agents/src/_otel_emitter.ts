@@ -23,6 +23,7 @@ import {
   RespanLogType,
   RespanSpanAttributes,
   safeJsonStringify,
+  shouldCaptureTraceContent,
   toJsonable,
 } from "@respan/respan-sdk";
 import type { Span, Trace } from "@openai/agents";
@@ -51,7 +52,13 @@ interface SdkTraceContext {
 }
 
 const sdkTraceContexts = new Map<string, SdkTraceContext>();
+const contentDisabledItems = new WeakSet<object>();
+let activeItemContentDisabled = false;
 const RESPAN_METADATA_PREFIX = `${RespanSpanAttributes.RESPAN_METADATA}.`;
+
+export function markSpanContentDisabled(item: object): void {
+  contentDisabledItems.add(item);
+}
 
 export function registerSdkTrace(traceObj: Trace): void {
   const metadata = toSerializableValue(traceObj.metadata);
@@ -724,12 +731,20 @@ function buildReadableSpan(opts: BuildSpanOptions): ReadableSpan {
   const spanId = ensureSpanId(opts.spanId);
   const parentSpanId = opts.parentId ? ensureSpanId(opts.parentId) : undefined;
 
+  const captureContent =
+    !activeItemContentDisabled &&
+    shouldCaptureContent() &&
+    shouldCaptureTraceContent();
+
   const status =
     opts.statusCode && opts.statusCode >= 400
-      ? { code: SpanStatusCode.ERROR, message: opts.errorMessage ?? "" }
+      ? {
+          code: SpanStatusCode.ERROR,
+          message: captureContent ? (opts.errorMessage ?? "") : "",
+        }
       : { code: SpanStatusCode.OK, message: "" };
 
-  if (!shouldCaptureContent() || ["false", "0", "no", "off"].includes((process.env.RESPAN_TRACE_CONTENT ?? "true").trim().toLowerCase())) {
+  if (!captureContent) {
     for (const key of Object.keys(opts.attributes)) {
       if ([SpanAttributes.TRACELOOP_ENTITY_INPUT, SpanAttributes.TRACELOOP_ENTITY_OUTPUT,
         SpanAttributes.LLM_REQUEST_FUNCTIONS].includes(key) ||
@@ -1331,32 +1346,39 @@ function emitAudio(item: Span<any>): void {
 }
 
 export function emitSdkItem(item: Trace | Span<any>): void {
-  if (isTrace(item)) {
-    emitTrace(item);
-    return;
-  }
-
-  if (!isSpan(item)) return;
-
-  const spanData = item.spanData as any;
-  const type = spanData?.type;
-
+  const previousContentDisabled = activeItemContentDisabled;
+  activeItemContentDisabled = contentDisabledItems.has(item);
+  contentDisabledItems.delete(item);
   try {
-    if (type === "response") emitResponse(item);
-    else if (type === "function") emitFunction(item);
-    else if (type === "generation") emitGeneration(item);
-    else if (type === "agent") emitAgent(item);
-    else if (type === "handoff") emitHandoff(item);
-    else if (type === "custom") emitCustom(item);
-    else if (type === "mcp_tools") emitMcpTools(item);
-    else if (type === "task" || type === "turn") emitStructural(item);
-    else if (["transcription", "speech", "speech_group"].includes(type)) emitAudio(item);
-    else if (typeof spanData?.triggered === "boolean") emitGuardrail(item);
-    else if (spanData?.name && spanData?.data) emitCustom(item);
-    else {
-      console.debug(`[Respan] Unknown OpenAI Agents span data type: ${type}`);
+    if (isTrace(item)) {
+      emitTrace(item);
+      return;
     }
-  } catch (error) {
-    console.error(`[Respan] Error emitting OpenAI Agents span:`, error);
+
+    if (!isSpan(item)) return;
+
+    const spanData = item.spanData as any;
+    const type = spanData?.type;
+
+    try {
+      if (type === "response") emitResponse(item);
+      else if (type === "function") emitFunction(item);
+      else if (type === "generation") emitGeneration(item);
+      else if (type === "agent") emitAgent(item);
+      else if (type === "handoff") emitHandoff(item);
+      else if (type === "custom") emitCustom(item);
+      else if (type === "mcp_tools") emitMcpTools(item);
+      else if (type === "task" || type === "turn") emitStructural(item);
+      else if (["transcription", "speech", "speech_group"].includes(type)) emitAudio(item);
+      else if (typeof spanData?.triggered === "boolean") emitGuardrail(item);
+      else if (spanData?.name && spanData?.data) emitCustom(item);
+      else {
+        console.debug(`[Respan] Unknown OpenAI Agents span data type: ${type}`);
+      }
+    } catch (error) {
+      console.error(`[Respan] Error emitting OpenAI Agents span:`, error);
+    }
+  } finally {
+    activeItemContentDisabled = previousContentDisabled;
   }
 }

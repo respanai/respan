@@ -952,3 +952,101 @@ test("bounded serialization redacts credential keys, class instances, and circul
   assert.ok(serialized.includes("<Circular Object>"));
   instrumentor.deactivate();
 });
+
+test("trace-content opt-outs strip prompts, completions, thinking, tool I/O, and error text", async () => {
+  const { AsyncLocalStorage } = await import("node:async_hooks");
+  const { context, ROOT_CONTEXT } = await import("@opentelemetry/api");
+  const { CONTEXT_KEY_ALLOW_TRACE_CONTENT } = await import("@traceloop/ai-semantic-conventions");
+  const als = new AsyncLocalStorage();
+  const contextManager = {
+    active: () => als.getStore() ?? ROOT_CONTEXT,
+    with: (ctx, fn, thisArg, ...args) => als.run(ctx, () => fn.apply(thisArg, args)),
+    bind: (_ctx, target) => target,
+    enable() { return this; },
+    disable() { als.disable(); return this; },
+  };
+  context.setGlobalContextManager(contextManager);
+
+  const runOptOutCheck = async (options = {}) => {
+    captureState.spans = [];
+    const sdk = createFakeSdk({
+      emitUserToolResult: false,
+      resultError: true,
+      toolFailure: true,
+    });
+    const instrumentor = new ClaudeAgentSDKInstrumentor({
+      sdkModule: sdk,
+      agentName: "private_agent",
+      ...options,
+    });
+    await instrumentor.activate();
+    try {
+      const iterator = await sdk.query({
+        prompt: "PRIVATE_PROMPT",
+        options: {
+          systemPrompt: "PRIVATE_SYSTEM",
+          tools: [{ name: "get_weather", input_schema: { type: "object" } }],
+        },
+      });
+      for await (const _item of iterator) {
+        // drain
+      }
+    } finally {
+      instrumentor.deactivate();
+    }
+
+    const toolSpan = spanByLogType("tool");
+    const agentSpan = spanByLogType("agent");
+    const chatSpan = spanByLogType("chat");
+    assert.ok(toolSpan && agentSpan && chatSpan);
+
+    for (const span of [toolSpan, agentSpan, chatSpan]) {
+      const attrs = span.attributes;
+      assert.equal(attrs["traceloop.entity.input"], undefined);
+      assert.equal(attrs["traceloop.entity.output"], undefined);
+      assert.equal(attrs["gen_ai.prompt.0.content"], undefined);
+      assert.equal(attrs["gen_ai.completion.0.content"], undefined);
+      assert.equal(attrs["gen_ai.completion.0.role"], undefined);
+      assert.equal(attrs["gen_ai.completion.0.tool_calls"], undefined);
+      assert.equal(attrs["llm.request.functions"], undefined);
+      assert.equal(span.status.code, 2);
+      assert.ok(attrs["error.type"]);
+      const raw = JSON.stringify({ attrs, status: span.status });
+      for (const secret of ["PRIVATE_", "Tokyo", "sunny", "Need current weather", "Tool execution failed", "rate limited"]) {
+        assert.ok(!raw.includes(secret), `leaked ${secret} in ${span.name}`);
+      }
+    }
+
+    assert.equal(agentSpan.attributes["traceloop.entity.name"], "private_agent");
+    assert.equal(chatSpan.attributes["gen_ai.request.model"], "claude-sonnet-4-5");
+    assert.equal(chatSpan.attributes["gen_ai.usage.input_tokens"], 17);
+    assert.equal(chatSpan.attributes["gen_ai.usage.output_tokens"], 4);
+    assert.equal(chatSpan.attributes["respan.sessions.session_identifier"], "sess-123");
+    assert.equal(toolSpan.attributes["traceloop.entity.name"], "get_weather");
+  };
+
+  try {
+    await runOptOutCheck({ traceContent: false });
+
+    await context.with(
+      context.active().setValue(CONTEXT_KEY_ALLOW_TRACE_CONTENT, false),
+      () => runOptOutCheck(),
+    );
+
+    for (const envKey of ["RESPAN_TRACE_CONTENT", "TRACELOOP_TRACE_CONTENT"]) {
+      const previous = process.env[envKey];
+      try {
+        for (const value of ["false", "0", "no", "off", "FALSE"]) {
+          process.env[envKey] = value;
+          await runOptOutCheck();
+        }
+      } finally {
+        if (previous === undefined) delete process.env[envKey];
+        else process.env[envKey] = previous;
+      }
+    }
+  } finally {
+    contextManager.disable();
+    context.disable();
+  }
+});

@@ -12,7 +12,7 @@
 
 import type { Context } from "@opentelemetry/api";
 import type { ReadableSpan, Span } from "@opentelemetry/sdk-trace-base";
-import { shouldSendTraces, type RespanSpanTransformer } from "@respan/tracing";
+import type { RespanSpanTransformer } from "@respan/tracing";
 import { stripContentAttributes } from "./_translator/content.js";
 import { enrichAudio } from "./_translator/audio.js";
 import {
@@ -21,7 +21,7 @@ import {
   ATTR_GEN_AI_TOOL_NAME,
   GEN_AI_OPERATION_NAME_VALUE_EMBEDDINGS,
 } from "@opentelemetry/semantic-conventions/incubating";
-import { RespanLogType, RespanSpanAttributes } from "@respan/respan-sdk";
+import { RespanLogType, RespanSpanAttributes, shouldCaptureTraceContent } from "@respan/respan-sdk";
 import { SpanAttributes as TraceloopSpanAttributes } from "@traceloop/ai-semantic-conventions";
 import {
   VERCEL_PARENT_SPANS,
@@ -74,6 +74,7 @@ import { enrichMetadata, enrichModel, enrichPerformanceMetrics, enrichSystem, en
 export class VercelAITranslator implements RespanSpanTransformer {
   /** Open structural wrappers, isolated by trace even if span IDs are reused. */
   private readonly _contentDisabled = new WeakSet<object>();
+  private readonly _contentDisabledKeys = new Set<string>();
 
   private readonly _openStructuralSpans = new Map<string, OpenStructuralSpan>();
 
@@ -84,7 +85,7 @@ export class VercelAITranslator implements RespanSpanTransformer {
    */
   private readonly _openEmbeddingCandidates = new Map<string, OpenEmbeddingCandidate>();
 
-  onStart(span: Span, _parentContext: Context): void {
+  onStart(span: Span, parentContext: Context): void {
     const writableSpan = span as any;
     const name: string = writableSpan.name ?? "";
     const scopeName = instrumentationScopeName(writableSpan);
@@ -92,13 +93,15 @@ export class VercelAITranslator implements RespanSpanTransformer {
       return;
     }
 
-    if (!shouldSendTraces()) {
+    const identity = spanIdentity(writableSpan);
+    const spanKey = correlationKey(identity.traceId, identity.spanId);
+
+    if (!shouldCaptureTraceContent({ context: parentContext })) {
       this._contentDisabled.add(writableSpan);
+      if (spanKey) this._contentDisabledKeys.add(spanKey);
       if (writableSpan.attributes) stripContentAttributes(writableSpan.attributes);
     }
 
-    const identity = spanIdentity(writableSpan);
-    const spanKey = correlationKey(identity.traceId, identity.spanId);
     const parentKey = correlationKey(
       identity.parentTraceId ?? identity.traceId,
       identity.parentSpanId,
@@ -205,8 +208,12 @@ export class VercelAITranslator implements RespanSpanTransformer {
     const config = VERCEL_SPAN_CONFIG[name];
     const parentLogType = VERCEL_PARENT_SPANS[name];
     const logType = resolveLogType(name, attrs);
-    const captureContent = shouldSendTraces() && !this._contentDisabled.has(span);
+    const captureContent =
+      shouldCaptureTraceContent() &&
+      !this._contentDisabled.has(span) &&
+      !(endedSpanKey && this._contentDisabledKeys.has(endedSpanKey));
     this._contentDisabled.delete(span);
+    if (endedSpanKey) this._contentDisabledKeys.delete(endedSpanKey);
     if (!captureContent) stripContentAttributes(attrs);
 
     // Embedding spans (span-contract.md): input = embedded text, output = the
@@ -415,6 +422,7 @@ export class VercelAITranslator implements RespanSpanTransformer {
 
   /** Clear structural correlation state after the registry drains this lease. */
   dispose(): void {
+    this._contentDisabledKeys.clear();
     this._openStructuralSpans.clear();
     this._openEmbeddingCandidates.clear();
   }

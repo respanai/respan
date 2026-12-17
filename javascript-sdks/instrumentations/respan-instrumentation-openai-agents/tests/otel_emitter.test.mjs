@@ -953,3 +953,72 @@ test("bounded serialization redacts credentials and drops non-plain client insta
   assert.ok(raw.includes("<Circular Object>"));
   assert.ok(raw.includes("<Object>"));
 });
+
+test("trace-content opt-outs honor RESPAN/TRACELOOP env variants, OTel context, and strip error messages", async () => {
+  const { AsyncLocalStorage } = await import("node:async_hooks");
+  const { context, ROOT_CONTEXT } = await import("@opentelemetry/api");
+  const { CONTEXT_KEY_ALLOW_TRACE_CONTENT } = await import("@traceloop/ai-semantic-conventions");
+  const als = new AsyncLocalStorage();
+  const contextManager = {
+    active: () => als.getStore() ?? ROOT_CONTEXT,
+    with: (ctx, fn, thisArg, ...args) => als.run(ctx, () => fn.apply(thisArg, args)),
+    bind: (_ctx, target) => target,
+    enable() { return this; },
+    disable() { als.disable(); return this; },
+  };
+  context.setGlobalContextManager(contextManager);
+
+  const assertOptOut = () => {
+    for (const data of [
+      { type: "mcp_tools", server: "weather", result: ["PRIVATE_CONTENT"] },
+      { type: "speech", input: "PRIVATE_CONTENT", output: { data: "PRIVATE_CONTENT", format: "pcm" }, model: "tts-1" },
+      {
+        type: "generation",
+        input: [{ role: "user", content: "PRIVATE_CONTENT" }],
+        output: [{ role: "assistant", content: "PRIVATE_CONTENT" }],
+        usage: { input_tokens: 9, output_tokens: 4, total_tokens: 13 },
+        model: "gpt-4o-mini",
+      },
+    ]) {
+      const span = emitAndCaptureSpan({
+        ...makeBaseSpanData(data),
+        error: { message: "PRIVATE_ERROR_TEXT", data: { status_code: 400 } },
+      });
+      const attrs = span.attributes;
+      const raw = JSON.stringify({ attrs, status: span.status });
+      assert.ok(!raw.includes("PRIVATE_"));
+      assert.equal(attrs[SpanAttributes.TRACELOOP_ENTITY_INPUT], undefined);
+      assert.equal(attrs[SpanAttributes.TRACELOOP_ENTITY_OUTPUT], undefined);
+      assert.equal(attrs["gen_ai.prompt.0.content"], undefined);
+      assert.equal(attrs["gen_ai.completion.0.content"], undefined);
+      assert.equal(span.status.code, 2);
+      if (data.type === "generation") {
+        assert.equal(attrs["gen_ai.request.model"], "gpt-4o-mini");
+        assert.equal(attrs["gen_ai.usage.input_tokens"], 9);
+      }
+    }
+  };
+
+  try {
+    await context.with(
+      context.active().setValue(CONTEXT_KEY_ALLOW_TRACE_CONTENT, false),
+      () => assertOptOut(),
+    );
+
+    for (const envKey of ["RESPAN_TRACE_CONTENT", "TRACELOOP_TRACE_CONTENT"]) {
+      const previous = process.env[envKey];
+      try {
+        for (const value of ["false", "0", "no", "off", "FALSE"]) {
+          process.env[envKey] = value;
+          assertOptOut();
+        }
+      } finally {
+        if (previous === undefined) delete process.env[envKey];
+        else process.env[envKey] = previous;
+      }
+    }
+  } finally {
+    contextManager.disable();
+    context.disable();
+  }
+});
