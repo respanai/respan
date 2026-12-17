@@ -1103,3 +1103,20 @@ def test_hosted_call_payloads_retain_native_arguments_and_results(
     assert json.loads(call["function"]["arguments"]) == expected_input
     if expected_output is not None:
         assert call["output"] == expected_output
+
+
+def test_json_serializer_rejects_arbitrary_client_vars_and_descriptors():
+    class HostileClient:
+        def __init__(self):
+            self.api_key = "sk-secret-client-leak"
+
+        @property
+        def model_dump(self):
+            raise AssertionError("descriptor model_dump must not be called")
+
+        def __getattr__(self, name):
+            raise AssertionError(f"__getattr__({name!r}) must not be called")
+
+    encoded = json_string({"client": HostileClient()})
+    assert json.loads(encoded) == {"client": "<HostileClient>"}
+    assert "sk-secret-client-leak" not in encoded

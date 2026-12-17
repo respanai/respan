@@ -80,9 +80,16 @@ def bounded_text(value: Any, *, max_chars: int = MAX_LABEL_CHARS) -> str:
     return f"{sanitized[: max(0, max_chars - len(suffix))]}{suffix}"
 
 
-def to_jsonable(value: Any, *, depth: int = 0, complete: bool = False) -> Any:
+def to_jsonable(
+    value: Any,
+    *,
+    depth: int = 0,
+    complete: bool = False,
+    seen: set[int] | None = None,
+) -> Any:
     """Convert supported values to JSON data without calling user ``repr``/``str``."""
-    if depth > _MAX_DEPTH and not complete:
+    max_depth = max(128, _MAX_DEPTH) if complete else _MAX_DEPTH
+    if depth > max_depth:
         return "[MAX_DEPTH]"
     if value is None or isinstance(value, (bool, int)):
         return value
@@ -92,30 +99,40 @@ def to_jsonable(value: Any, *, depth: int = 0, complete: bool = False) -> Any:
         return sanitize_text(value)
     if isinstance(value, bytes):
         return sanitize_text(value.decode("utf-8", errors="replace"))
-    if isinstance(value, dict):
-        result: dict[str, Any] = {}
-        for index, (raw_key, item) in enumerate(value.items()):
-            if index >= _MAX_ITEMS and not complete:
-                result["__truncated_items__"] = True
-                break
-            key = (
-                str(raw_key) if type(raw_key) in (str, int) else type(raw_key).__name__
-            )
-            result[key] = (
-                _REDACTED
-                if _is_sensitive_key(key)
-                else to_jsonable(item, depth=depth + 1, complete=complete)
-            )
-        return result
-    if isinstance(value, (list, tuple)):
+    if not isinstance(value, (dict, list, tuple)):
+        return f"[UNSUPPORTED:{type(value).__name__}]"
+    active_seen = set() if seen is None else seen
+    obj_id = id(value)
+    if obj_id in active_seen:
+        return "<cycle>"
+    active_seen.add(obj_id)
+    try:
+        if isinstance(value, dict):
+            result: dict[str, Any] = {}
+            for index, (raw_key, item) in enumerate(value.items()):
+                if index >= _MAX_ITEMS and not complete:
+                    result["__truncated_items__"] = True
+                    break
+                key = (
+                    str(raw_key) if type(raw_key) in (str, int) else type(raw_key).__name__
+                )
+                result[key] = (
+                    _REDACTED
+                    if _is_sensitive_key(key)
+                    else to_jsonable(
+                        item, depth=depth + 1, complete=complete, seen=active_seen
+                    )
+                )
+            return result
         result = [
-            to_jsonable(item, depth=depth + 1, complete=complete)
+            to_jsonable(item, depth=depth + 1, complete=complete, seen=active_seen)
             for item in (value if complete else value[:_MAX_ITEMS])
         ]
         if len(value) > _MAX_ITEMS and not complete:
             result.append("[TRUNCATED_ITEMS]")
         return result
-    return f"[UNSUPPORTED:{type(value).__name__}]"
+    finally:
+        active_seen.discard(obj_id)
 
 
 def parse_json(value: Any) -> Any:

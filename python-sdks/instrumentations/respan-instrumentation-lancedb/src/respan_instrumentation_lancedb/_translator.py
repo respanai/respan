@@ -106,7 +106,9 @@ def _arrow_safe(dtype):
     return True
 
 
-def native_json(value, seen=None):
+def native_json(value, seen=None, *, depth=0):
+    if depth >= 64:
+        return {"type": type.__dict__["__name__"].__get__(type(value)), "truncated": True}
     kind = type(value)
     if any(kind is item for item in (dict, list, tuple)):
         active = seen if seen is not None else set()
@@ -115,8 +117,11 @@ def native_json(value, seen=None):
         active.add(id(value))
         try:
             if kind is dict:
-                return {safe_text(k): native_json(v, active) for k, v in value.items()}
-            return [native_json(v, active) for v in value]
+                return {
+                    safe_text(k): native_json(v, active, depth=depth + 1)
+                    for k, v in value.items()
+                }
+            return [native_json(v, active, depth=depth + 1) for v in value]
         finally:
             active.discard(id(value))
     if kind is np.ndarray:

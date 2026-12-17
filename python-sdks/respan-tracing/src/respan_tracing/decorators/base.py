@@ -97,87 +97,12 @@ def _handle_span_input(span, args, kwargs):
         logger.debug("Skipping span input that could not be serialized: %s", error)
 
 
-_MAX_SERIALIZATION_DEPTH = 32
-
-
-def _serialize_bounded_fallback(value: Any, *, seen: set[int], depth: int) -> Any:
-    """Bounded serializer fallback when paired with an older respan-sdk release."""
-    if value is None:
-        return None
-    if isinstance(value, bool):
-        return value
-    if isinstance(value, Enum):
-        return _serialize_bounded_fallback(value.value, seen=seen, depth=depth)
-    if isinstance(value, (str, int)):
-        return value
-    if isinstance(value, float):
-        return value if math.isfinite(value) else str(value)
-    if isinstance(value, (datetime, date)):
-        return value.isoformat()
-    if isinstance(value, (UUID, Decimal, PurePath)):
-        return str(value)
-    if isinstance(value, (bytes, bytearray, memoryview)):
-        return f"<{type(value).__name__}: {len(value)} bytes>"
-
-    if depth >= _MAX_SERIALIZATION_DEPTH:
-        return f"<{type(value).__name__}>"
-
-    obj_id = id(value)
-    if obj_id in seen:
-        return f"<Circular {type(value).__name__}>"
-
-    seen.add(obj_id)
-    try:
-        if isinstance(value, dict):
-            return {
-                str(key): _serialize_bounded_fallback(
-                    nested_value, seen=seen, depth=depth + 1
-                )
-                for key, nested_value in value.items()
-            }
-        if isinstance(value, (list, tuple, set, frozenset)):
-            return [
-                _serialize_bounded_fallback(nested_value, seen=seen, depth=depth + 1)
-                for nested_value in value
-            ]
-
-        if not isinstance(value, type):
-            model_dump = getattr(value, "model_dump", None)
-            if callable(model_dump):
-                try:
-                    dumped = model_dump()
-                except Exception:
-                    return f"<{type(value).__name__}>"
-                return _serialize_bounded_fallback(dumped, seen=seen, depth=depth + 1)
-
-            tolist = getattr(value, "tolist", None)
-            if callable(tolist):
-                try:
-                    converted = tolist()
-                except Exception:
-                    return f"<{type(value).__name__}>"
-                return _serialize_bounded_fallback(
-                    converted, seen=seen, depth=depth + 1
-                )
-
-            if is_dataclass(value):
-                return {
-                    field.name: _serialize_bounded_fallback(
-                        getattr(value, field.name), seen=seen, depth=depth + 1
-                    )
-                    for field in fields(value)
-                }
-    finally:
-        seen.discard(obj_id)
-
-    return f"<{type(value).__name__}>"
+from respan_tracing.utils.serialization import bounded_serialize
 
 
 def _serialize_entity_value(value: Any) -> Any:
     """Bound arbitrary runtime objects without traversing private client state."""
-    if getattr(respan_sdk_serialization, "_BOUNDED_SERIALIZATION", False):
-        return respan_sdk_serialization.serialize_value(value=value)
-    return _serialize_bounded_fallback(value, seen=set(), depth=0)
+    return bounded_serialize(value)
 
 
 _serialize_input_value = _serialize_entity_value

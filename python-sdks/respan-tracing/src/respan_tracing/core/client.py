@@ -115,7 +115,12 @@ class RespanClient:
                     try:
                         span.set_attribute(key, value)
                     except (ValueError, TypeError) as e:
-                        logger.warning(f"Failed to set attribute {key}={value}: {str(e)}")
+                        logger.warning(
+                            "Failed to set attribute %s (type=%s): %s",
+                            key,
+                            type(value).__name__,
+                            type(e).__name__,
+                        )
             
             # Set status
             if status is not None:
@@ -152,7 +157,10 @@ class RespanClient:
                         span.set_attribute(attr_key, value)
                     except (ValueError, TypeError) as e:
                         logger.warning(
-                            f"Failed to set span attribute {attr_key}={value}: {str(e)}"
+                            "Failed to set span attribute %s (type=%s): %s",
+                            attr_key,
+                            type(value).__name__,
+                            type(e).__name__,
                         )
 
                 # Handle metadata specially — expand to per-key attributes
@@ -165,7 +173,10 @@ class RespanClient:
                             )
                         except (ValueError, TypeError) as e:
                             logger.warning(
-                                f"Failed to set metadata attribute {metadata_key}={metadata_value}: {str(e)}"
+                                "Failed to set metadata attribute %s (type=%s): %s",
+                                metadata_key,
+                                type(metadata_value).__name__,
+                                type(e).__name__,
                             )
                             
         except ValidationError as e:
@@ -262,7 +273,12 @@ class RespanClient:
             context_api.attach(context_api.set_value(key, value))
             return True
         except Exception as e:
-            logger.exception(f"Failed to set context value {key}={value}: {str(e)}")
+            logger.exception(
+                "Failed to set context value %s (type=%s): %s",
+                key,
+                type(value).__name__,
+                type(e).__name__,
+            )
             return False
     
     def is_recording(self) -> bool:

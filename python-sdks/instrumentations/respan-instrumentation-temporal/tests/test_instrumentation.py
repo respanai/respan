@@ -661,3 +661,39 @@ def test_bare_native_error_status_has_no_invented_message_type_or_output(pipelin
     assert ERROR_MESSAGE not in finished.attributes
     assert ERROR_TYPE not in finished.attributes
     assert OUTPUT not in finished.attributes
+
+
+def test_serialization_bounds_cycles_depth_and_hostile_clients():
+    from respan_instrumentation_temporal._serialization import (
+        MAX_DEPTH,
+        json_dumps,
+        to_jsonable,
+    )
+
+    class FakeClient:
+        def __init__(self):
+            self.api_key = "sk-secret-temporal"
+
+    cyclic_dict = {"name": "root"}
+    cyclic_dict["self"] = cyclic_dict
+    cyclic_list = [1]
+    cyclic_list.append(cyclic_list)
+
+    deep = "leaf"
+    for _ in range(MAX_DEPTH + 5):
+        deep = {"child": deep}
+
+    encoded = json_dumps(
+        {
+            "client": FakeClient(),
+            "cyclic_dict": cyclic_dict,
+            "cyclic_list": cyclic_list,
+            "deep": deep,
+        }
+    )
+    decoded = json.loads(encoded)
+    assert "sk-secret-temporal" not in encoded
+    assert decoded["client"] == {"type": "FakeClient"}
+    assert decoded["cyclic_dict"]["self"] == {"type": "dict", "circular": True}
+    assert decoded["cyclic_list"][1] == {"type": "list", "circular": True}
+    assert "truncated" in json.dumps(to_jsonable(deep))

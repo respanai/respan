@@ -860,3 +860,39 @@ def test_exporter_suppression_preserves_pending_native_sibling(recording, helper
     assert all(
         "complete" in span.attributes["traceloop.entity.output"] for span in calls
     )
+
+
+def test_serialization_bounds_cycles_depth_and_hostile_clients():
+    from respan_instrumentation_anthropic._serialization import (
+        MAX_DEPTH,
+        json_string,
+        json_value,
+    )
+
+    class FakeClient:
+        def __init__(self):
+            self.api_key = "sk-secret-anthropic"
+
+    cyclic_dict = {"name": "root"}
+    cyclic_dict["self"] = cyclic_dict
+    cyclic_list = [1]
+    cyclic_list.append(cyclic_list)
+
+    deep = "leaf"
+    for _ in range(MAX_DEPTH + 5):
+        deep = {"child": deep}
+
+    encoded = json_string(
+        {
+            "client": FakeClient(),
+            "cyclic_dict": cyclic_dict,
+            "cyclic_list": cyclic_list,
+            "deep": deep,
+        }
+    )
+    decoded = json.loads(encoded)
+    assert "sk-secret-anthropic" not in encoded
+    assert decoded["client"] is None
+    assert decoded["cyclic_dict"]["self"] is None
+    assert decoded["cyclic_list"][1] is None
+    assert json_value(deep) is not None

@@ -452,6 +452,32 @@ class TestAutoInstrumentationRegistry(unittest.TestCase):
         self.assertEqual(events, ["deactivate", "flush"])
         self.assertEqual(respan._instrumentations, {})
 
+    def test_safe_json_dumps_bounds_cycles_depth_and_hostile_clients(self):
+        import json
+
+        class FakeClient:
+            def __init__(self):
+                self.api_key = "sk-secret-respan-ai"
+
+            def __str__(self):
+                return "FakeClient(api_key=sk-secret-respan-ai-str)"
+
+        cyclic = {"name": "root"}
+        cyclic["self"] = cyclic
+        deep = "leaf"
+        for _ in range(40):
+            deep = {"child": deep}
+
+        encoded = _core._safe_json_dumps(
+            {"client": FakeClient(), "cyclic": cyclic, "deep": deep}
+        )
+        decoded = json.loads(encoded)
+        self.assertNotIn("sk-secret-respan-ai", encoded)
+        self.assertNotIn("sk-secret-respan-ai-str", encoded)
+        self.assertEqual(decoded["client"], "<FakeClient>")
+        self.assertEqual(decoded["cyclic"]["self"], "<Circular dict>")
+        self.assertIn("<dict>", encoded)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -8,6 +8,7 @@ import re
 from typing import Any
 
 REDACTED = "[REDACTED]"
+MAX_DEPTH = 128
 _SENSITIVE = re.compile(
     r"(?:apikey|authorization|password|secret|sessiontoken|accesstoken|refreshtoken|token|credentials?|privatekey|cookie)$"
 )
@@ -32,15 +33,15 @@ def sensitive_key(key: Any) -> bool:
     )
 
 
-def safe_text(value: Any, *, default: str = "") -> str:
+def safe_text(value: Any, *, default: str = "", depth: int = 0, seen: set[int] | None = None) -> str:
     if type(value) is str:
-        if value.lstrip().startswith(("{", "[")):
+        if depth < MAX_DEPTH and value.lstrip().startswith(("{", "[")):
             try:
                 parsed = json.loads(value)
-            except ValueError:
+            except (ValueError, RecursionError):
                 parsed = None
             if type(parsed) in (dict, list):
-                converted = to_jsonable(parsed)
+                converted = to_jsonable(parsed, depth=depth + 1, seen=seen)
                 return (
                     value
                     if converted == parsed
@@ -88,9 +89,11 @@ def to_jsonable(
     if type(value) is float:
         return value if math.isfinite(value) else None
     if type(value) is str:
-        return safe_text(value)
+        return safe_text(value, depth=depth, seen=seen)
     if type(value) in (bytes, bytearray, memoryview):
         return {"length": len(value), "type": _type(value)}
+    if depth >= MAX_DEPTH:
+        return {"type": _type(value), "truncated": True}
     active = set() if seen is None else seen
     if id(value) in active:
         return "<cycle>"
@@ -134,7 +137,7 @@ def to_jsonable(
             ]
         return {"type": _type(value)}
     finally:
-        active.remove(id(value))
+        active.discard(id(value))
 
 
 def json_dumps(value: Any, *, max_bytes: int | None = None) -> str:

@@ -54,25 +54,37 @@ def get_main_logger() -> logging.Logger:
 
 def _safe_value_for_preview(value: Any) -> Any:
     """Safely convert values for debug preview, truncating large content."""
+    from respan_tracing.utils.serialization import bounded_serialize
+
     try:
-        if isinstance(value, (bytes, bytearray)):
-            return f"<bytes {len(value)}B>"
-        if isinstance(value, (list, tuple)):
-            return [str(item)[:500] for item in value]
-        if isinstance(value, dict):
-            return {str(k): str(v)[:500] for k, v in value.items()}
-        s_val = str(value)
-        return s_val if len(s_val) <= 1000 else s_val[:1000] + "...<truncated>"
+        serialized = bounded_serialize(value)
+        if isinstance(serialized, (list, tuple)):
+            return [
+                item if isinstance(item, (bool, int, float)) or item is None else str(item)[:500]
+                for item in serialized[:100]
+            ]
+        if isinstance(serialized, dict):
+            return {
+                str(k): (
+                    v if isinstance(v, (bool, int, float)) or v is None else str(v)[:500]
+                )
+                for k, v in list(serialized.items())[:100]
+            }
+        if isinstance(serialized, str):
+            return serialized if len(serialized) <= 1000 else serialized[:1000] + "...<truncated>"
+        return serialized
     except Exception:
         return "<unserializable>"
 
 
-def build_spans_export_preview(spans: List[Any]) -> List[Dict[str, Any]]:
+def build_spans_export_preview(spans: List[Any]) -> str:
     """
     Build a sanitized preview for spans about to be exported.
 
-    Returns a list of dicts with name, ids, key attributes, and highlighted attributes.
+    Returns a JSON string of dicts with name, ids, key attributes, and highlighted attributes.
     """
+    from respan_tracing.utils.serialization import safe_json_dumps
+
     preview: List[Dict[str, Any]] = []
     for s in spans:
         try:
@@ -102,6 +114,6 @@ def build_spans_export_preview(spans: List[Any]) -> List[Dict[str, Any]]:
                 }
             )
         except Exception as e:
-            preview.append({"error": f"failed_to_preview_span: {e}"})
+            preview.append({"error": f"failed_to_preview_span: {type(e).__name__}"})
 
-    return json.dumps(preview, indent=2, default=str)
+    return safe_json_dumps(preview, indent=2)

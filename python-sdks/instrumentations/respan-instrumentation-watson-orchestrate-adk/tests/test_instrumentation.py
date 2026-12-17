@@ -290,3 +290,44 @@ def test_activate_skips_when_respan_tracing_is_disabled(monkeypatch):
 
     assert CPEClient.submit_chat_with_agent_architect is original
     assert instrumentor._is_instrumented is False
+
+
+def test_serialization_bounds_cycles_depth_and_hostile_clients():
+    import json
+    from respan_instrumentation_watson_orchestrate_adk._serialization import (
+        MAX_DEPTH,
+        json_dumps,
+        to_jsonable,
+    )
+
+    class HostileClient:
+        def __init__(self):
+            self.api_key = "sk-secret-watson"
+
+        @property
+        def model_dump(self):
+            raise AssertionError("descriptor model_dump must not be called")
+
+    cyclic_dict = {"name": "root"}
+    cyclic_dict["self"] = cyclic_dict
+    cyclic_list = [1]
+    cyclic_list.append(cyclic_list)
+
+    deep = "leaf"
+    for _ in range(MAX_DEPTH + 5):
+        deep = {"child": deep}
+
+    encoded = json_dumps(
+        {
+            "client": HostileClient(),
+            "cyclic_dict": cyclic_dict,
+            "cyclic_list": cyclic_list,
+            "deep": deep,
+        }
+    )
+    decoded = json.loads(encoded)
+    assert "sk-secret-watson" not in encoded
+    assert decoded["client"] == {"type": "HostileClient"}
+    assert decoded["cyclic_dict"]["self"] == {"type": "dict", "circular": True}
+    assert decoded["cyclic_list"][1] == {"type": "list", "circular": True}
+    assert "truncated" in json.dumps(to_jsonable(deep))

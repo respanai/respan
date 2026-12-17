@@ -98,3 +98,40 @@ def test_sync_async_and_embedding_operations(monkeypatch):
         assert SpanAttributes.TRACELOOP_ENTITY_OUTPUT in span.attributes
 
     instrumentor.deactivate()
+
+
+def test_serialization_bounds_cycles_depth_and_hostile_clients():
+    import json
+    from respan_instrumentation_pinecone._serialization import (
+        MAX_DEPTH,
+        json_dumps,
+        jsonable,
+    )
+
+    class FakeClient:
+        def __init__(self):
+            self.api_key = "sk-secret-pinecone"
+
+    cyclic_dict = {"name": "root"}
+    cyclic_dict["self"] = cyclic_dict
+    cyclic_list = [1]
+    cyclic_list.append(cyclic_list)
+
+    deep = "leaf"
+    for _ in range(MAX_DEPTH + 5):
+        deep = {"child": deep}
+
+    encoded = json_dumps(
+        {
+            "client": FakeClient(),
+            "cyclic_dict": cyclic_dict,
+            "cyclic_list": cyclic_list,
+            "deep": deep,
+        }
+    )
+    decoded = json.loads(encoded)
+    assert "sk-secret-pinecone" not in encoded
+    assert "FakeClient" in decoded["client"]["type"]
+    assert decoded["cyclic_dict"]["self"] == {"truncated": "cycle", "type": "dict"}
+    assert decoded["cyclic_list"][1] == {"truncated": "cycle", "type": "list"}
+    assert "max_depth" in json.dumps(jsonable(deep))

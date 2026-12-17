@@ -10,7 +10,7 @@ import re
 from typing import Any
 from urllib.parse import urlsplit, urlunsplit
 
-MAX_DEPTH = 64
+MAX_DEPTH = 128
 MAX_STRING_BYTES = 4_000
 REDACTED = "[REDACTED]"
 _SENSITIVE_SUFFIXES = (
@@ -74,18 +74,18 @@ def _redact_assignment(match):
     return f"{match.group(1)}{match.group(2)}{quote}{REDACTED}{quote}"
 
 
-def safe_text(value: Any, *, default="", truncate=False, max_bytes=None):
+def safe_text(value: Any, *, default="", truncate=False, max_bytes=None, depth=0, seen=None):
     if type(value) is str:
         # A JSON-encoded argument remains valid JSON after redaction. Repeated
         # sanitation is idempotent, including escaped quoted credential values.
         stripped = value.lstrip()
-        if stripped.startswith(("{", "[")):
+        if depth < MAX_DEPTH and stripped.startswith(("{", "[")):
             try:
                 decoded = json.loads(value)
             except (ValueError, RecursionError):
                 pass
             else:
-                sanitized = to_jsonable(decoded)
+                sanitized = to_jsonable(decoded, depth=depth + 1, seen=seen)
                 if sanitized != decoded:
                     value = json.dumps(
                         sanitized, ensure_ascii=False, separators=(",", ":")
@@ -147,13 +147,15 @@ def to_jsonable(
     if value is None or kind in {bool, int}:
         return value
     if kind is str:
-        return safe_text(value, truncate=False)
+        return safe_text(value, truncate=False, depth=depth, seen=seen)
     if kind is float:
         return value if math.isfinite(value) else None
     if kind in {bytes, bytearray, memoryview}:
         return {"base64": base64.b64encode(value).decode("ascii"), "type": "bytes"}
     if kind not in {dict, list, tuple}:
         return {"type": _type_name(value)}
+    if depth >= MAX_DEPTH:
+        return {"type": _type_name(value), "truncated": True}
     active = seen if seen is not None else set()
     identity = id(value)
     if identity in active:

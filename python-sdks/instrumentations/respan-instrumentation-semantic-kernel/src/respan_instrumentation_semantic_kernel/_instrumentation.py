@@ -34,6 +34,7 @@ logger = logging.getLogger(__name__)
 
 _UNSET = object()
 _RUNTIME_LOCK = threading.RLock()
+_ENV_LOCK = threading.RLock()
 _RUNTIME_COUNT = 0
 _RUNTIME_CONFIG: bool | None = None
 _RUNTIME_OWNER: SemanticKernelInstrumentor | None = None
@@ -194,21 +195,23 @@ class SemanticKernelInstrumentor:
                 setattr(settings, field_name, previous_value)
         self._previous_settings = []
 
-        for env_name, previous_value in self._previous_env.items():
-            if os.environ.get(env_name) != self._assigned_env.get(env_name):
-                continue
-            if previous_value is _UNSET:
-                os.environ.pop(env_name, None)
-            else:
-                os.environ[env_name] = str(previous_value)
+        with _ENV_LOCK:
+            for env_name, previous_value in self._previous_env.items():
+                if os.environ.get(env_name) != self._assigned_env.get(env_name):
+                    continue
+                if previous_value is _UNSET:
+                    os.environ.pop(env_name, None)
+                else:
+                    os.environ[env_name] = str(previous_value)
         self._previous_env = {}
         self._assigned_env = {}
 
     def _set_env(self, name: str, value: str) -> None:
-        if name not in self._previous_env:
-            self._previous_env[name] = os.environ.get(name, _UNSET)
-        self._assigned_env[name] = value
-        os.environ[name] = value
+        with _ENV_LOCK:
+            if name not in self._previous_env:
+                self._previous_env[name] = os.environ.get(name, _UNSET)
+            self._assigned_env[name] = value
+            os.environ[name] = value
 
     def _set_setting(self, settings: Any, field_name: str, value: bool) -> None:
         self._previous_settings.append(

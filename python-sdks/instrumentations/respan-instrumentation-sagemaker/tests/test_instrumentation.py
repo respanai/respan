@@ -631,3 +631,39 @@ def test_no_implicit_native_depth_limit_or_stream_role_default():
         }
     )
     assert "role" not in stream.payload()["choices"][0]["message"]
+
+
+def test_serialization_bounds_cycles_depth_and_hostile_clients():
+    from respan_instrumentation_sagemaker._serialization import (
+        MAX_DEPTH,
+        json_dumps,
+        to_jsonable,
+    )
+
+    class FakeClient:
+        def __init__(self):
+            self.api_key = "sk-secret-sagemaker"
+
+    cyclic_dict = {"name": "root"}
+    cyclic_dict["self"] = cyclic_dict
+    cyclic_list = [1]
+    cyclic_list.append(cyclic_list)
+
+    deep = "leaf"
+    for _ in range(MAX_DEPTH + 5):
+        deep = {"child": deep}
+
+    encoded = json_dumps(
+        {
+            "client": FakeClient(),
+            "cyclic_dict": cyclic_dict,
+            "cyclic_list": cyclic_list,
+            "deep": deep,
+        }
+    )
+    decoded = json.loads(encoded)
+    assert "sk-secret-sagemaker" not in encoded
+    assert decoded["client"] == {"type": "FakeClient"}
+    assert decoded["cyclic_dict"]["self"] == "<cycle>"
+    assert decoded["cyclic_list"][1] == "<cycle>"
+    assert "truncated" in json.dumps(to_jsonable(deep))
