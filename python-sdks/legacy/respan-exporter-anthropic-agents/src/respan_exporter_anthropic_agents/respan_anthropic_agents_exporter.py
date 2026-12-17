@@ -5,6 +5,7 @@ import json
 import logging
 import os
 import urllib.error
+import urllib.parse
 import urllib.request
 import uuid
 from datetime import datetime
@@ -659,6 +660,14 @@ class RespanAnthropicAgentsExporter:
         )
         return payload.model_dump(mode="json", exclude_none=True)
 
+    def _validate_endpoint_url(self, endpoint: str) -> str:
+        parsed = urllib.parse.urlparse(endpoint)
+        if parsed.scheme.lower() not in {"http", "https"} or not parsed.netloc:
+            raise ValueError(
+                f"Invalid Respan export endpoint URL scheme: {parsed.scheme!r}"
+            )
+        return endpoint
+
     def _send_payloads(self, payloads: List[Dict[str, Any]]) -> None:
         if not payloads:
             return
@@ -667,15 +676,22 @@ class RespanAnthropicAgentsExporter:
             logger.warning("Respan API key is not set; skipping exporter upload")
             return
 
-        request_body = json.dumps({"data": payloads}, default=str).encode("utf-8")
+        try:
+            self._validate_endpoint_url(self.endpoint)
+        except ValueError as exc:
+            logger.warning("Skipping Respan export: %s", exc)
+            return
+
+        request_body = json.dumps({"data": serialize_value(payloads)}).encode("utf-8")
         request_headers = {
             "Authorization": f"Bearer {self.api_key}",
             "Content-Type": "application/json",
         }
 
         def _do_request() -> None:
+            endpoint_url = self._validate_endpoint_url(self.endpoint)
             request = urllib.request.Request(
-                url=self.endpoint,
+                url=endpoint_url,
                 data=request_body,
                 headers=request_headers,
                 method="POST",

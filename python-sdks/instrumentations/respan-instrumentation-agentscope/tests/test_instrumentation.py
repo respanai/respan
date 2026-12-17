@@ -519,3 +519,27 @@ def test_model_and_tool_spans_parent_to_active_agent_context(captured_spans):
     assert tool_span.context.trace_id == agent_span.context.trace_id
     assert model_span.parent.span_id == agent_span.context.span_id
     assert tool_span.parent.span_id == agent_span.context.span_id
+
+
+def test_attributes_serialization_bounds_arbitrary_objects_and_cycles():
+    class FakeClient:
+        def __init__(self):
+            self.api_key = "sk-secret-123"
+            self._headers = {"Authorization": "Bearer secret"}
+
+    client = FakeClient()
+    assert _instrumentation.attrs._object_to_dict(client) == {"value": client}
+    encoded = _instrumentation.attrs._json_string(client)
+    assert encoded == '"<FakeClient>"'
+    assert "sk-secret-123" not in encoded
+    assert "Bearer secret" not in encoded
+
+    wrapped = _instrumentation.attrs._json_string(
+        _instrumentation.attrs._object_to_dict(client)
+    )
+    assert wrapped == '{"value":"<FakeClient>"}'
+    assert "sk-secret-123" not in wrapped
+
+    cyclic = {"name": "root"}
+    cyclic["self"] = cyclic
+    assert _instrumentation.attrs._json_string(cyclic) == '{"name":"root","self":"<Circular dict>"}'

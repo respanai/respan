@@ -24,6 +24,9 @@ from respan_instrumentation_microsoft_agent_framework._constants import (
 )
 from respan_instrumentation_microsoft_agent_framework._processor import (
     AgentFrameworkSpanProcessor,
+    _json_string,
+    _safe_json_loads,
+    _to_jsonable,
 )
 from respan_sdk.constants.llm_logging import (
     LOG_TYPE_AGENT,
@@ -954,3 +957,35 @@ def test_processor_preserves_reported_http_status_canonically(native_key):
     assert "status_code" not in span._attributes
     assert span.status.status_code.name == "ERROR"
     assert span._attributes[ERROR_MESSAGE] == "Provider reported HTTP 429"
+
+
+def test_processor_serialization_bounds_arbitrary_objects_cycles_and_literal_eval():
+    class FakeClient:
+        def __init__(self):
+            self.api_key = "sk-secret-123"
+            self._headers = {"Authorization": "Bearer secret"}
+
+        def __repr__(self):
+            raise AssertionError("repr must not be called on arbitrary objects")
+
+    client = FakeClient()
+    assert _to_jsonable(client) == "<FakeClient>"
+    encoded = _json_string({"client": client})
+    assert encoded == '{"client": "<FakeClient>"}'
+    assert "sk-secret-123" not in encoded
+    assert "Bearer secret" not in encoded
+
+    cyclic = {"name": "root"}
+    cyclic["self"] = cyclic
+    assert _to_jsonable(cyclic) == {"name": "root", "self": "<Circular dict>"}
+
+    deep = "leaf"
+    for _ in range(40):
+        deep = {"child": deep}
+    assert "<dict>" in _json_string(deep)
+
+    oversized = "['" + ("a" * 70000) + "']"
+    assert _safe_json_loads(oversized) == oversized
+
+    deep_literal = "(" * 1200 + "1" + ")" * 1200
+    assert _safe_json_loads(deep_literal) == deep_literal

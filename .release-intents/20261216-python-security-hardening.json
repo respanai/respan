@@ -1,0 +1,12 @@
+{
+  "summary": "Harden Python session recording masking and local replay paths, bound object serialization across Python SDKs and instrumentations, and validate exporter URL schemes",
+  "packages": {
+    "respan-tracing": "patch",
+    "respan-instrumentation-crewai": "patch",
+    "respan-instrumentation-cohere": "patch",
+    "respan-instrumentation-microsoft-agent-framework": "patch",
+    "respan-instrumentation-agentscope": "patch",
+    "respan-instrumentation-agno": "patch",
+    "respan-exporter-openai-agents": "patch"
+  }
+}

@@ -556,3 +556,48 @@ def test_callable_tool_definition_includes_json_schema(captured_spans):
         },
         "required": ["city"],
     }
+
+
+def test_serialization_and_object_to_dict_bound_arbitrary_objects_and_redact_secrets():
+    from respan_instrumentation_agno import _serialization
+
+    class FakeClient:
+        def __init__(self):
+            self.api_key = "sk-secret-123"
+            self._headers = {"Authorization": "Bearer secret"}
+
+    client = FakeClient()
+    assert _otel_emitter._object_to_dict(client) == {}
+    assert _serialization.safe_value(client) == "<FakeClient>"
+    encoded = _serialization.json_string({"client": client})
+    assert encoded == '{"client":"<FakeClient>"}'
+    assert "sk-secret-123" not in encoded
+    assert "Bearer secret" not in encoded
+
+    sensitive = _serialization.safe_value(
+        {
+            "cookie": "sid=1",
+            "token": "tok-1",
+            "credential": "cred-1",
+            "private_key": "pk-1",
+            "headers": {"x": "1"},
+            "dsn": "postgres://user:pass@host/db",
+            "safe": "ok",
+        }
+    )
+    assert sensitive == {
+        "cookie": "[REDACTED]",
+        "token": "[REDACTED]",
+        "credential": "[REDACTED]",
+        "private_key": "[REDACTED]",
+        "headers": "[REDACTED]",
+        "dsn": "[REDACTED]",
+        "safe": "ok",
+    }
+
+    cyclic = {"name": "root"}
+    cyclic["self"] = cyclic
+    assert _serialization.safe_value(cyclic) == {
+        "name": "root",
+        "self": "<Circular dict>",
+    }
