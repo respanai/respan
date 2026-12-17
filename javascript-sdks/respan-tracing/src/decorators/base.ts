@@ -165,29 +165,39 @@ function withEntity<
             // Explicit display inputs should be recorded as the caller-provided
             // payload instead of leaking the wrapper's args/kwargs shape.
             if (hasDisplayInput && input.length === 1) {
-              span.setAttribute(
-                SpanAttributes.TRACELOOP_ENTITY_INPUT,
-                serialize(input[0])
-              );
+              const serializedInput = serialize(input[0]);
+              if (serializedInput !== undefined) {
+                span.setAttribute(
+                  SpanAttributes.TRACELOOP_ENTITY_INPUT,
+                  serializedInput
+                );
+              }
             } else if (
               input.length === 1 &&
+              input[0] !== null &&
               typeof input[0] === "object" &&
-              !(input[0] instanceof Map)
+              isPlainObject(input[0])
             ) {
-              // Handle single object parameter (common pattern)
-              span.setAttribute(
-                SpanAttributes.TRACELOOP_ENTITY_INPUT,
-                serialize({ args: [], kwargs: input[0] })
-              );
+              // Handle single plain-object parameter (common pattern)
+              const serializedInput = serialize({ args: [], kwargs: input[0] });
+              if (serializedInput !== undefined) {
+                span.setAttribute(
+                  SpanAttributes.TRACELOOP_ENTITY_INPUT,
+                  serializedInput
+                );
+              }
             } else {
-              // Handle multiple parameters
-              span.setAttribute(
-                SpanAttributes.TRACELOOP_ENTITY_INPUT,
-                serialize({
-                  args: input,
-                  kwargs: {},
-                })
-              );
+              // Handle multiple parameters or non-plain single parameters
+              const serializedInput = serialize({
+                args: input,
+                kwargs: {},
+              });
+              if (serializedInput !== undefined) {
+                span.setAttribute(
+                  SpanAttributes.TRACELOOP_ENTITY_INPUT,
+                  serializedInput
+                );
+              }
             }
           } catch (error) {
             console.error("Error serializing input:", error);
@@ -205,10 +215,13 @@ function withEntity<
                 // Capture successful async result
                 try {
                   if (shouldSendTraces()) {
-                    span.setAttribute(
-                      SpanAttributes.TRACELOOP_ENTITY_OUTPUT,
-                      serialize(resolvedRes)
-                    );
+                    const serializedOutput = serialize(resolvedRes);
+                    if (serializedOutput !== undefined) {
+                      span.setAttribute(
+                        SpanAttributes.TRACELOOP_ENTITY_OUTPUT,
+                        serializedOutput
+                      );
+                    }
                   }
                 } catch (error) {
                   console.error("Error serializing output:", error);
@@ -241,10 +254,13 @@ function withEntity<
           // STEP 13: Handle synchronous functions
           try {
             if (shouldSendTraces()) {
-              span.setAttribute(
-                SpanAttributes.TRACELOOP_ENTITY_OUTPUT,
-                serialize(res)
-              );
+              const serializedOutput = serialize(res);
+              if (serializedOutput !== undefined) {
+                span.setAttribute(
+                  SpanAttributes.TRACELOOP_ENTITY_OUTPUT,
+                  serializedOutput
+                );
+              }
             }
           } catch (error) {
             console.error("Error serializing output:", error);
@@ -328,26 +344,108 @@ export function withTool<
   );
 }
 
-function cleanInput(input: unknown): unknown {
-  if (Array.isArray(input)) {
-    return input.map((value) => cleanInput(value));
-  } else if (!input) {
-    return input;
-  } else if (typeof input === "object" && input !== null) {
-    const cleaned: any = {};
-    for (const [key, value] of Object.entries(input)) {
-      cleaned[key] = cleanInput(value);
-    }
-    return cleaned;
-  }
-  return input;
+const MAX_SERIALIZATION_DEPTH = 32;
+const MAX_SERIALIZED_LENGTH = 1_000_000;
+
+function isPlainObject(value: object): boolean {
+  const proto = Object.getPrototypeOf(value);
+  return proto === Object.prototype || proto === null;
 }
 
-function serialize(input: unknown): string {
+function serializeEntityValue(
+  value: unknown,
+  seen: Set<object> = new Set(),
+  depth = 0
+): unknown {
+  if (
+    value === null ||
+    value === undefined ||
+    typeof value === "boolean" ||
+    typeof value === "string"
+  ) {
+    return value;
+  }
+  if (typeof value === "number") {
+    return Number.isFinite(value) ? value : String(value);
+  }
+  if (typeof value === "bigint") {
+    return value.toString();
+  }
+  if (typeof value === "symbol") {
+    return String(value);
+  }
+  if (typeof value === "function") {
+    return value.name ? `<Function:${value.name}>` : "<Function>";
+  }
+  if (value instanceof Date) {
+    return Number.isNaN(value.getTime()) ? "<Invalid Date>" : value.toISOString();
+  }
+  if (value instanceof RegExp) {
+    return value.toString();
+  }
+  if (ArrayBuffer.isView(value)) {
+    return `<${value.constructor?.name || "Binary"}: ${value.byteLength} bytes>`;
+  }
+  if (value instanceof ArrayBuffer) {
+    return `<ArrayBuffer: ${value.byteLength} bytes>`;
+  }
+
+  if (typeof value !== "object") {
+    return String(value);
+  }
+
+  const typeName = value.constructor?.name || "Object";
+  if (depth >= MAX_SERIALIZATION_DEPTH) {
+    return `<${typeName}>`;
+  }
+  if (seen.has(value)) {
+    return `<Circular ${typeName}>`;
+  }
+
+  seen.add(value);
   try {
-    return JSON.stringify(cleanInput(input));
-  } catch (error) {
-    return String(input);
+    if (Array.isArray(value)) {
+      return value.map((item) => serializeEntityValue(item, seen, depth + 1));
+    }
+    if (value instanceof Set) {
+      return Array.from(value, (item) =>
+        serializeEntityValue(item, seen, depth + 1)
+      );
+    }
+    if (value instanceof Map) {
+      return Object.fromEntries(
+        Array.from(value.entries(), ([k, v]) => [
+          String(k),
+          serializeEntityValue(v, seen, depth + 1),
+        ])
+      );
+    }
+    if (isPlainObject(value)) {
+      const cleaned: Record<string, unknown> = {};
+      for (const [key, nestedValue] of Object.entries(value)) {
+        cleaned[key] = serializeEntityValue(nestedValue, seen, depth + 1);
+      }
+      return cleaned;
+    }
+  } finally {
+    seen.delete(value);
+  }
+
+  return `<${typeName}>`;
+}
+
+function serialize(input: unknown): string | undefined {
+  try {
+    const serialized = JSON.stringify(serializeEntityValue(input));
+    if (
+      serialized === undefined ||
+      serialized.length >= MAX_SERIALIZED_LENGTH
+    ) {
+      return undefined;
+    }
+    return serialized;
+  } catch {
+    return undefined;
   }
 }
 
