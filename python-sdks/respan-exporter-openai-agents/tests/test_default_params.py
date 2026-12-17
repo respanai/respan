@@ -56,3 +56,40 @@ def test_no_default_params_leaves_payload_untouched():
         default_params=None,
     )
     assert data[0] == {"span_unique_id": "a"}
+
+
+def test_serialize_bounds_arbitrary_objects_cycles_and_depth():
+    import json
+    from pydantic import BaseModel, ConfigDict
+    from respan_exporter_openai_agents.respan_openai_agents_exporter import _serialize
+
+    class FakeClient:
+        def __init__(self):
+            self.api_key = "sk-secret-123"
+            self._headers = {"Authorization": "Bearer secret"}
+
+    class BrokenModel(BaseModel):
+        model_config = ConfigDict(arbitrary_types_allowed=True)
+        label: str
+        client: FakeClient
+
+        def model_dump(self, *args, **kwargs):
+            raise RuntimeError("MockValSer")
+
+    client = FakeClient()
+    assert _serialize(client) == "<FakeClient>"
+
+    broken = BrokenModel(label="ok", client=client)
+    broken_serialized = _serialize(broken)
+    assert broken_serialized == {"label": "ok", "client": "<FakeClient>"}
+    assert "sk-secret-123" not in json.dumps(broken_serialized)
+    assert "Bearer secret" not in json.dumps(broken_serialized)
+
+    cyclic = {"name": "root"}
+    cyclic["self"] = cyclic
+    assert _serialize(cyclic) == {"name": "root", "self": "<Circular dict>"}
+
+    deep = "leaf"
+    for _ in range(40):
+        deep = {"child": deep}
+    assert "<dict>" in json.dumps(_serialize(deep))

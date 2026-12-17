@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
+from dataclasses import fields, is_dataclass
 import inspect
 import json
 import logging
-from collections.abc import Mapping
 from typing import Any
 
 from opentelemetry.semconv._incubating.attributes import (
@@ -94,31 +95,30 @@ def _object_to_dict(value: Any) -> dict[str, Any]:
     if isinstance(value, Mapping):
         return dict(value)
 
-    model_dump = _object_method(value=value, key="model_dump")
-    if model_dump is not None:
-        try:
-            converted = model_dump(mode="json")
-            if isinstance(converted, Mapping):
-                return dict(converted)
-        except Exception:
-            logger.debug("AgentScope value conversion failed", exc_info=True)
+    if not isinstance(value, type):
+        model_dump = _object_method(value=value, key="model_dump")
+        if model_dump is not None:
+            try:
+                converted = model_dump(mode="json")
+                if isinstance(converted, Mapping):
+                    return dict(converted)
+            except Exception:
+                logger.debug("AgentScope value conversion failed", exc_info=True)
 
-    to_dict = _object_method(value=value, key="to_dict")
-    if to_dict is not None:
-        try:
-            converted = to_dict()
-            if isinstance(converted, Mapping):
-                return dict(converted)
-        except Exception:
-            logger.debug("AgentScope value conversion failed", exc_info=True)
+        to_dict = _object_method(value=value, key="to_dict")
+        if to_dict is not None:
+            try:
+                converted = to_dict()
+                if isinstance(converted, Mapping):
+                    return dict(converted)
+            except Exception:
+                logger.debug("AgentScope value conversion failed", exc_info=True)
 
-    value_dict = _object_value(value=value, key="__dict__")
-    if isinstance(value_dict, Mapping):
-        return {
-            key: item
-            for key, item in value_dict.items()
-            if not str(key).startswith("_")
-        }
+        if is_dataclass(value):
+            return {
+                field.name: getattr(value, field.name)
+                for field in fields(value)
+            }
 
     return {"value": value}
 
@@ -127,7 +127,6 @@ def _json_string(value: Any) -> str:
     try:
         return json.dumps(
             serialize_value(value=value),
-            default=str,
             separators=(",", ":"),
         )
     except Exception:

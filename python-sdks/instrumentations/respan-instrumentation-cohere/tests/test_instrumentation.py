@@ -474,3 +474,29 @@ def test_processor_ignores_non_cohere_spans():
 
     assert RESPAN_LOG_TYPE not in span._attributes
     assert span._attributes[SpanAttributes.LLM_SYSTEM] == "openai"
+
+
+def test_structured_value_bounds_arbitrary_objects_and_cycles():
+    class FakeClient:
+        def __init__(self):
+            self.api_key = "sk-secret-123"
+            self._headers = {"Authorization": "Bearer secret"}
+
+    client = FakeClient()
+    assert _instrumentation._structured_value(client) == "<FakeClient>"
+    encoded = _instrumentation._json_attribute({"client": client})
+    assert encoded == '{"client":"<FakeClient>"}'
+    assert "sk-secret-123" not in encoded
+    assert "Bearer secret" not in encoded
+
+    cyclic = {"name": "root"}
+    cyclic["self"] = cyclic
+    assert _instrumentation._structured_value(cyclic) == {
+        "name": "root",
+        "self": "<Circular dict>",
+    }
+
+    deep = "leaf"
+    for _ in range(40):
+        deep = {"child": deep}
+    assert "<dict>" in _instrumentation._json_attribute(deep)

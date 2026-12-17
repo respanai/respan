@@ -5,7 +5,7 @@ import logging
 from collections.abc import Mapping
 from contextlib import contextmanager
 from contextvars import ContextVar
-from dataclasses import dataclass
+from dataclasses import dataclass, fields, is_dataclass
 from typing import Any, Union, get_args, get_origin
 
 from opentelemetry import context as context_api
@@ -118,7 +118,12 @@ from respan_instrumentation_agno._constants import (
     USER_ROLE,
     VALUE_KEY,
 )
-from respan_instrumentation_agno._serialization import exception_text, safe_text
+from respan_instrumentation_agno._serialization import (
+    MAX_ITEMS,
+    exception_text,
+    safe_text,
+    safe_value,
+)
 from respan_instrumentation_agno._serialization import json_string as _json_string
 
 logger = logging.getLogger(__name__)
@@ -198,25 +203,39 @@ def _object_to_dict(value: Any) -> dict[str, Any]:
     if value is None:
         return {}
     if isinstance(value, Mapping):
-        return dict(value)
+        sanitized = safe_value(value)
+        return sanitized if isinstance(sanitized, dict) else {}
 
-    to_dict = getattr(value, "to_dict", None)
-    if callable(to_dict):
-        converted = to_dict()
-        if isinstance(converted, Mapping):
-            return dict(converted)
+    if not isinstance(value, type):
+        if is_dataclass(value):
+            sanitized = safe_value(
+                {f.name: getattr(value, f.name) for f in fields(value)[:MAX_ITEMS]}
+            )
+            return sanitized if isinstance(sanitized, dict) else {}
 
-    model_dump = getattr(value, "model_dump", None)
-    if callable(model_dump):
-        converted = model_dump()
-        if isinstance(converted, Mapping):
-            return dict(converted)
+        if type(value).__module__.startswith("agno."):
+            to_dict = getattr(value, "to_dict", None)
+            if callable(to_dict):
+                try:
+                    converted = to_dict()
+                except Exception:
+                    return {}
+                if isinstance(converted, Mapping):
+                    sanitized = safe_value(converted)
+                    return sanitized if isinstance(sanitized, dict) else {}
 
-    value_dict = getattr(value, "__dict__", None)
-    if isinstance(value_dict, Mapping):
-        return dict(value_dict)
+        from pydantic import BaseModel
 
-    return {VALUE_KEY: value}
+        if isinstance(value, BaseModel):
+            try:
+                converted = value.model_dump()
+            except Exception:
+                return {}
+            if isinstance(converted, Mapping):
+                sanitized = safe_value(converted)
+                return sanitized if isinstance(sanitized, dict) else {}
+
+    return {}
 
 
 def _attribute_string(value: Any) -> str | None:
@@ -346,6 +365,9 @@ def _input_payload(input_value: Any, output: Any) -> Any:
         output_input_dict = _object_to_dict(value=output_input)
         if output_input_dict:
             return output_input_dict
+        input_content = _object_value(value=output_input, key="input_content")
+        if input_content is not None:
+            return {"input_content": input_content}
     return input_value
 
 
@@ -881,7 +903,7 @@ def _event_attributes(
             target_kind=target_kind,
         ),
         SpanAttributes.TRACELOOP_ENTITY_INPUT: _json_string(
-            value=_object_to_dict(value=event)
+            value=_object_to_dict(value=event) or safe_value(event)
         ),
     }
     _set_if_present(attributes=attributes, key=AGNO_EVENT_NAME_ATTR, value=event_name)

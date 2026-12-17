@@ -3,10 +3,17 @@
 from __future__ import annotations
 
 import ast
+from collections.abc import Mapping, Sequence
+from dataclasses import fields, is_dataclass
+from datetime import date, datetime
+from decimal import Decimal
+from enum import Enum
 import json
 import logging
-from collections.abc import Mapping, Sequence
+import math
+from pathlib import PurePath
 from typing import Any
+from uuid import UUID
 
 from opentelemetry.semconv_ai import SpanAttributes
 
@@ -14,55 +21,130 @@ from respan_instrumentation_crewai._constants import ASSISTANT_ROLE, USER_ROLE
 
 logger = logging.getLogger(__name__)
 
+_MAX_SERIALIZATION_DEPTH = 32
+_MAX_LITERAL_EVAL_CHARS = 65536
 
-def _structured_value(value: Any, *, parse_tool_strings: bool = False) -> Any:
-    """Convert provider/Pydantic containers to JSON-native values."""
-    if value is None or isinstance(value, (int, float, bool)):
+
+def _structured_value(
+    value: Any,
+    *,
+    parse_tool_strings: bool = False,
+    _seen: set[int] | None = None,
+    _depth: int = 0,
+) -> Any:
+    """Convert provider/Pydantic containers to bounded JSON-native values."""
+    if value is None or isinstance(value, bool):
         return value
+    if isinstance(value, Enum):
+        return _structured_value(
+            value.value,
+            parse_tool_strings=parse_tool_strings,
+            _seen=_seen,
+            _depth=_depth,
+        )
+    if isinstance(value, int):
+        return value
+    if isinstance(value, float):
+        return value if math.isfinite(value) else str(value)
+    if isinstance(value, (datetime, date)):
+        return value.isoformat()
+    if isinstance(value, (UUID, Decimal, PurePath)):
+        return str(value)
+    if isinstance(value, (bytes, bytearray, memoryview)):
+        return f"<{type(value).__name__}: {len(value)} bytes>"
     if isinstance(value, str):
         if not parse_tool_strings:
             return value
         parsed = _parse_tool_string(value)
-        if parsed is value:
+        if parsed is value or _depth >= _MAX_SERIALIZATION_DEPTH:
             return value
-        return _structured_value(parsed, parse_tool_strings=True)
-    if isinstance(value, Mapping):
-        return {
-            str(key): _structured_value(item, parse_tool_strings=parse_tool_strings)
-            for key, item in value.items()
-        }
-    if isinstance(value, Sequence) and not isinstance(value, (bytes, bytearray)):
-        return [
-            _structured_value(item, parse_tool_strings=parse_tool_strings)
-            for item in value
-        ]
-
-    for method_name in ("model_dump", "dict"):
-        method = getattr(value, method_name, None)
-        if not callable(method):
-            continue
-        try:
-            dumped = method()
-        except Exception:
-            logger.debug("Could not serialize CrewAI payload field", exc_info=True)
-            continue
-        if isinstance(dumped, Mapping):
-            return _structured_value(
-                dumped,
-                parse_tool_strings=parse_tool_strings,
-            )
-
-    attributes = getattr(value, "__dict__", None)
-    if isinstance(attributes, Mapping):
         return _structured_value(
-            {
-                key: item
-                for key, item in attributes.items()
-                if not str(key).startswith("_")
-            },
-            parse_tool_strings=parse_tool_strings,
+            parsed,
+            parse_tool_strings=True,
+            _seen=_seen,
+            _depth=_depth + 1,
         )
-    return str(value)
+
+    if _depth >= _MAX_SERIALIZATION_DEPTH:
+        return f"<{type(value).__name__}>"
+
+    seen = set() if _seen is None else _seen
+    obj_id = id(value)
+    if obj_id in seen:
+        return f"<Circular {type(value).__name__}>"
+
+    seen.add(obj_id)
+    try:
+        if isinstance(value, Mapping):
+            return {
+                str(key): _structured_value(
+                    item,
+                    parse_tool_strings=parse_tool_strings,
+                    _seen=seen,
+                    _depth=_depth + 1,
+                )
+                for key, item in value.items()
+            }
+        if (
+            isinstance(value, Sequence)
+            and not isinstance(value, (str, bytes, bytearray, memoryview))
+        ) or isinstance(value, (set, frozenset)):
+            return [
+                _structured_value(
+                    item,
+                    parse_tool_strings=parse_tool_strings,
+                    _seen=seen,
+                    _depth=_depth + 1,
+                )
+                for item in value
+            ]
+
+        if not isinstance(value, type):
+            for method_name in ("model_dump", "dict"):
+                method = getattr(value, method_name, None)
+                if not callable(method):
+                    continue
+                try:
+                    dumped = method()
+                except Exception:
+                    logger.debug("Could not serialize CrewAI payload field", exc_info=True)
+                    return f"<{type(value).__name__}>"
+                if isinstance(dumped, Mapping):
+                    return _structured_value(
+                        dumped,
+                        parse_tool_strings=parse_tool_strings,
+                        _seen=seen,
+                        _depth=_depth + 1,
+                    )
+
+            tolist = getattr(value, "tolist", None)
+            if callable(tolist):
+                try:
+                    converted = tolist()
+                except Exception:
+                    logger.debug("Could not serialize CrewAI payload field", exc_info=True)
+                    return f"<{type(value).__name__}>"
+                return _structured_value(
+                    converted,
+                    parse_tool_strings=parse_tool_strings,
+                    _seen=seen,
+                    _depth=_depth + 1,
+                )
+
+            if is_dataclass(value):
+                return {
+                    field.name: _structured_value(
+                        getattr(value, field.name),
+                        parse_tool_strings=parse_tool_strings,
+                        _seen=seen,
+                        _depth=_depth + 1,
+                    )
+                    for field in fields(value)
+                }
+    finally:
+        seen.discard(obj_id)
+
+    return f"<{type(value).__name__}>"
 
 
 def _parse_tool_string(value: str) -> Any:
@@ -73,11 +155,15 @@ def _parse_tool_string(value: str) -> Any:
     is_quoted = stripped[0] == stripped[-1] and stripped[0] in {"'", '"'}
     if not is_container and not is_quoted:
         return value
-    for parser in (json.loads, ast.literal_eval):
+    try:
+        return json.loads(stripped)
+    except (TypeError, ValueError, json.JSONDecodeError):
+        pass
+    if len(stripped) <= _MAX_LITERAL_EVAL_CHARS:
         try:
-            return parser(stripped)
-        except (TypeError, ValueError, SyntaxError, json.JSONDecodeError):
-            continue
+            return ast.literal_eval(stripped)
+        except (TypeError, ValueError, SyntaxError, RecursionError, MemoryError):
+            pass
     return value
 
 
@@ -86,13 +172,16 @@ def json_attribute(value: Any) -> str:
     try:
         return json.dumps(
             _structured_value(value),
-            default=str,
             ensure_ascii=False,
             separators=(",", ":"),
         )
     except Exception:
         logger.debug("Could not encode CrewAI payload", exc_info=True)
-        return json.dumps(str(value), ensure_ascii=False, separators=(",", ":"))
+        return json.dumps(
+            f"<{type(value).__name__}>",
+            ensure_ascii=False,
+            separators=(",", ":"),
+        )
 
 
 def attribute_text(value: Any) -> str:

@@ -67,10 +67,24 @@ except ImportError:
     class StreamEvent:
         session_id: str
 
+    @dataclass
+    class TextBlock:
+        text: str
+
+    @dataclass
+    class ToolUseBlock:
+        id: str
+        name: str
+        input: Any
+
     async def query(prompt: Any, options: Optional[ClaudeAgentOptions] = None):
         if False:
             yield prompt
             yield options
+
+    claude_agent_sdk_types_module = types.ModuleType("claude_agent_sdk.types")
+    claude_agent_sdk_types_module.TextBlock = TextBlock
+    claude_agent_sdk_types_module.ToolUseBlock = ToolUseBlock
 
     claude_agent_sdk_module.HookMatcher = HookMatcher
     claude_agent_sdk_module.ClaudeAgentOptions = ClaudeAgentOptions
@@ -79,8 +93,10 @@ except ImportError:
     claude_agent_sdk_module.SystemMessage = SystemMessage
     claude_agent_sdk_module.ResultMessage = ResultMessage
     claude_agent_sdk_module.StreamEvent = StreamEvent
+    claude_agent_sdk_module.types = claude_agent_sdk_types_module
     claude_agent_sdk_module.query = query
     sys.modules["claude_agent_sdk"] = claude_agent_sdk_module
+    sys.modules["claude_agent_sdk.types"] = claude_agent_sdk_types_module
 
 
 try:
@@ -568,6 +584,45 @@ class UtilsTests(unittest.TestCase):
     def test_resolve_export_endpoint_custom(self) -> None:
         endpoint = resolve_export_endpoint(base_url="https://custom.server")
         self.assertIn("traces/ingest", endpoint)
+
+    def test_serialize_value_bounds_arbitrary_objects_cycles_and_depth(self) -> None:
+        import json
+
+        class FakeClient:
+            def __init__(self) -> None:
+                self.api_key = "sk-secret-123"
+                self._headers = {"Authorization": "Bearer secret"}
+
+        client = FakeClient()
+        self.assertEqual(serialize_value(client), "<FakeClient>")
+        encoded = json.dumps(serialize_value({"client": client}))
+        self.assertEqual(encoded, '{"client": "<FakeClient>"}')
+        self.assertNotIn("sk-secret-123", encoded)
+        self.assertNotIn("Bearer secret", encoded)
+
+        cyclic: Dict[str, Any] = {"name": "root"}
+        cyclic["self"] = cyclic
+        self.assertEqual(
+            serialize_value(cyclic),
+            {"name": "root", "self": "<Circular dict>"},
+        )
+
+        deep: Any = "leaf"
+        for _ in range(40):
+            deep = {"child": deep}
+        self.assertIn("<dict>", json.dumps(serialize_value(deep)))
+
+    def test_exporter_rejects_non_http_url_schemes_before_urlopen(self) -> None:
+        for bad_url in ("file:///etc/passwd", "ftp://example.com/ingest", "/relative"):
+            exporter = RespanAnthropicAgentsExporter(
+                api_key="test-api-key",
+                endpoint=bad_url,
+            )
+            with patch("urllib.request.urlopen") as mock_urlopen:
+                exporter._send_payloads([{"span_unique_id": "s1"}])
+                mock_urlopen.assert_not_called()
+            with self.assertRaises(ValueError):
+                exporter._validate_endpoint_url(bad_url)
 
 
 if __name__ == "__main__":

@@ -5,6 +5,8 @@ from __future__ import annotations
 import asyncio
 import gzip
 import json
+import os
+import stat
 from datetime import datetime, timezone
 from typing import Optional
 
@@ -83,7 +85,7 @@ async def test_attach_injects_the_recorder_for_new_and_current_documents():
     ]
     script = browser.calls[0][1]["source"]
     assert "maskAllInputs:true" in script
-    assert json.dumps([SECRET]) in script  # page text equal to a secret is masked in-page
+    assert SECRET not in script  # secrets are never injected into page JS
     assert "rrwebRecord" in script
 
 
@@ -430,3 +432,84 @@ def test_record_session_opt_in(monkeypatch, explicit, env, expected):
 def test_recorder_script_embeds_the_vendored_rrweb_with_its_license():
     assert "MIT License" in recorder_script()
     assert "rrweb record 2.0.0-alpha.4" in recorder_script()
+
+
+def test_recorder_script_never_embeds_secrets_in_js():
+    script = recorder_script(secrets=["top-secret"])
+    assert "top-secret" not in script
+    assert "maskAllInputs:true" in script
+
+
+def test_write_local_replay_masks_secrets_and_hardens_paths(tmp_path, monkeypatch):
+    monkeypatch.setattr(session_recording.tempfile, "gettempdir", lambda: str(tmp_path))
+    raw_payload = gzip.compress(
+        json.dumps(
+            {
+                "trace_id": TRACE_ID,
+                "span_id": SPAN_ID,
+                "session_id": "s1",
+                "started_at": "2026-01-01T00:00:00Z",
+                "ended_at": "2026-01-01T00:00:01Z",
+                "events": [incremental(1, "token=top-secret")],
+            }
+        ).encode("utf-8")
+    )
+
+    paths = session_recording.write_local_replay(
+        raw_payload, trace_id=TRACE_ID, secrets=["top-secret"]
+    )
+    assert len(paths) == 2
+    gz_path, html_path = paths
+    assert "top-secret" not in gzip.decompress(gz_path.read_bytes()).decode("utf-8")
+    assert "top-secret" not in html_path.read_text(encoding="utf-8")
+
+    if hasattr(os, "getuid"):
+        assert stat.S_IMODE(gz_path.parent.stat().st_mode) == 0o700
+        assert stat.S_IMODE(gz_path.stat().st_mode) == 0o600
+        assert stat.S_IMODE(html_path.stat().st_mode) == 0o600
+
+
+def test_write_local_replay_rejects_symlink_directory_and_targets(tmp_path, monkeypatch):
+    target_dir = tmp_path / "real-target"
+    target_dir.mkdir()
+    symlink_dir = tmp_path / "symlink-dir"
+    try:
+        symlink_dir.symlink_to(target_dir, target_is_directory=True)
+    except OSError:
+        monkeypatch.setattr(
+            session_recording.Path,
+            "is_symlink",
+            lambda self: self == symlink_dir,
+        )
+
+    raw_payload = gzip.compress(
+        json.dumps({"trace_id": TRACE_ID, "events": [meta(1), full(2)]}).encode("utf-8")
+    )
+    assert (
+        session_recording.write_local_replay(
+            raw_payload, trace_id=TRACE_ID, directory=symlink_dir
+        )
+        == []
+    )
+
+    safe_dir = tmp_path / "safe-dir"
+    safe_dir.mkdir()
+    outside = tmp_path / "outside.html"
+    outside.write_text("untouched", encoding="utf-8")
+    html_link = safe_dir / f"{TRACE_ID}.html"
+    try:
+        html_link.symlink_to(outside)
+    except OSError:
+        monkeypatch.setattr(
+            session_recording.Path,
+            "is_symlink",
+            lambda self: self == html_link,
+        )
+
+    assert (
+        session_recording.write_local_replay(
+            raw_payload, trace_id=TRACE_ID, directory=safe_dir
+        )
+        == []
+    )
+    assert outside.read_text(encoding="utf-8") == "untouched"

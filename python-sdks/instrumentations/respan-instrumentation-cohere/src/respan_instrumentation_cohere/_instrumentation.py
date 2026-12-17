@@ -6,8 +6,14 @@ import logging
 import math
 import threading
 from collections.abc import Mapping, Sequence
+from dataclasses import fields, is_dataclass
+from datetime import date, datetime
+from decimal import Decimal
+from enum import Enum
 from functools import lru_cache
+from pathlib import PurePath
 from typing import Any
+from uuid import UUID
 
 from opentelemetry import trace
 from opentelemetry.semconv_ai import LLMRequestTypeValues, SpanAttributes
@@ -54,34 +60,87 @@ def _compatible_instrumentor_class(upstream: type) -> type:
     return CompatibleCohereInstrumentor
 
 
-def _structured_value(value: Any) -> Any:
-    if value is None or isinstance(value, (str, int, float, bool)):
+_MAX_SERIALIZATION_DEPTH = 32
+
+
+def _structured_value(
+    value: Any,
+    *,
+    _seen: set[int] | None = None,
+    _depth: int = 0,
+) -> Any:
+    if value is None or isinstance(value, bool):
         return value
-    if isinstance(value, Mapping):
-        return {str(key): _structured_value(item) for key, item in value.items()}
-    if isinstance(value, Sequence) and not isinstance(value, (str, bytes, bytearray)):
-        return [_structured_value(item) for item in value]
-    for method_name in ("model_dump", "dict"):
-        method = getattr(value, method_name, None)
-        if not callable(method):
-            continue
-        try:
-            dumped = method()
-        except Exception as exc:  # noqa: BLE001 - optional SDK serializers must not break calls
-            logger.debug("Cohere serializer unavailable: %s", type(exc).__name__)
-            continue
-        if isinstance(dumped, Mapping):
-            return _structured_value(dumped)
-    attributes = getattr(value, "__dict__", None)
-    if isinstance(attributes, Mapping):
-        return _structured_value(
-            {
-                key: item
-                for key, item in attributes.items()
-                if not str(key).startswith("_")
+    if isinstance(value, Enum):
+        return _structured_value(value.value, _seen=_seen, _depth=_depth)
+    if isinstance(value, (str, int)):
+        return value
+    if isinstance(value, float):
+        return value if math.isfinite(value) else str(value)
+    if isinstance(value, (datetime, date)):
+        return value.isoformat()
+    if isinstance(value, (UUID, Decimal, PurePath)):
+        return str(value)
+    if isinstance(value, (bytes, bytearray, memoryview)):
+        return f"<{type(value).__name__}: {len(value)} bytes>"
+
+    if _depth >= _MAX_SERIALIZATION_DEPTH:
+        return f"<{type(value).__name__}>"
+
+    seen = set() if _seen is None else _seen
+    obj_id = id(value)
+    if obj_id in seen:
+        return f"<Circular {type(value).__name__}>"
+
+    seen.add(obj_id)
+    try:
+        if isinstance(value, Mapping):
+            return {
+                str(key): _structured_value(item, _seen=seen, _depth=_depth + 1)
+                for key, item in value.items()
             }
-        )
-    return str(value)
+        if (
+            isinstance(value, Sequence)
+            and not isinstance(value, (str, bytes, bytearray, memoryview))
+        ) or isinstance(value, (set, frozenset)):
+            return [
+                _structured_value(item, _seen=seen, _depth=_depth + 1)
+                for item in value
+            ]
+
+        if not isinstance(value, type):
+            for method_name in ("model_dump", "dict"):
+                method = getattr(value, method_name, None)
+                if not callable(method):
+                    continue
+                try:
+                    dumped = method()
+                except Exception as exc:  # noqa: BLE001 - optional SDK serializers must not break calls
+                    logger.debug("Cohere serializer unavailable: %s", type(exc).__name__)
+                    return f"<{type(value).__name__}>"
+                if isinstance(dumped, Mapping):
+                    return _structured_value(dumped, _seen=seen, _depth=_depth + 1)
+
+            tolist = getattr(value, "tolist", None)
+            if callable(tolist):
+                try:
+                    converted = tolist()
+                except Exception as exc:  # noqa: BLE001 - optional SDK serializers must not break calls
+                    logger.debug("Cohere serializer unavailable: %s", type(exc).__name__)
+                    return f"<{type(value).__name__}>"
+                return _structured_value(converted, _seen=seen, _depth=_depth + 1)
+
+            if is_dataclass(value):
+                return {
+                    field.name: _structured_value(
+                        getattr(value, field.name), _seen=seen, _depth=_depth + 1
+                    )
+                    for field in fields(value)
+                }
+    finally:
+        seen.discard(obj_id)
+
+    return f"<{type(value).__name__}>"
 
 
 def _json_attribute(value: Any) -> str:
@@ -131,6 +190,20 @@ def _rerank_input(kwargs: Mapping[str, Any]) -> dict[str, Any]:
     }
 
 
+def _rerank_document(document: Any) -> Any:
+    if document is None or isinstance(document, (str, Mapping)):
+        return _structured_value(document)
+    for method_name in ("model_dump", "dict"):
+        if callable(getattr(document, method_name, None)):
+            return _structured_value(document)
+    if is_dataclass(document) and not isinstance(document, type):
+        return _structured_value(document)
+    text = getattr(document, "text", None)
+    if text is not None:
+        return {"text": _structured_value(text)}
+    return _structured_value(document)
+
+
 def _rerank_output(response: Any) -> dict[str, Any]:
     result: dict[str, Any] = {}
     response_id = getattr(response, "id", None)
@@ -141,15 +214,24 @@ def _rerank_output(response: Any) -> dict[str, Any]:
     for item in getattr(response, "results", None) or []:
         normalized = _structured_value(item)
         if isinstance(normalized, Mapping):
-            ranked_results.append(
-                {
-                    key: normalized[key]
-                    for key in ("index", "relevance_score", "document")
-                    if normalized.get(key) is not None
-                }
-            )
+            entry = {
+                key: normalized[key]
+                for key in ("index", "relevance_score")
+                if normalized.get(key) is not None
+            }
+            if normalized.get("document") is not None:
+                entry["document"] = _rerank_document(normalized["document"])
+            ranked_results.append(entry)
         else:
-            ranked_results.append({"value": normalized})
+            entry = {}
+            for key in ("index", "relevance_score"):
+                val = getattr(item, key, None)
+                if val is not None:
+                    entry[key] = _structured_value(val)
+            doc = getattr(item, "document", None)
+            if doc is not None:
+                entry["document"] = _rerank_document(doc)
+            ranked_results.append(entry if entry else {"value": normalized})
     result["results"] = ranked_results
     return result
 

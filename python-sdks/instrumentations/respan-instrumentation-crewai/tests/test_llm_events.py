@@ -51,7 +51,10 @@ from respan_instrumentation_crewai._event_assembler import (
 )
 from respan_instrumentation_crewai._event_listener import CrewAIEventListener
 from respan_instrumentation_crewai._serialization import (
+    _parse_tool_string,
+    _structured_value,
     completion_message,
+    json_attribute,
     normalize_tool_calls,
     normalize_tool_definitions,
     set_message_attributes,
@@ -791,6 +794,39 @@ def test_assembler_correlates_end_event_that_arrives_before_start():
     tracer_provider.shutdown()
 
 
+def test_serialization_bounds_arbitrary_objects_cycles_and_literal_eval():
+    class FakeClient:
+        def __init__(self):
+            self.api_key = "sk-secret-123"
+            self._headers = {"Authorization": "Bearer secret"}
+
+    client = FakeClient()
+    assert _structured_value(client) == "<FakeClient>"
+    encoded = json_attribute({"client": client})
+    assert encoded == '{"client":"<FakeClient>"}'
+    assert "sk-secret-123" not in encoded
+    assert "Bearer secret" not in encoded
+
+    cyclic_dict = {"name": "root"}
+    cyclic_dict["self"] = cyclic_dict
+    assert _structured_value(cyclic_dict) == {"name": "root", "self": "<Circular dict>"}
+
+    cyclic_list = [1]
+    cyclic_list.append(cyclic_list)
+    assert _structured_value(cyclic_list) == [1, "<Circular list>"]
+
+    deep = "leaf"
+    for _ in range(40):
+        deep = {"child": deep}
+    assert "<dict>" in json_attribute(deep)
+
+    oversized = "['" + ("a" * 70000) + "']"
+    assert _parse_tool_string(oversized) == oversized
+
+    deep_literal = "(" * 1200 + "1" + ")" * 1200
+    assert _parse_tool_string(deep_literal) == deep_literal
+
+
 def test_assembler_preserves_newer_reused_correlation():
     tracer_provider = TracerProvider()
     exporter = InMemorySpanExporter()
@@ -836,6 +872,39 @@ def test_assembler_preserves_newer_reused_correlation():
     assert all(span.status.status_code.name == "OK" for span in spans)
     assembler.shutdown()
     tracer_provider.shutdown()
+
+
+def test_serialization_bounds_arbitrary_objects_cycles_and_literal_eval():
+    class FakeClient:
+        def __init__(self):
+            self.api_key = "sk-secret-123"
+            self._headers = {"Authorization": "Bearer secret"}
+
+    client = FakeClient()
+    assert _structured_value(client) == "<FakeClient>"
+    encoded = json_attribute({"client": client})
+    assert encoded == '{"client":"<FakeClient>"}'
+    assert "sk-secret-123" not in encoded
+    assert "Bearer secret" not in encoded
+
+    cyclic_dict = {"name": "root"}
+    cyclic_dict["self"] = cyclic_dict
+    assert _structured_value(cyclic_dict) == {"name": "root", "self": "<Circular dict>"}
+
+    cyclic_list = [1]
+    cyclic_list.append(cyclic_list)
+    assert _structured_value(cyclic_list) == [1, "<Circular list>"]
+
+    deep = "leaf"
+    for _ in range(40):
+        deep = {"child": deep}
+    assert "<dict>" in json_attribute(deep)
+
+    oversized = "['" + ("a" * 70000) + "']"
+    assert _parse_tool_string(oversized) == oversized
+
+    deep_literal = "(" * 1200 + "1" + ")" * 1200
+    assert _parse_tool_string(deep_literal) == deep_literal
 
 
 def test_assembler_bounds_pending_state_and_buffers_early_scope_close(
@@ -891,3 +960,36 @@ def test_assembler_bounds_pending_state_and_buffers_early_scope_close(
 
     assembler.shutdown()
     tracer_provider.shutdown()
+
+
+def test_serialization_bounds_arbitrary_objects_cycles_and_literal_eval():
+    class FakeClient:
+        def __init__(self):
+            self.api_key = "sk-secret-123"
+            self._headers = {"Authorization": "Bearer secret"}
+
+    client = FakeClient()
+    assert _structured_value(client) == "<FakeClient>"
+    encoded = json_attribute({"client": client})
+    assert encoded == '{"client":"<FakeClient>"}'
+    assert "sk-secret-123" not in encoded
+    assert "Bearer secret" not in encoded
+
+    cyclic_dict = {"name": "root"}
+    cyclic_dict["self"] = cyclic_dict
+    assert _structured_value(cyclic_dict) == {"name": "root", "self": "<Circular dict>"}
+
+    cyclic_list = [1]
+    cyclic_list.append(cyclic_list)
+    assert _structured_value(cyclic_list) == [1, "<Circular list>"]
+
+    deep = "leaf"
+    for _ in range(40):
+        deep = {"child": deep}
+    assert "<dict>" in json_attribute(deep)
+
+    oversized = "['" + ("a" * 70000) + "']"
+    assert _parse_tool_string(oversized) == oversized
+
+    deep_literal = "(" * 1200 + "1" + ")" * 1200
+    assert _parse_tool_string(deep_literal) == deep_literal
