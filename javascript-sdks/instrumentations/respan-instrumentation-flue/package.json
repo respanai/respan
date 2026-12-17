@@ -1,7 +1,7 @@
 {
   "name": "@respan/instrumentation-flue",
   "type": "module",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Respan instrumentation plugin for the Flue TypeScript runtime",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",

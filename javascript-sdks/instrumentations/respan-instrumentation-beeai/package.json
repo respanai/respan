@@ -1,7 +1,7 @@
 {
   "name": "@respan/instrumentation-beeai",
   "type": "module",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Respan instrumentation plugin for BeeAI Framework",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",

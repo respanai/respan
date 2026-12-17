@@ -1,7 +1,7 @@
 {
   "name": "@respan/instrumentation-azure-openai",
   "type": "module",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Respan instrumentation plugin for Azure OpenAI TypeScript clients",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
