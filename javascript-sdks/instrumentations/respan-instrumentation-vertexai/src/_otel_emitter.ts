@@ -6,7 +6,16 @@ import {
   type Context,
   type Span,
 } from "@opentelemetry/api";
-import { RespanLogType, RespanSpanAttributes } from "@respan/respan-sdk";
+import {
+  RespanLogType,
+  RespanSpanAttributes,
+  isPlainObject,
+  isProxyValue,
+  isSensitiveKey,
+  REDACTED_VALUE,
+  readDataProperty,
+  toJsonable,
+} from "@respan/respan-sdk";
 import { SpanAttributes } from "@traceloop/ai-semantic-conventions";
 import {
   ATTR_GEN_AI_SYSTEM,
@@ -47,6 +56,70 @@ import {
   PACKAGE_VERSION,
   VERTEXAI_GENERATE_CONTENT_SPAN_NAME,
 } from "./_constants.js";
+const GENERATION_RESPONSE_CLASSES = new Set([
+  "GenerateImagesResponse",
+  "EditImageResponse",
+  "UpscaleImageResponse",
+  "RecontextImageResponse",
+  "SegmentImageResponse",
+  "GenerateVideosOperation",
+  "GenerateVideosResponse",
+  "GeneratedImage",
+  "GeneratedVideo",
+  "Image",
+  "Video",
+]);
+
+function generationResponseToPlain(
+  value: unknown,
+  depth = 0,
+  seen = new WeakSet<object>(),
+): unknown {
+  if (
+    value === null ||
+    value === undefined ||
+    typeof value !== "object" ||
+    isProxyValue(value)
+  ) {
+    return toJsonable(value);
+  }
+  if (seen.has(value)) return "<Circular Object>";
+  if (depth >= 8) return "<Object>";
+  if (Array.isArray(value)) {
+    seen.add(value);
+    try {
+      return value.map((item) => generationResponseToPlain(item, depth + 1, seen));
+    } finally {
+      seen.delete(value);
+    }
+  }
+  const proto = Object.getPrototypeOf(value);
+  const ctor = proto ? readDataProperty(proto, "constructor") : undefined;
+  const ctorName = typeof ctor === "function" ? readDataProperty(ctor, "name") : undefined;
+  const isGenerationClass = typeof ctorName === "string" && GENERATION_RESPONSE_CLASSES.has(ctorName);
+  if (!isPlainObject(value) && !isGenerationClass) {
+    return toJsonable(value);
+  }
+  seen.add(value);
+  try {
+    const out: Record<string, unknown> = {};
+    for (const key of Object.keys(value)) {
+      if (key === "sdkHttpResponse") continue;
+      const d = Object.getOwnPropertyDescriptor(value, key);
+      if (!d || !("value" in d) || d.value === undefined || typeof d.value === "function") {
+        continue;
+      }
+      out[key] = isSensitiveKey(key)
+        ? d.value === null
+          ? null
+          : REDACTED_VALUE
+        : generationResponseToPlain(d.value, depth + 1, seen);
+    }
+    return out;
+  } finally {
+    seen.delete(value);
+  }
+}
 export interface VertexOperation {
   span: Span;
   ctx: Context;
@@ -116,17 +189,20 @@ export function startOperation(
     try {
       if (generation) {
         const nativeInput: Record<string, unknown> = {};
-        for (const key of Object.keys(request ?? {})) {
-          if (key === "config") continue;
-          nativeInput[key] = toSerializableValue(request[key]);
-        }
-        if (request?.config) {
-          const config: Record<string, unknown> = {};
-          for (const key of Object.keys(request.config)) {
-            if (["httpOptions", "abortSignal"].includes(key)) continue;
-            config[key] = toSerializableValue(request.config[key]);
+        if (isPlainObject(request)) {
+          for (const key of Object.keys(request)) {
+            if (key === "config") continue;
+            nativeInput[key] = toSerializableValue(readDataProperty(request, key));
           }
-          nativeInput.config = config;
+          const rawConfig = readDataProperty(request, "config");
+          if (isPlainObject(rawConfig)) {
+            const config: Record<string, unknown> = {};
+            for (const key of Object.keys(rawConfig)) {
+              if (["httpOptions", "abortSignal"].includes(key)) continue;
+              config[key] = toSerializableValue(readDataProperty(rawConfig, key));
+            }
+            nativeInput.config = config;
+          }
         }
         op.nativeInput = nativeInput;
       }
@@ -156,7 +232,7 @@ export function startOperation(
           );
           const next: any = op.payload.contents;
           op.payload.contents = [
-            ...history,
+            ...(Array.isArray(history) ? history : []),
             ...(typeof next === "string"
               ? [{ role: "user", parts: [{ text: next }] }]
               : Array.isArray(next)
@@ -212,9 +288,10 @@ function responseAttrs(
             candidate = { index, content: { parts: [] } };
             candidates.set(index, candidate);
           }
-          candidate.content.parts.push(
-            ...toSerializableValue(c.content?.parts ?? []),
-          );
+          const parts = toSerializableValue(c.content?.parts ?? []);
+          if (Array.isArray(parts)) {
+            candidate.content.parts.push(...parts);
+          }
           if (c.finishReason !== undefined)
             candidate.finishReason = c.finishReason;
         }
@@ -269,7 +346,7 @@ function responseAttrs(
   if (outputs) {
     if (generation)
       attrs[SpanAttributes.TRACELOOP_ENTITY_OUTPUT] = safeJson(
-        toSerializableValue(response),
+        generationResponseToPlain(response),
       );
     else if (embedding)
       attrs[SpanAttributes.TRACELOOP_ENTITY_OUTPUT] = safeJson(

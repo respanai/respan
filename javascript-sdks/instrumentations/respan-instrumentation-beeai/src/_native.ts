@@ -20,11 +20,20 @@ import {
   ATTR_GEN_AI_USAGE_PROMPT_TOKENS,
   ATTR_GEN_AI_USAGE_COMPLETION_TOKENS,
 } from "@opentelemetry/semantic-conventions/incubating";
+import { SpanAttributes } from "@traceloop/ai-semantic-conventions";
 import {
-  CONTEXT_KEY_ALLOW_TRACE_CONTENT,
-  SpanAttributes,
-} from "@traceloop/ai-semantic-conventions";
-import { RespanLogType, RespanSpanAttributes } from "@respan/respan-sdk";
+  DEFAULT_MAX_ARRAY_LENGTH,
+  DEFAULT_MAX_DEPTH,
+  DEFAULT_MAX_NODES,
+  DEFAULT_MAX_PROPERTIES,
+  REDACTED_VALUE,
+  RespanLogType,
+  RespanSpanAttributes,
+  isSensitiveKey,
+  safeJsonStringify,
+  shouldCaptureTraceContent,
+  toJsonable,
+} from "@respan/respan-sdk";
 
 type Data = Record<string, any>;
 type Method = (...args: any[]) => any;
@@ -73,14 +82,31 @@ function own(value: unknown, key: string): any {
   const descriptor = Object.getOwnPropertyDescriptor(value, key);
   return descriptor && "value" in descriptor ? descriptor.value : undefined;
 }
+interface SnapshotState {
+  nodes: number;
+}
+
+function safeClassPlaceholder(value: object): string {
+  try {
+    const proto = Object.getPrototypeOf(value);
+    const ctor = proto ? own(proto, "constructor") : undefined;
+    const name = typeof ctor === "function" ? own(ctor, "name") : undefined;
+    return typeof name === "string" && name ? `<${name}>` : "<Object>";
+  } catch {
+    return "<Object>";
+  }
+}
+
 function snapshot(
   value: unknown,
   ancestors = new WeakSet<object>(),
   sdkContent = false,
+  depth = 0,
+  state: SnapshotState = { nodes: 0 },
 ): any {
   if (value === null || ["string", "boolean"].includes(typeof value))
     return value;
-  if (typeof value === "number") return Number.isFinite(value) ? value : null;
+  if (typeof value === "number") return Number.isFinite(value) ? value : String(value);
   if (typeof value === "bigint") return value.toString();
   if (typeof value !== "object") return undefined;
   if (types.isProxy(value)) {
@@ -104,49 +130,168 @@ function snapshot(
     )
       return "[Proxy]";
   }
-  if (ancestors.has(value)) return "[Circular]";
-  ancestors.add(value);
+  let proto: object | null;
   try {
-    if (types.isDate(value)) {
-      const time = Date.prototype.getTime.call(value);
-      return Number.isFinite(time)
-        ? Date.prototype.toISOString.call(value)
-        : null;
-    }
-    if (value instanceof URL) return URL.prototype.toString.call(value);
-    if (types.isMap(value)) {
-      const output: unknown[] = [];
-      const iterator = Map.prototype.entries.call(value);
-      for (let entry = iterator.next(); !entry.done; entry = iterator.next())
-        output.push(snapshot(entry.value, ancestors));
-      return { entries: output };
-    }
-    if (types.isSet(value)) {
-      const output: unknown[] = [];
-      const iterator = Set.prototype.values.call(value);
-      for (let entry = iterator.next(); !entry.done; entry = iterator.next())
-        output.push(snapshot(entry.value, ancestors));
-      return { values: output };
-    }
-    if (ArrayBuffer.isView(value) && !(value instanceof DataView)) {
+    proto = Object.getPrototypeOf(value);
+  } catch {
+    return "<Object>";
+  }
+  if (
+    types.isDate(value) ||
+    types.isRegExp(value) ||
+    value instanceof URL ||
+    value instanceof URLSearchParams ||
+    value instanceof Error
+  ) {
+    return toJsonable(value);
+  }
+  if (
+    ArrayBuffer.isView(value) &&
+    !(value instanceof DataView)
+  ) {
+    if (ancestors.has(value)) return "<Circular Array>";
+    if (depth >= DEFAULT_MAX_DEPTH) return "<Array>";
+    if (state.nodes >= DEFAULT_MAX_NODES) return "<Truncated>";
+    state.nodes += 1;
+    ancestors.add(value);
+    try {
       const output: unknown[] = [];
       const descriptors = Object.getOwnPropertyDescriptors(value);
+      let count = 0;
       for (const key of Object.keys(descriptors)) {
-        if (/^\d+$/.test(key) && "value" in descriptors[key])
-          output.push(snapshot(descriptors[key].value, ancestors));
+        if (/^\d+$/.test(key) && "value" in descriptors[key]) {
+          if (count >= DEFAULT_MAX_ARRAY_LENGTH || state.nodes >= DEFAULT_MAX_NODES) {
+            output.push("<Truncated>");
+            break;
+          }
+          output.push(snapshot(descriptors[key].value, ancestors, false, depth + 1, state));
+          count += 1;
+        }
       }
       return output;
+    } finally {
+      ancestors.delete(value);
     }
-    const output: any = Array.isArray(value) ? [] : Object.create(null);
+  }
+  if (proto === ArrayBuffer.prototype || value instanceof DataView) {
+    return toJsonable(value);
+  }
+  if (types.isMap(value)) {
+    if (ancestors.has(value)) return "<Circular Map>";
+    if (depth >= DEFAULT_MAX_DEPTH) return "<Map>";
+    if (state.nodes >= DEFAULT_MAX_NODES) return "<Truncated>";
+    state.nodes += 1;
+    ancestors.add(value);
+    try {
+      const output: unknown[] = [];
+      const iterator = Map.prototype.entries.call(value);
+      let count = 0;
+      for (let entry = iterator.next(); !entry.done; entry = iterator.next()) {
+        if (count >= DEFAULT_MAX_PROPERTIES || state.nodes >= DEFAULT_MAX_NODES) {
+          output.push("<Truncated>");
+          break;
+        }
+        const [k, v] = entry.value as [unknown, unknown];
+        const keyStr = String(k);
+        const safeVal = isSensitiveKey(keyStr)
+          ? (v === null ? null : REDACTED_VALUE)
+          : snapshot(v, ancestors, false, depth + 1, state);
+        output.push([snapshot(k, ancestors, false, depth + 1, state), safeVal]);
+        count += 1;
+      }
+      return { entries: output };
+    } finally {
+      ancestors.delete(value);
+    }
+  }
+  if (types.isSet(value)) {
+    if (ancestors.has(value)) return "<Circular Set>";
+    if (depth >= DEFAULT_MAX_DEPTH) return "<Set>";
+    if (state.nodes >= DEFAULT_MAX_NODES) return "<Truncated>";
+    state.nodes += 1;
+    ancestors.add(value);
+    try {
+      const output: unknown[] = [];
+      const iterator = Set.prototype.values.call(value);
+      let count = 0;
+      for (let entry = iterator.next(); !entry.done; entry = iterator.next()) {
+        if (count >= DEFAULT_MAX_ARRAY_LENGTH || state.nodes >= DEFAULT_MAX_NODES) {
+          output.push("<Truncated>");
+          break;
+        }
+        output.push(snapshot(entry.value, ancestors, false, depth + 1, state));
+        count += 1;
+      }
+      return { values: output };
+    } finally {
+      ancestors.delete(value);
+    }
+  }
+  const isArr = Array.isArray(value);
+  const isPlain = proto === Object.prototype || proto === null;
+  const isBeeMessage = value instanceof Message;
+  if (!isArr && !isPlain && !isBeeMessage) {
+    return safeClassPlaceholder(value);
+  }
+  if (ancestors.has(value)) {
+    return isArr ? "<Circular Array>" : "<Circular Object>";
+  }
+  if (depth >= DEFAULT_MAX_DEPTH) {
+    return isArr ? "<Array>" : "<Object>";
+  }
+  if (state.nodes >= DEFAULT_MAX_NODES) {
+    return "<Truncated>";
+  }
+  state.nodes += 1;
+  ancestors.add(value);
+  try {
+    const output: any = isArr ? [] : Object.create(null);
     const descriptors = Object.getOwnPropertyDescriptors(value);
-    for (const key of Object.keys(descriptors)) {
+    const keys = Object.keys(descriptors);
+    const limit = isArr ? DEFAULT_MAX_ARRAY_LENGTH : DEFAULT_MAX_PROPERTIES;
+    let count = 0;
+    for (const key of keys) {
+      if (isArr && key === "length") continue;
+      if (count >= limit || state.nodes >= DEFAULT_MAX_NODES) {
+        if (isArr) output.push("<Truncated>");
+        else
+          Object.defineProperty(output, "...", {
+            value: "<Truncated>",
+            enumerable: true,
+            configurable: true,
+            writable: true,
+          });
+        break;
+      }
       const descriptor = descriptors[key];
       if (!descriptor.enumerable || !("value" in descriptor)) continue;
+      if (
+        descriptor.value === undefined ||
+        typeof descriptor.value === "function" ||
+        typeof descriptor.value === "symbol"
+      )
+        continue;
+      if (!isArr && isSensitiveKey(key)) {
+        Object.defineProperty(output, key, {
+          value: descriptor.value === null ? null : REDACTED_VALUE,
+          enumerable: true,
+          configurable: true,
+          writable: true,
+        });
+        count += 1;
+        continue;
+      }
       // BeeAI Message.content is a framework-owned watchArray proxy. Its
       // released handler has only set/delete traps; retain these native values.
       // The trap-free shape probe above rejects caller proxy backing arrays.
-      const nativeContent = key === "content" && value instanceof Message;
-      const item = snapshot(descriptor.value, ancestors, nativeContent);
+      const nativeContent = key === "content" && isBeeMessage;
+      const item = snapshot(
+        descriptor.value,
+        ancestors,
+        nativeContent,
+        depth + 1,
+        state,
+      );
       if (item !== undefined)
         Object.defineProperty(output, key, {
           value: item,
@@ -154,6 +299,7 @@ function snapshot(
           configurable: true,
           writable: true,
         });
+      count += 1;
     }
     return output;
   } finally {
@@ -162,7 +308,7 @@ function snapshot(
 }
 function json(value: unknown): string | undefined {
   const safe = snapshot(value);
-  return safe === undefined ? undefined : JSON.stringify(safe);
+  return safe === undefined ? undefined : safeJsonStringify(safe);
 }
 function allowed(ctx: Context): boolean {
   const parent = trace.getSpan(ctx);
@@ -178,10 +324,8 @@ function allowed(ctx: Context): boolean {
   )
     observedContentVetoes.add(parent);
   return (
-    process.env.RESPAN_TRACE_CONTENT !== "false" &&
-    process.env.TRACELOOP_TRACE_CONTENT !== "false" &&
+    shouldCaptureTraceContent({ context: ctx }) &&
     !(parent && observedContentVetoes.has(parent)) &&
-    ctx.getValue(CONTEXT_KEY_ALLOW_TRACE_CONTENT) !== false &&
     ctx.getValue(contentVetoKey) !== true
   );
 }
@@ -342,8 +486,11 @@ function captureInput(
   } else if (type === RespanLogType.AGENT) {
     const memory =
       own(instance, "memory") ?? own(own(instance, "input"), "memory");
+    const safeInput = snapshot(input);
     setJson(span, SpanAttributes.TRACELOOP_ENTITY_INPUT, {
-      ...snapshot(input),
+      ...(safeInput && typeof safeInput === "object" && !Array.isArray(safeInput)
+        ? safeInput
+        : { input: safeInput }),
       history: messages(own(memory, "messages")),
     });
   } else setJson(span, SpanAttributes.TRACELOOP_ENTITY_INPUT, input);

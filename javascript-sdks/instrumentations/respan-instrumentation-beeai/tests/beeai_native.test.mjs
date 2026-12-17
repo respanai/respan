@@ -956,3 +956,65 @@ nativeTest(
     }
   },
 );
+
+nativeTest(
+  "bounded serialization guards class instances, getters, cycles, deep nesting, and redacts credentials",
+  async () => {
+    const h = await setup();
+    try {
+      class SecretClient {
+        constructor() {
+          this.apiKey = "sk-secret";
+        }
+        get forbiddenGetter() {
+          throw new Error("getter must not be invoked");
+        }
+      }
+      const cyclic = {
+        authorization: "Bearer beeai-secret",
+        client: new SecretClient(),
+      };
+      cyclic.self = cyclic;
+      let deep = { password: "pw-secret" };
+      for (let i = 0; i < 24; i += 1) deep = { child: deep };
+
+      const tool = new DynamicTool({
+        name: "bounded_tool",
+        description: "Test bounded serialization",
+        inputSchema: z.any(),
+        handler: async () =>
+          new JSONToolOutput({
+            token: "tok-secret",
+            client: new SecretClient(),
+          }),
+      });
+
+      await tool.run({
+        cyclic,
+        deep,
+        apiKey: "sk-arg-secret",
+      });
+
+      const spans = h.exporter.getFinishedSpans();
+      const toolSpan = spans.find((s) => kind(s) === "tool");
+      assert.ok(toolSpan);
+      const raw = JSON.stringify(toolSpan.attributes);
+
+      for (const s of [
+        "sk-secret",
+        "beeai-secret",
+        "pw-secret",
+        "sk-arg-secret",
+        "tok-secret",
+      ]) {
+        assert.ok(!raw.includes(s), `secret leaked: ${s}`);
+      }
+      assert.ok(raw.includes("<SecretClient>"));
+      assert.ok(raw.includes("<Circular Object>"));
+      assert.ok(raw.includes("<Object>"));
+      assert.ok(raw.includes("[REDACTED]"));
+    } finally {
+      await h.close();
+    }
+  },
+);

@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createRequire } from "node:module";
 import { Readable } from "node:stream";
+import { fileURLToPath } from "node:url";
 import * as OpenAI from "openai";
 import * as Minimum from "openai-min";
 import * as LegacyMin from "azure-openai-legacy-min";
@@ -964,7 +965,69 @@ test("default native 128-attribute budget retains complete canonical Azure paylo
   for (const module of ["openai", "openai-min"])
     execFileSync(
       process.execPath,
-      [new URL("./default_budget.mjs", import.meta.url).pathname],
+      [fileURLToPath(new URL("./default_budget.mjs", import.meta.url))],
       { env: { ...process.env, AZURE_BUDGET_MODULE: module }, stdio: "pipe" },
     );
+});
+
+test("bounded serialization guards class instances, getters, cycles, deep nesting, and redacts credentials", async () => {
+  const { snapshot } = await import("../dist/_privacy.js");
+  const { setRequest, setResult } = await import("../dist/_translator.js");
+
+  class SecretClient {
+    constructor() {
+      this.apiKey = "sk-secret";
+    }
+    get forbiddenGetter() {
+      throw new Error("getter must not be invoked");
+    }
+  }
+  const cyclic = { authorization: "Bearer azure-secret", client: new SecretClient() };
+  cyclic.self = cyclic;
+  let deep = { password: "pw-secret" };
+  for (let i = 0; i < 24; i += 1) deep = { child: deep };
+
+  const snapped = snapshot({ cyclic, deep, apiKey: "sk-snap-secret" });
+  const snappedRaw = JSON.stringify(snapped);
+  for (const s of ["sk-secret", "azure-secret", "pw-secret", "sk-snap-secret"]) {
+    assert.ok(!snappedRaw.includes(s), `secret leaked: ${s}`);
+  }
+  assert.ok(snappedRaw.includes("<SecretClient>"));
+  assert.ok(snappedRaw.includes("<Circular Object>"));
+  assert.ok(snappedRaw.includes("<Object>"));
+  assert.ok(snappedRaw.includes("[REDACTED]"));
+
+  const spanAttrs = {};
+  const mockSpan = {
+    setAttribute(k, v) {
+      spanAttrs[k] = v;
+    },
+    setStatus() {},
+  };
+  setRequest(
+    mockSpan,
+    "chat",
+    {
+      messages: [{ role: "user", content: { cyclic, deep, apiKey: "sk-req-secret" } }],
+      tools: [{ type: "function", function: { name: "fn", parameters: { token: "tok-secret", client: new SecretClient() } } }],
+    },
+    true,
+  );
+  setResult(
+    mockSpan,
+    "chat",
+    {
+      model: "gpt-4o",
+      choices: [{ index: 0, message: { role: "assistant", content: { cyclic, password: "pw-out-secret" } } }],
+    },
+    true,
+  );
+  const translatorRaw = JSON.stringify(spanAttrs);
+  for (const s of ["sk-secret", "azure-secret", "pw-secret", "sk-req-secret", "tok-secret", "pw-out-secret"]) {
+    assert.ok(!translatorRaw.includes(s), `secret leaked: ${s}`);
+  }
+  assert.ok(translatorRaw.includes("<SecretClient>"));
+  assert.ok(translatorRaw.includes("<Circular Object>"));
+  assert.ok(translatorRaw.includes("<Object>"));
+  assert.ok(translatorRaw.includes("[REDACTED]"));
 });

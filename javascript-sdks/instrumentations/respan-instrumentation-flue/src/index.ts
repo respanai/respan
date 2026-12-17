@@ -1,4 +1,3 @@
-import { types } from "node:util";
 import {
   context,
   createContextKey,
@@ -16,11 +15,17 @@ import {
   ATTR_GEN_AI_USAGE_CACHE_READ_INPUT_TOKENS,
   ATTR_GEN_AI_RESPONSE_ID,
 } from "@opentelemetry/semantic-conventions/incubating";
-import { RespanLogType, RespanSpanAttributes } from "@respan/respan-sdk";
 import {
-  CONTEXT_KEY_ALLOW_TRACE_CONTENT,
-  SpanAttributes,
-} from "@traceloop/ai-semantic-conventions";
+  RespanLogType,
+  RespanSpanAttributes,
+  isPlainObject,
+  isProxyValue,
+  readDataProperty,
+  safeJsonStringify,
+  shouldCaptureTraceContent,
+  toJsonable,
+} from "@respan/respan-sdk";
+import { SpanAttributes } from "@traceloop/ai-semantic-conventions";
 
 type Event = Record<string, any>;
 type Subscriber = (event: Event, ctx?: unknown) => void;
@@ -394,7 +399,14 @@ export class FlueInstrumentor {
         set(value) {
           // Later processors may replace buffers, but never the original veto.
           const copied = safeCopy(value);
-          (state as any)[field] = copied ?? (field === "events" ? [] : {});
+          (state as any)[field] =
+            field === "events"
+              ? Array.isArray(copied)
+                ? copied
+                : []
+              : isPlainObject(copied)
+                ? copied
+                : {};
           refresh();
         },
       });
@@ -468,13 +480,14 @@ export class FlueInstrumentor {
       const error = (event.response ?? event).error ?? event.errorInfo;
       if (error !== undefined) {
         const value = safeCopy(error) as Event;
+        const stack = readDataProperty(error, "stack");
         if (value?.message !== undefined)
           span.setStatus({ code: 2, message: value.message });
         if (typeof value?.message === "string")
           span.recordException({
             message: value.message,
             ...(typeof value.name === "string" ? { name: value.name } : {}),
-            ...(typeof value.stack === "string" ? { stack: value.stack } : {}),
+            ...(typeof stack === "string" ? { stack } : {}),
           });
       }
     }
@@ -484,19 +497,7 @@ export class FlueInstrumentor {
 export { FlueInstrumentor as RespanFlueObserver };
 
 function own(value: any, key: string): any {
-  if (
-    value &&
-    (typeof value === "object" || typeof value === "function") &&
-    types.isProxy(value)
-  )
-    return undefined;
-  if (!value || (typeof value !== "object" && typeof value !== "function"))
-    return undefined;
-  try {
-    return Object.getOwnPropertyDescriptor(value, key)?.value;
-  } catch {
-    return undefined;
-  }
+  return readDataProperty(value, key);
 }
 function flagsDeny(value: any): boolean {
   return CONTENT_FLAGS.some((key) => own(value, key) === false);
@@ -505,12 +506,7 @@ function suppressed(ctx: Context): boolean {
   return isTracingSuppressed(ctx) || ctx.getValue(LM_SUPPRESSION) === true;
 }
 function contentAllowed(option: boolean | undefined, ctx: Context): boolean {
-  return (
-    option !== false &&
-    process.env.RESPAN_TRACE_CONTENT !== "false" &&
-    process.env.TRACELOOP_TRACE_CONTENT !== "false" &&
-    ctx.getValue(CONTEXT_KEY_ALLOW_TRACE_CONTENT) !== false
-  );
+  return shouldCaptureTraceContent({ traceContent: option, context: ctx });
 }
 function readSpanAttributes(span: Span): Event | undefined {
   return (
@@ -534,47 +530,12 @@ function ancestorAllows(span: Span | undefined): boolean {
   if (attrs) return !flagsDeny(attrs);
   return span.spanContext().isRemote === true;
 }
-function safeCopy(value: any, seen = new WeakSet<object>()): any {
-  if (value === null || ["string", "boolean"].includes(typeof value))
-    return value;
-  if (typeof value === "number")
-    return Number.isFinite(value) ? value : undefined;
-  if (typeof value === "bigint") return `${value}`;
-  if (typeof value !== "object" || !value || seen.has(value)) return undefined;
-  if (types.isProxy(value)) return undefined;
-  const proto = Object.getPrototypeOf(value);
-  if (
-    !Array.isArray(value) &&
-    proto !== Object.prototype &&
-    proto !== null &&
-    !(value instanceof Error)
-  )
-    return undefined;
-  seen.add(value);
-  const output: any = Array.isArray(value) ? [] : {};
-  for (const [key, descriptor] of Object.entries(
-    Object.getOwnPropertyDescriptors(value),
-  )) {
-    if (
-      !descriptor.enumerable &&
-      !(value instanceof Error && ["name", "message", "stack"].includes(key))
-    )
-      continue;
-    if (!Object.hasOwn(descriptor, "value") || key === "toJSON") continue;
-    const item = safeCopy(descriptor.value, seen);
-    if (item !== undefined)
-      Object.defineProperty(output, key, {
-        value: item,
-        enumerable: true,
-        configurable: true,
-        writable: true,
-      });
-  }
-  seen.delete(value);
-  return output;
+function safeCopy(value: any): any {
+  if (isProxyValue(value)) return "<Proxy>";
+  return toJsonable(value);
 }
 function json(value: unknown): string {
-  return JSON.stringify(value) ?? "null";
+  return safeJsonStringify(value);
 }
 function eventSkeleton(event: Event): Event {
   const output: Event = {};

@@ -1,50 +1,29 @@
-import { types } from "node:util";
 import { existsSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
+import {
+  isPlainObject,
+  isProxyValue,
+  readDataProperty,
+  safeJsonStringify,
+  toJsonable,
+} from "@respan/respan-sdk";
 export function safeJson(value: unknown): string {
-  try {
-    return JSON.stringify(value, (_key, innerValue) =>
-      typeof innerValue === "bigint" ? innerValue.toString() : innerValue,
-    );
-  } catch {
-    return String(value);
-  }
+  return safeJsonStringify(value);
 }
 
 export function isRecord(value: unknown): value is Record<string, any> {
-  return Boolean(value) && typeof value === "object" && !Array.isArray(value);
+  return isPlainObject(value);
 }
 
-export function toSerializableValue(
-  value: any,
-  seen = new WeakSet<object>(),
-): any {
-  if (
-    value === null ||
-    value === undefined ||
-    typeof value === "string" ||
-    typeof value === "boolean" ||
-    typeof value === "number"
-  )
-    return value;
-  if (typeof value === "bigint") return value.toString();
-  if (typeof value !== "object" || types.isProxy(value)) return undefined;
+export function toSerializableValue(value: any): any {
+  if (isProxyValue(value)) return "<Proxy>";
   if (typeof Response !== "undefined" && value instanceof Response)
     return summarizeResponse(value);
   if (typeof Blob !== "undefined" && value instanceof Blob)
     return { size: value.size, type: value.type };
-  if (seen.has(value)) return "[Circular]";
-  seen.add(value);
-  const result: any = Array.isArray(value) ? [] : {};
-  for (const key of Object.keys(value)) {
-    const d = Object.getOwnPropertyDescriptor(value, key);
-    if (d && "value" in d && typeof d.value !== "function")
-      result[key] = toSerializableValue(d.value, seen);
-  }
-  seen.delete(value);
-  return result;
+  return toJsonable(value);
 }
 
 export function stringifyStructured(value: unknown): string {
@@ -66,10 +45,12 @@ export function summarizeResponse(response: Response): Record<string, unknown> {
 export function summarizeRequestBody(
   body: Record<string, any> | undefined,
 ): Record<string, any> {
-  if (!body || typeof body !== "object") return {};
+  if (!isPlainObject(body)) return {};
 
   const result: Record<string, any> = {};
-  for (const [key, value] of Object.entries(body)) {
+  for (const key of Object.keys(body)) {
+    const value = readDataProperty(body, key);
+    if (value === undefined) continue;
     if (key === "file" && typeof value !== "string") {
       result[key] = "[uploadable]";
       continue;

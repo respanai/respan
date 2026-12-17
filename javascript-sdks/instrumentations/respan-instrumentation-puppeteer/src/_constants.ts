@@ -209,6 +209,7 @@ export const LISTENER_ADD_METHODS = ["on", "once", "addListener"] as const;
 export const LISTENER_REMOVE_METHODS = ["off", "removeListener"] as const;
 
 export const MASKED_TEXT = "<masked>";
+export const REDACTED_TEXT = "[REDACTED]";
 export const SECRET_PLACEHOLDER = "<secret>{name}</secret>";
 /** Text typed into a password field is masked everywhere afterwards in the trace as this name. */
 export const LEARNED_SECRET_NAME = "password";
@@ -217,11 +218,18 @@ export const MAX_LEARNED_SECRETS = 32;
 export const MIN_LEARNED_SECRET_LENGTH = 4;
 /** Traces whose learned passwords are remembered (oldest dropped first). */
 export const MAX_LEARNED_TRACES = 256;
-/** Keys whose values are credentials (`authenticate({password})`, `setExtraHTTPHeaders({authorization})`). */
-export const CREDENTIAL_KEY = /^(password|passphrase|secret|token|apiKey|api_key|authorization|proxy-authorization|cookie|set-cookie|x-api-key)$/i;
+/** Keys and HTTP header names whose values are credentials (`authenticate({password})`, `setExtraHTTPHeaders({authorization})`). */
+export const CREDENTIAL_KEY =
+  /^(password|passphrase|secret|token|apiKey|api_key|api-key|authorization|proxy-authorization|cookie|set-cookie|x-api-key|x-apikey|x-auth-token|x-access-token|x-csrf-token|x-xsrf-token|csrf-token|x-session-token|x-goog-api-key|x-amz-security-token|private-token|ocp-apim-subscription-key|x-vault-token|access_token|accessToken|refresh_token|refreshToken|idToken|jwt|client_secret|private_key|session_id|sessionId|valueEncoded)$/i;
 /** Calls whose arguments or results are cookies: their values are credentials too. */
 export const COOKIE_METHODS = new Set(["setCookie", "cookies", "deleteCookie"]);
-export const COOKIE_CREDENTIAL_KEY = /^(value|password|passphrase|secret|token|apiKey|api_key)$/i;
+export const HEADER_METHODS = new Set(["setExtraHTTPHeaders", "continue", "respond"]);
+export const SENSITIVE_VALUE_CONTAINER_KEYS = /^(cookies|storageState|localStorage|indexedDB)$/i;
+export const NAME_VALUE_CREDENTIAL_CONTAINER_KEYS = /^(headers|extraHTTPHeaders|formData|params)$/i;
+export const COOKIE_CREDENTIAL_KEY =
+  /^(value|valueEncoded|password|passphrase|secret|token|apiKey|api_key|api-key|authorization|proxy-authorization|cookie|set-cookie|x-api-key|x-apikey|x-auth-token|x-access-token|x-csrf-token|x-xsrf-token|csrf-token|x-session-token|x-goog-api-key|x-amz-security-token|private-token|ocp-apim-subscription-key|x-vault-token|access_token|accessToken|refresh_token|refreshToken|idToken|jwt|client_secret|private_key|session_id|sessionId)$/i;
+export const SENSITIVE_URL_PARAM =
+  /^(password|passphrase|secret|token|apiKey|api_key|api-key|authorization|proxy-authorization|cookie|set-cookie|x-api-key|x-apikey|x-auth-token|x-access-token|x-csrf-token|x-xsrf-token|csrf-token|x-session-token|x-goog-api-key|x-amz-security-token|x-amz-signature|private-token|private_token|oauth_token|github_token|access-token|ocp-apim-subscription-key|x-vault-token|access_token|accessToken|refresh_token|refreshToken|idToken|jwt|client_secret|private_key|session_id|sessionId|auth|credential|signature|sig)$/i;
 
 export const OUTPUT_TEXT_LIMIT = 4000;
 export const TRUNCATED_SUFFIX = "... [truncated, {size} chars]";

@@ -311,3 +311,95 @@ test("OTel 2.10 cached tracers translate complete content and drain in-flight sp
   );
   assert.equal(noHost.isActive(), false);
 });
+
+test("bounded serialization guards class instances, getters, cycles, deep nesting, and redacts credentials", () => {
+  class SecretClient {
+    constructor() {
+      this.apiKey = "sk-secret";
+    }
+    get forbiddenGetter() {
+      throw new Error("getter must not be invoked");
+    }
+  }
+  const cyclic = { authorization: "Bearer pydantic-secret", client: new SecretClient() };
+  cyclic.self = cyclic;
+  let deep = { password: "pw-secret" };
+  for (let i = 0; i < 24; i += 1) deep = { child: deep };
+
+  const span = makeSpan({
+    name: "execute tool risky",
+    attributes: {
+      "gen_ai.tool.name": "risky",
+      "gen_ai.tool.call.arguments": { cyclic, deep, apiKey: "sk-arg-secret" },
+      "gen_ai.tool.call.result": { token: "tok-secret", client: new SecretClient() },
+    },
+  });
+
+  enrichPydanticAISpan(span);
+  const inputRaw = span.attributes[ENTITY_INPUT];
+  const outputRaw = span.attributes[ENTITY_OUTPUT];
+  const combined = `${inputRaw}\n${outputRaw}`;
+
+  for (const s of ["sk-secret", "pydantic-secret", "pw-secret", "sk-arg-secret", "tok-secret"]) {
+    assert.ok(!combined.includes(s), `secret leaked: ${s}`);
+  }
+  assert.ok(combined.includes("<SecretClient>"));
+  assert.ok(inputRaw.includes("<Circular Object>"));
+  assert.ok(inputRaw.includes("<Object>"));
+  assert.ok(inputRaw.includes("[REDACTED]"));
+  assert.ok(outputRaw.includes("[REDACTED]"));
+});
+
+test("trace-content opt-outs cover RESPAN/TRACELOOP env variants and context key", async () => {
+  const { ROOT_CONTEXT } = await import("@opentelemetry/api");
+  const { CONTEXT_KEY_ALLOW_TRACE_CONTENT } = await import("@traceloop/ai-semantic-conventions");
+  const { PydanticAISpanProcessor } = await import("../dist/index.js");
+
+  const makePayload = () => ({
+    "gen_ai.system": "OpenAI",
+    "gen_ai.operation.name": "chat",
+    "gen_ai.request.model": "gpt-4o-mini",
+    "gen_ai.input.messages": JSON.stringify([{ role: "user", content: "PRIVATE_PROMPT" }]),
+    "gen_ai.output.messages": JSON.stringify([{ role: "assistant", content: "PRIVATE_COMPLETION" }]),
+    "gen_ai.tool.definitions": JSON.stringify([{ name: "secret_tool", description: "PRIVATE_TOOL" }]),
+    "gen_ai.usage.input_tokens": 11,
+    "gen_ai.usage.output_tokens": 7,
+  });
+
+  const assertStripped = (attrs) => {
+    assert.equal(attrs[RESPAN_LOG_TYPE], "chat");
+    assert.equal(attrs["gen_ai.request.model"], "gpt-4o-mini");
+    assert.equal(attrs["gen_ai.usage.input_tokens"], 11);
+    assert.equal(attrs["gen_ai.usage.output_tokens"], 7);
+    assert.equal(attrs[ENTITY_INPUT], undefined);
+    assert.equal(attrs[ENTITY_OUTPUT], undefined);
+    assert.equal(attrs[LLM_REQUEST_FUNCTIONS], undefined);
+    assert.equal(attrs["gen_ai.prompt.0.content"], undefined);
+    assert.equal(attrs["gen_ai.completion.0.content"], undefined);
+    assert.ok(!JSON.stringify(attrs).includes("PRIVATE_"));
+  };
+
+  // Context key opt-out at onStart survives onEnd outside that context
+  const processor = new PydanticAISpanProcessor();
+  const span = makeSpan({ name: "chat completion", attributes: makePayload() });
+  const optedOutContext = ROOT_CONTEXT.setValue(CONTEXT_KEY_ALLOW_TRACE_CONTENT, false);
+  processor.onStart(span, optedOutContext);
+  processor.onEnd(span);
+  assertStripped(span.attributes);
+
+  for (const envKey of ["RESPAN_TRACE_CONTENT", "TRACELOOP_TRACE_CONTENT"]) {
+    const previous = process.env[envKey];
+    try {
+      for (const value of ["0", "false", "no", "off", "FALSE"]) {
+        process.env[envKey] = value;
+        const envSpan = makeSpan({ name: "chat completion", attributes: makePayload() });
+        processor.onStart(envSpan, ROOT_CONTEXT);
+        processor.onEnd(envSpan);
+        assertStripped(envSpan.attributes);
+      }
+    } finally {
+      if (previous === undefined) delete process.env[envKey];
+      else process.env[envKey] = previous;
+    }
+  }
+});

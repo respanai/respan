@@ -11,7 +11,10 @@ import {
   CONTEXT_KEY_ALLOW_TRACE_CONTENT,
   SpanAttributes,
 } from "@traceloop/ai-semantic-conventions";
-import { RespanSpanAttributes } from "@respan/respan-sdk";
+import {
+  RespanSpanAttributes,
+  isTraceContentDisabledByEnv,
+} from "@respan/respan-sdk";
 import {
   ATTR_GEN_AI_PROMPT,
   ATTR_GEN_AI_COMPLETION,
@@ -169,8 +172,7 @@ export function protect(
       (ambient &&
         (context.active().getValue(CONTEXT_KEY_ALLOW_TRACE_CONTENT) === false ||
           isTracingSuppressed(context.active()))) ||
-      process.env.RESPAN_TRACE_CONTENT === "false" ||
-      process.env.TRACELOOP_TRACE_CONTENT === "false"
+      isTraceContentDisabledByEnv()
     )
       state.inputs = state.outputs = false;
     if (!state.inputs || !state.outputs) {

@@ -1,21 +1,18 @@
 import type { SpanContext } from "@opentelemetry/api";
 import { context, trace } from "@opentelemetry/api";
+import { isPlainObject, safeJsonStringify } from "@respan/respan-sdk";
 
 export type SpanAttributes = Record<string, any>;
 
 export function isRecord(value: unknown): value is Record<string, any> {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
+  return isPlainObject(value);
 }
 
 export function safeJson(value: unknown): string {
   if (value === undefined) return "";
   if (value === null) return "null";
   if (typeof value === "string") return value;
-  try {
-    return JSON.stringify(value);
-  } catch {
-    return String(value);
-  }
+  return safeJsonStringify(value);
 }
 
 export function safeJsonParse(value: unknown): unknown {

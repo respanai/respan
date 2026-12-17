@@ -6695,46 +6695,7 @@ __metadata:
   languageName: unknown
   linkType: soft
 
-"@respan/respan@npm:^2.5.0":
-  version: 2.5.0
-  resolution: "@respan/respan@npm:2.5.0"
-  dependencies:
-    "@opentelemetry/api": "npm:^1.9.0"
-    "@respan/instrumentation-anthropic": "npm:^1.0.0"
-    "@respan/instrumentation-aws-bedrock": "npm:^1.0.0"
-    "@respan/instrumentation-azure-openai": "npm:^1.0.0"
-    "@respan/instrumentation-cohere": "npm:^0.1.0"
-    "@respan/instrumentation-openai": "npm:^1.0.0"
-    "@respan/instrumentation-openrouter": "npm:^0.1.0"
-    "@respan/instrumentation-together-ai": "npm:^0.1.0"
-    "@respan/instrumentation-vertexai": "npm:^0.1.0"
-    "@respan/instrumentation-writer": "npm:^0.1.0"
-    "@respan/respan-sdk": "npm:^1.0.0"
-    "@respan/tracing": "npm:^1.0.0"
-  dependenciesMeta:
-    "@respan/instrumentation-anthropic":
-      optional: true
-    "@respan/instrumentation-aws-bedrock":
-      optional: true
-    "@respan/instrumentation-azure-openai":
-      optional: true
-    "@respan/instrumentation-cohere":
-      optional: true
-    "@respan/instrumentation-openai":
-      optional: true
-    "@respan/instrumentation-openrouter":
-      optional: true
-    "@respan/instrumentation-together-ai":
-      optional: true
-    "@respan/instrumentation-vertexai":
-      optional: true
-    "@respan/instrumentation-writer":
-      optional: true
-  checksum: 10c0/fe483062f727f01d0f283200e29ac33491b1e1db4566962aa308c962318b917791200f53641662cffcb0713ed1fae81f9ed1539fc0ef7e0dc67d46994975981c
-  languageName: node
-  linkType: hard
-
-"@respan/respan@workspace:respan":
+"@respan/respan@npm:^2.5.0, @respan/respan@workspace:respan":
   version: 0.0.0-use.local
   resolution: "@respan/respan@workspace:respan"
   dependencies:

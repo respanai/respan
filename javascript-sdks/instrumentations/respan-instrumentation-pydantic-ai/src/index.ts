@@ -38,6 +38,7 @@ export class PydanticAIInstrumentor {
     this._options = {
       includeNativeSpans: options.includeNativeSpans ?? true,
       includeOpenInferenceSpans: options.includeOpenInferenceSpans ?? true,
+      captureContent: options.captureContent ?? true,
     };
   }
 

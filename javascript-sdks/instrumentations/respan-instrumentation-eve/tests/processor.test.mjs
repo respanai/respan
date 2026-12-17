@@ -316,7 +316,7 @@ test("preserves authored step.started runtime context in canonical metadata", ()
           flags: [true, false],
           nested: { count: 3 },
         },
-        unsafe: { self: "[circular]" },
+        unsafe: { self: "<Circular Object>" },
       },
     },
   });
@@ -1032,4 +1032,46 @@ test("preserves exact native legacy model identifiers without inventing aliases"
     });
     assert.equal(attrs["gen_ai.request.model"], model);
   }
+});
+
+test("bounded serialization guards class instances, getters, cycles, deep nesting, and redacts credentials", () => {
+  class SecretClient {
+    constructor() {
+      this.apiKey = "sk-secret";
+    }
+    get forbiddenGetter() {
+      throw new Error("getter must not be invoked");
+    }
+  }
+  const cyclic = { authorization: "Bearer eve-secret", client: new SecretClient() };
+  cyclic.self = cyclic;
+  let deep = { password: "pw-secret" };
+  for (let i = 0; i < 24; i += 1) deep = { child: deep };
+
+  const attrs = translate("ai.toolCall", {
+    "gen_ai.operation.name": "execute_tool",
+    "ai.toolCall.name": "risky",
+    "ai.toolCall.args": { cyclic, deep, apiKey: "sk-arg-secret" },
+    "ai.toolCall.result": { token: "tok-secret", client: new SecretClient() },
+    "ai.telemetry.metadata.api_key": "sk-meta-secret",
+    "ai.settings.context.client": new SecretClient(),
+    "ai.settings.context.authorization": "Bearer ctx-secret",
+  });
+
+  const raw = JSON.stringify(attrs);
+  for (const s of [
+    "sk-secret",
+    "eve-secret",
+    "pw-secret",
+    "sk-arg-secret",
+    "tok-secret",
+    "sk-meta-secret",
+    "ctx-secret",
+  ]) {
+    assert.ok(!raw.includes(s), `secret leaked: ${s}`);
+  }
+  assert.ok(raw.includes("<SecretClient>"));
+  assert.ok(raw.includes("<Circular Object>"));
+  assert.ok(raw.includes("<Object>"));
+  assert.ok(raw.includes("[REDACTED]"));
 });

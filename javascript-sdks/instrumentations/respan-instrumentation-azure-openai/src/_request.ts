@@ -11,7 +11,11 @@ import {
   ATTR_HTTP_RESPONSE_STATUS_CODE,
 } from "@opentelemetry/semantic-conventions";
 import { ATTR_HTTP_STATUS_CODE } from "@opentelemetry/semantic-conventions/incubating";
-import { RespanSpanAttributes } from "@respan/respan-sdk";
+import {
+  RespanSpanAttributes,
+  isPlainObject,
+  safeJsonStringify,
+} from "@respan/respan-sdk";
 import { SpanAttributes } from "@traceloop/ai-semantic-conventions";
 import { capture, data, guard, refresh, snapshot } from "./_privacy.js";
 import { setRequest, setResult, StreamAccumulator } from "./_translator.js";
@@ -194,7 +198,7 @@ export function observeRequest(
           try {
             span.setAttribute(
               key,
-              JSON.stringify({
+              safeJsonStringify({
                 ...JSON.parse(inherited ?? "{}"),
                 ...JSON.parse(attr.value),
               }),
@@ -393,7 +397,8 @@ function normalize(value: any, legacy: boolean, outputs: boolean): any {
   const responseStatus = data(value, "status");
   if (responseStatus === "failed") out.status = responseStatus;
   if (!outputs) return out;
-  Object.assign(out, snapshot(value));
+  const copied = snapshot(value);
+  if (isPlainObject(copied)) Object.assign(out, copied);
   out.usage = usage(data(value, "usage"));
   if (legacy)
     out.choices = out.choices?.map((choice: any) => ({

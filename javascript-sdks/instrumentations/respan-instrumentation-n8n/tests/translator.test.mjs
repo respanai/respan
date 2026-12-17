@@ -1035,3 +1035,129 @@ test("exporter delegates lifecycle methods and fails open on transformation erro
   assert.equal(capture.flushCalls, 1);
   assert.equal(capture.shutdownCalls, 1);
 });
+
+test("bounded serialization guards class instances, getters, cycles, deep nesting, and redacts nested metadata", () => {
+  class SecretClient {
+    constructor() {
+      this.apiKey = "sk-secret";
+    }
+    get forbiddenGetter() {
+      throw new Error("getter must not be invoked");
+    }
+  }
+  const cyclic = { authorization: "Bearer n8n-secret", client: new SecretClient() };
+  cyclic.self = cyclic;
+  let deep = { password: "pw-secret" };
+  for (let i = 0; i < 24; i += 1) deep = { child: deep };
+
+  const processor = new N8nSpanProcessor();
+  const toolSpan = makeSpan({
+    name: "execute_tool risky",
+    spanId: TOOL_SPAN_ID,
+    scope: "@n8n/agents",
+    attributes: {
+      "gen_ai.operation.name": "execute_tool",
+      "gen_ai.tool.name": "risky",
+      "gen_ai.tool.call.arguments": { cyclic, deep, apiKey: "sk-arg-secret" },
+      "gen_ai.tool.call.result": { token: "tok-secret", client: new SecretClient() },
+      "ai.telemetry.metadata.nested_payload": JSON.stringify({
+        credentials: { apiKey: "sk-nested-meta", authorization: "Bearer meta-auth" },
+        safe: "ok",
+      }),
+      "respan.metadata": JSON.stringify({
+        existing: { client_secret: "existing-secret" },
+      }),
+    },
+  });
+
+  processor.onStart(toolSpan, undefined);
+  processor.onEnd(toolSpan);
+  const { capture } = exportWith(processor, [toolSpan]);
+  const exportedTool = capture.spans[0];
+  const raw = JSON.stringify(exportedTool.attributes);
+
+  for (const s of [
+    "sk-secret",
+    "n8n-secret",
+    "pw-secret",
+    "sk-arg-secret",
+    "tok-secret",
+    "sk-nested-meta",
+    "meta-auth",
+    "existing-secret",
+  ]) {
+    assert.ok(!raw.includes(s), `secret leaked: ${s}`);
+  }
+  assert.ok(raw.includes("<SecretClient>"));
+  assert.ok(raw.includes("<Circular Object>"));
+  assert.ok(raw.includes("<Object>"));
+  assert.ok(raw.includes("[REDACTED]"));
+  assert.equal(metadata(exportedTool).existing.client_secret, "[REDACTED]");
+  assert.equal(metadata(exportedTool).n8n.telemetry.nested_payload.credentials.apiKey, "[REDACTED]");
+  assert.equal(metadata(exportedTool).n8n.telemetry.nested_payload.safe, "ok");
+});
+
+test("trace-content opt-outs cover RESPAN/TRACELOOP env variants and CONTEXT_KEY_ALLOW_TRACE_CONTENT=false", async () => {
+  const { ROOT_CONTEXT } = await import("@opentelemetry/api");
+  const { CONTEXT_KEY_ALLOW_TRACE_CONTENT } = await import("@traceloop/ai-semantic-conventions");
+
+  const makeLlmSpan = (spanId = LLM_SPAN_ID) =>
+    makeSpan({
+      name: "ai.generateText.doGenerate",
+      spanId,
+      scope: "@n8n/agents",
+      attributes: {
+        "ai.operationId": "ai.generateText.doGenerate",
+        "gen_ai.request.model": "gpt-4o-mini",
+        "ai.model.provider": "openai",
+        "ai.prompt.messages": JSON.stringify([{ role: "user", content: "PRIVATE_PROMPT" }]),
+        "ai.response.text": "PRIVATE_COMPLETION",
+        "ai.prompt.tools": JSON.stringify([{ name: "lookup", description: "PRIVATE_TOOL" }]),
+        "ai.usage.inputTokens": 9,
+        "ai.usage.outputTokens": 4,
+      },
+      status: { code: 2, message: "PRIVATE_ERROR" },
+      events: [{ name: "exception", attributes: { "exception.message": "PRIVATE_EXCEPTION" } }],
+    });
+
+  const assertStripped = (exportedSpan) => {
+    const attrs = exportedSpan.attributes;
+    assert.equal(attrs["respan.entity.log_type"], "text");
+    assert.equal(attrs["gen_ai.request.model"], "gpt-4o-mini");
+    assert.equal(attrs["gen_ai.usage.input_tokens"], 9);
+    assert.equal(attrs["gen_ai.usage.output_tokens"], 4);
+    assert.equal(attrs["traceloop.entity.input"], undefined);
+    assert.equal(attrs["traceloop.entity.output"], undefined);
+    assert.equal(attrs["llm.request.functions"], undefined);
+    assert.equal(attrs["gen_ai.prompt.0.content"], undefined);
+    assert.equal(attrs["gen_ai.completion.0.content"], undefined);
+    assert.equal(attrs["error.message"], undefined);
+    assert.deepEqual(exportedSpan.events, []);
+    assert.equal(exportedSpan.status.message, undefined);
+    assert.ok(!JSON.stringify([attrs, exportedSpan.events, exportedSpan.status]).includes("PRIVATE_"));
+  };
+
+  // Context opt-out at onStart survives end and export outside that context
+  const processor = new N8nSpanProcessor();
+  const ctxSpan = makeLlmSpan("1111111111111112");
+  const optedOut = ROOT_CONTEXT.setValue(CONTEXT_KEY_ALLOW_TRACE_CONTENT, false);
+  processor.onStart(ctxSpan, optedOut);
+  processor.onEnd(ctxSpan);
+  assertStripped(exportWith(processor, [ctxSpan]).capture.spans[0]);
+
+  for (const envKey of ["RESPAN_TRACE_CONTENT", "TRACELOOP_TRACE_CONTENT"]) {
+    const previous = process.env[envKey];
+    try {
+      for (const value of ["0", "false", "no", "off", "FALSE"]) {
+        process.env[envKey] = value;
+        const envSpan = makeLlmSpan("1111111111111113");
+        processor.onStart(envSpan, ROOT_CONTEXT);
+        processor.onEnd(envSpan);
+        assertStripped(exportWith(processor, [envSpan]).capture.spans[0]);
+      }
+    } finally {
+      if (previous === undefined) delete process.env[envKey];
+      else process.env[envKey] = previous;
+    }
+  }
+});

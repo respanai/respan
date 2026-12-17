@@ -23,8 +23,17 @@ import {
   type Span,
 } from "@opentelemetry/api";
 import { suppressTracing } from "@opentelemetry/core";
-import { RespanLogType, RespanSpanAttributes } from "@respan/respan-sdk";
-import { CONTEXT_KEY_ALLOW_TRACE_CONTENT, SpanAttributes } from "@traceloop/ai-semantic-conventions";
+import {
+  REDACTED_VALUE,
+  RespanLogType,
+  RespanSpanAttributes,
+  isPlainObject,
+  isSensitiveKey,
+  readDataProperty,
+  safeJsonStringify,
+  shouldCaptureTraceContent,
+} from "@respan/respan-sdk";
+import { SpanAttributes } from "@traceloop/ai-semantic-conventions";
 import {
   ATTR_ACTION_ID,
   ATTR_CACHE_STATUS,
@@ -160,12 +169,10 @@ class Runtime {
   }
 
   contentAllowed(ctx: Context = context.active()): boolean {
-    return (
-      this.captureContent &&
-      process.env.RESPAN_TRACE_CONTENT !== "false" &&
-      process.env.TRACELOOP_TRACE_CONTENT !== "false" &&
-      ctx.getValue(CONTEXT_KEY_ALLOW_TRACE_CONTENT) !== false
-    );
+    return shouldCaptureTraceContent({
+      traceContent: this.captureContent,
+      context: ctx,
+    });
   }
 
   patch(owner: any, key: string, wrap: (original: Fn) => Fn): void {
@@ -338,12 +345,18 @@ class Runtime {
   operationStart(op: Op, args: any[], options: Row | undefined, caller: Context): void {
     const page = options?.page;
     const settings: Row = {};
-    if (options) {
-      for (const [key, value] of Object.entries(options)) {
+    if (isPlainObject(options)) {
+      for (const key of Object.keys(options)) {
+        const value = readDataProperty(options, key);
         if (key === "page" || value === undefined) continue;
-        if (key === "variables") settings.variables = Object.keys(value ?? {});
-        else if (key === "model") settings.model = typeof value?.modelName === "string" ? value.modelName : "client";
-        else settings[key] = jsonable(value);
+        if (key === "variables") {
+          settings.variables = isPlainObject(value) ? Object.keys(value) : [];
+        } else if (key === "model") {
+          const modelName = readDataProperty(value, "modelName");
+          settings.model = typeof modelName === "string" ? modelName : "client";
+        } else {
+          settings[key] = isSensitiveKey(key) && value !== null ? REDACTED_VALUE : jsonable(value);
+        }
       }
     }
     if (!this.contentAllowed(caller)) {
@@ -388,7 +401,7 @@ class Runtime {
         if (shot) output.screenshot = shot;
       }
     }
-    span.setAttribute(SpanAttributes.TRACELOOP_ENTITY_OUTPUT, JSON.stringify(output));
+    span.setAttribute(SpanAttributes.TRACELOOP_ENTITY_OUTPUT, json(output));
   }
 
   usageOnlyChat(op: Op, usage: Row, options: Row | undefined): void {
@@ -459,15 +472,15 @@ class Runtime {
       const prefix = `${SpanAttributes.LLM_PROMPTS}.${index}`;
       span.setAttribute(`${prefix}.role`, message.role);
       span.setAttribute(`${prefix}.content`, contentText(message.content));
-      if (message.tool_calls) span.setAttribute(`${prefix}.tool_calls`, JSON.stringify(message.tool_calls));
+      if (message.tool_calls) span.setAttribute(`${prefix}.tool_calls`, json(message.tool_calls));
     });
     const input: Row = { messages };
     if (params?.responseFormat) input.response_format = jsonable(params.responseFormat);
     if (tools.length) {
       input.tools = tools;
-      span.setAttribute(SpanAttributes.LLM_REQUEST_FUNCTIONS, JSON.stringify(tools));
+      span.setAttribute(SpanAttributes.LLM_REQUEST_FUNCTIONS, json(tools));
     }
-    span.setAttribute(SpanAttributes.TRACELOOP_ENTITY_INPUT, JSON.stringify(input));
+    span.setAttribute(SpanAttributes.TRACELOOP_ENTITY_INPUT, json(input));
   }
 
   llmEnd(span: Span, result: any, parent: Context): void {
@@ -477,8 +490,8 @@ class Runtime {
     const prefix = `${SpanAttributes.LLM_COMPLETIONS}.0`;
     span.setAttribute(`${prefix}.role`, message.role);
     span.setAttribute(`${prefix}.content`, contentText(message.content));
-    if (message.tool_calls) span.setAttribute(`${prefix}.tool_calls`, JSON.stringify(message.tool_calls));
-    span.setAttribute(SpanAttributes.TRACELOOP_ENTITY_OUTPUT, JSON.stringify(message));
+    if (message.tool_calls) span.setAttribute(`${prefix}.tool_calls`, json(message.tool_calls));
+    span.setAttribute(SpanAttributes.TRACELOOP_ENTITY_OUTPUT, json(message));
   }
 
   // -- browser actions -------------------------------------------------------------
@@ -582,7 +595,7 @@ function needleOf(instruction: unknown): string | undefined {
 function findOperation(session: Session, params: any): Op | undefined {
   const ops = [...session.ops];
   if (ops.length <= 1) return ops[0];
-  const prompt = JSON.stringify([params?.systemPrompt, params?.messages]);
+  const prompt = json([params?.systemPrompt, params?.messages]);
   const matches = ops.filter((op) => op.needle && prompt.includes(op.needle));
   return (matches.length ? matches : ops).pop();
 }
@@ -624,7 +637,11 @@ function actionInput(owner: string, method: string, target: any, args: any[]): R
       input.files = jsonable(args[0]);
       break;
     default:
-      input.arguments = args.map((arg) => (arg && typeof arg === "object" && arg.descriptor ? { selector: arg.descriptor.selector } : arg));
+      input.arguments = args.map((arg) => {
+        const desc = readDataProperty(arg, "descriptor");
+        const sel = readDataProperty(desc, "selector");
+        return sel !== undefined ? { selector: sel } : jsonable(arg);
+      });
   }
   if (owner === "context" && method === "setActivePage") input.arguments = [args[0]?.pageId];
   return input;
@@ -672,11 +689,18 @@ function flattenMetadata(span: Span): void {
   } catch {
     return;
   }
-  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return;
+  if (!isPlainObject(parsed)) return;
   for (const [key, value] of Object.entries(parsed as Row)) {
     const flat = `${RespanSpanAttributes.RESPAN_METADATA}.${key}`;
-    if (attributes![flat] === undefined && value !== undefined && value !== null)
-      span.setAttribute(flat, typeof value === "string" || typeof value === "number" || typeof value === "boolean" ? value : JSON.stringify(value));
+    if (attributes![flat] === undefined && value !== undefined && value !== null) {
+      const safeVal = isSensitiveKey(key) ? REDACTED_VALUE : value;
+      span.setAttribute(
+        flat,
+        typeof safeVal === "string" || typeof safeVal === "number" || typeof safeVal === "boolean"
+          ? safeVal
+          : safeJsonStringify(safeVal),
+      );
+    }
   }
   delete attributes![RespanSpanAttributes.RESPAN_METADATA];
 }

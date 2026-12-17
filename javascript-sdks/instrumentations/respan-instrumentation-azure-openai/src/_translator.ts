@@ -6,6 +6,7 @@ import {
   ATTR_GEN_AI_USAGE_OUTPUT_TOKENS,
   ATTR_GEN_AI_USAGE_CACHE_READ_INPUT_TOKENS,
 } from "@opentelemetry/semantic-conventions/incubating";
+import { safeJsonStringify } from "@respan/respan-sdk";
 import { snapshot } from "./_privacy.js";
 import type { Operation } from "./_request.js";
 export function setRequest(
@@ -130,7 +131,7 @@ export function setResult(
 }
 
 function setJSON(span: Span, key: string, value: any): void {
-  if (value !== undefined) span.setAttribute(key, JSON.stringify(value));
+  if (value !== undefined) span.setAttribute(key, safeJsonStringify(value));
 }
 
 function setMessage(
@@ -146,7 +147,7 @@ function setMessage(
       `${prefix}.${index}.content`,
       typeof message.content === "string"
         ? message.content
-        : JSON.stringify(message.content),
+        : safeJsonStringify(message.content),
     );
   }
   if (typeof message.tool_call_id === "string")
@@ -233,7 +234,7 @@ export class StreamAccumulator {
       ) {
         const item = this.value.output[chunk.output_index];
         if (item)
-          (item.content ??= [])[chunk.content_index] = { ...chunk.part };
+          (item.content ??= [])[chunk.content_index] = snapshot(chunk.part);
       } else if (chunk.type === "response.output_text.delta") {
         const item = (this.value.output[chunk.output_index] ??= {
           type: "message",

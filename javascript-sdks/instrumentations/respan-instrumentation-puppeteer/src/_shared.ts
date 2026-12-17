@@ -9,7 +9,13 @@
  */
 import { createRequire } from "node:module";
 import { SpanStatusCode, type Attributes, type Span } from "@opentelemetry/api";
-import { RespanSpanAttributes } from "@respan/respan-sdk";
+import {
+  REDACTED_VALUE,
+  RespanSpanAttributes,
+  isPlainObject,
+  isSensitiveKey,
+  safeJsonStringify,
+} from "@respan/respan-sdk";
 import {
   ERROR_MESSAGE_LIMIT,
   IMAGE_PLACEHOLDER,
@@ -49,12 +55,16 @@ export function flattenMetadata(span: unknown): void {
   } catch {
     return;
   }
-  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return;
+  if (!isPlainObject(parsed)) return;
   for (const [key, value] of Object.entries(parsed as Row)) {
     const flat = `${RespanSpanAttributes.RESPAN_METADATA}.${key}`;
     if (attributes![flat] !== undefined || value === undefined || value === null) continue;
+    const safeValue = isSensitiveKey(key) ? REDACTED_VALUE : value;
     // Written directly: an ended span ignores setAttribute.
-    attributes![flat] = typeof value === "string" || typeof value === "number" || typeof value === "boolean" ? value : JSON.stringify(value);
+    attributes![flat] =
+      typeof safeValue === "string" || typeof safeValue === "number" || typeof safeValue === "boolean"
+        ? safeValue
+        : safeJsonStringify(safeValue);
   }
   delete attributes![RespanSpanAttributes.RESPAN_METADATA];
 }

@@ -625,3 +625,28 @@ test("late native source suppression veto survives later admitted context", asyn
   assert.equal(a["traceloop.entity.output"], undefined);
   await e.done();
 });
+
+test("bounded serialization guards class instances, getters, cycles, deep nesting, and redacts credentials", async () => {
+  const { safeJson, toSerializableValue } = await import("../dist/_helpers.js");
+  class SecretClient {
+    constructor() {
+      this.apiKey = "sk-secret";
+    }
+    get forbiddenGetter() {
+      throw new Error("getter must not be invoked");
+    }
+  }
+  const cyclic = { authorization: "Bearer together-secret", client: new SecretClient() };
+  cyclic.self = cyclic;
+  let deep = { password: "pw-secret" };
+  for (let i = 0; i < 24; i += 1) deep = { child: deep };
+
+  const serialized = safeJson(toSerializableValue({ cyclic, deep, apiKey: "sk-arg-secret" }));
+  for (const s of ["sk-secret", "together-secret", "pw-secret", "sk-arg-secret"]) {
+    assert.ok(!serialized.includes(s), `secret leaked: ${s}`);
+  }
+  assert.ok(serialized.includes("<SecretClient>"));
+  assert.ok(serialized.includes("<Circular Object>"));
+  assert.ok(serialized.includes("<Object>"));
+  assert.ok(serialized.includes("[REDACTED]"));
+});

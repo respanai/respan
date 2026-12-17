@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { execFileSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
 import { createRequire } from "node:module";
 import { context, trace, createContextKey } from "@opentelemetry/api";
 import { suppressTracing } from "@opentelemetry/core";
@@ -606,8 +607,55 @@ test("the actual child sampler can admit a child of a non-sampled parent", async
 test("actual native provider default128 preserves canonical payloads before optional indexed prompts", () => {
   const output = execFileSync(
     process.execPath,
-    [new URL("./_default_budget_worker.mjs", import.meta.url).pathname],
+    [fileURLToPath(new URL("./_default_budget_worker.mjs", import.meta.url))],
     { env: process.env, encoding: "utf8" },
   );
   assert.equal(JSON.parse(output).canonicalPayloads, true);
+});
+
+test("bounded serialization guards class instances, getters, cycles, deep nesting, and redacts credentials", async () => {
+  const { snapshot } = await import("../dist/_privacy.js");
+  const { buildStartAttributes, applySuccessAttributes } = await import("../dist/index.js");
+
+  class SecretClient {
+    constructor() {
+      this.apiKey = "sk-secret";
+    }
+    get forbiddenGetter() {
+      throw new Error("getter must not be invoked");
+    }
+  }
+  const cyclic = { authorization: "Bearer cohere-secret", client: new SecretClient() };
+  cyclic.self = cyclic;
+  let deep = { password: "pw-secret" };
+  for (let i = 0; i < 24; i += 1) deep = { child: deep };
+
+  const snapped = snapshot({ cyclic, deep, apiKey: "sk-snap-secret" });
+  const snappedRaw = JSON.stringify(snapped);
+  for (const s of ["sk-secret", "cohere-secret", "pw-secret", "sk-snap-secret"]) {
+    assert.ok(!snappedRaw.includes(s), `secret leaked: ${s}`);
+  }
+  assert.ok(snappedRaw.includes("<SecretClient>"));
+  assert.ok(snappedRaw.includes("<Circular Object>"));
+  assert.ok(snappedRaw.includes("<Object>"));
+  assert.ok(snappedRaw.includes("[REDACTED]"));
+
+  const startAttrs = buildStartAttributes(
+    { operation: "parse", apiVersion: "v2", streaming: false },
+    { cyclic, deep, apiKey: "sk-req-secret" },
+    true,
+  );
+  const endAttrs = applySuccessAttributes(
+    {},
+    { operation: "parse", apiVersion: "v2", streaming: false },
+    { token: "tok-secret", client: new SecretClient(), cyclic },
+  );
+  const combined = `${JSON.stringify(startAttrs)}\n${JSON.stringify(endAttrs)}`;
+  for (const s of ["sk-secret", "cohere-secret", "pw-secret", "sk-req-secret", "tok-secret"]) {
+    assert.ok(!combined.includes(s), `secret leaked: ${s}`);
+  }
+  assert.ok(combined.includes("<SecretClient>"));
+  assert.ok(combined.includes("<Circular Object>"));
+  assert.ok(combined.includes("<Object>"));
+  assert.ok(combined.includes("[REDACTED]"));
 });
