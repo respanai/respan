@@ -21,16 +21,19 @@ import base64
 import binascii
 import dataclasses
 import enum
+import inspect
 import io
 import json
 import logging
 import math
 import traceback
-from collections.abc import Callable, Iterator, Mapping, Sequence
+import types
+from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager, nullcontext
 from contextvars import ContextVar
 from datetime import date, datetime
 from functools import cache, partial
+from itertools import islice
 from typing import Any, Optional
 from urllib.parse import quote, quote_plus
 
@@ -69,6 +72,18 @@ SCREENSHOT_JPEG_QUALITY = 70
 DATA_URL_PREFIX = "data:"
 PATCH_MARKER = "__respan_patched__"
 JSON_MAX_DEPTH = 32
+JSON_MAX_ITEMS = 16_384
+JSON_MAX_STRING_BYTES = 65_536
+
+_CALLABLE_MEMBER_TYPES = (
+    types.FunctionType,
+    types.MethodType,
+    types.BuiltinFunctionType,
+    types.MethodDescriptorType,
+    types.WrapperDescriptorType,
+    classmethod,
+    staticmethod,
+)
 
 _GROUPING_ATTRIBUTES = (RESPAN_THREADS_ID, RESPAN_SESSION_ID, RESPAN_TRACE_GROUP_ID)
 # Chat spans carry llm.request.type instead of a span kind.
@@ -160,8 +175,15 @@ def set_error(
     mask: Callable[[str], str] = str,
 ) -> None:
     """ERROR status whose description is what Respan shows as the error message."""
-    if with_message and (message := mask(str(detail or "")).strip()):
-        summary = f"{summary}: {message[:ERROR_MESSAGE_LIMIT]}"
+    if with_message:
+        if detail is None:
+            raw_detail = ""
+        elif isinstance(detail, (str, BaseException)):
+            raw_detail = str(detail)
+        else:
+            raw_detail = type(detail).__name__
+        if message := mask(raw_detail).strip():
+            summary = f"{summary}: {message[:ERROR_MESSAGE_LIMIT]}"
     span.set_status(Status(StatusCode.ERROR, summary))
 
 
@@ -277,43 +299,179 @@ def compact_image_data_url(
     return compact if len(compact) < len(data_url) else data_url
 
 
-def jsonable(value: Any, *, depth: int = 0) -> Any:
+def _safe_type_name(value: Any) -> str:
+    return type.__dict__["__name__"].__get__(type(value))
+
+
+def _safe_bound_method(value: Any, name: str) -> Any:
+    try:
+        static_attr = inspect.getattr_static(value, name, None)
+    except Exception:
+        return None
+    if static_attr is None or not isinstance(static_attr, _CALLABLE_MEMBER_TYPES):
+        return None
+    try:
+        method = getattr(value, name, None)
+    except Exception:
+        return None
+    return method if callable(method) else None
+
+
+def _truncate_utf8(value: str, max_bytes: int = JSON_MAX_STRING_BYTES) -> str:
+    if max_bytes <= 0:
+        return ""
+    encoded = value.encode("utf-8")
+    if len(encoded) <= max_bytes:
+        return value
+    suffix = "...[truncated]"
+    suffix_bytes = len(suffix.encode("utf-8"))
+    if max_bytes <= suffix_bytes:
+        return encoded[:max_bytes].decode("utf-8", errors="ignore")
+    return encoded[: max_bytes - suffix_bytes].decode("utf-8", errors="ignore") + suffix
+
+
+def _safe_key_text(key: Any) -> str:
+    if isinstance(key, enum.Enum):
+        return _safe_key_text(key.value)
+    if isinstance(key, str):
+        return _truncate_utf8(key)
+    if key is None or isinstance(key, (bool, int)):
+        return str(key)
+    if isinstance(key, float):
+        return str(key) if math.isfinite(key) else str(key)
+    return f"<{_safe_type_name(key)}>"
+
+
+def jsonable(
+    value: Any,
+    *,
+    depth: int = 0,
+    seen: set[int] | None = None,
+    max_depth: int = JSON_MAX_DEPTH,
+    max_items: int = JSON_MAX_ITEMS,
+) -> Any:
     """A JSON-safe copy: pydantic models and dataclasses are dumped, bytes summarised.
 
     Unknown objects become ``{"type": <class name>}`` instead of ``str()`` or
     ``__dict__``: framework objects (browser sessions, clients) are large and
     can hold credentials.
     """
-    if value is None or isinstance(value, (bool, int, str)):
+    if value is None or isinstance(value, (bool, int)):
         return value
+    if isinstance(value, str):
+        return _truncate_utf8(value)
     if isinstance(value, enum.Enum):
-        return jsonable(value.value, depth=depth)
+        return jsonable(
+            value.value,
+            depth=depth,
+            seen=seen,
+            max_depth=max_depth,
+            max_items=max_items,
+        )
     if isinstance(value, float):
         return value if math.isfinite(value) else str(value)
     if isinstance(value, (datetime, date)):
         return value.isoformat()
-    if isinstance(value, (bytes, bytearray)):
+    if isinstance(value, (bytes, bytearray, memoryview)):
         return {"type": "bytes", "length": len(value)}
-    if depth >= JSON_MAX_DEPTH:
-        return {"type": type(value).__name__, "truncated": True}
-    dump = getattr(value, "model_dump", None)
-    if callable(dump):
-        try:
-            return jsonable(dump(mode="json", exclude_none=True), depth=depth + 1)
-        except Exception:  # telemetry must fail open
-            return {"type": type(value).__name__, "serialization_error": True}
-    if dataclasses.is_dataclass(value) and not isinstance(value, type):
-        fields = {f.name: getattr(value, f.name) for f in dataclasses.fields(value)}
-        return jsonable({k: v for k, v in fields.items() if v is not None}, depth=depth + 1)
-    if isinstance(value, Mapping):
-        return {str(k): jsonable(v, depth=depth + 1) for k, v in value.items()}
-    if isinstance(value, Sequence):
-        return [jsonable(v, depth=depth + 1) for v in value]
-    return {"type": type(value).__name__}
+    if depth >= max(0, max_depth):
+        return {"type": _safe_type_name(value), "truncated": True}
+
+    active_seen = seen if seen is not None else set()
+    obj_id = id(value)
+    if obj_id in active_seen:
+        return {"type": _safe_type_name(value), "circular": True}
+
+    active_seen.add(obj_id)
+    try:
+        if not isinstance(value, type):
+            dump = _safe_bound_method(value, "model_dump")
+            if dump is not None:
+                try:
+                    dumped = dump(mode="json", exclude_none=True)
+                except Exception:  # telemetry must fail open
+                    return {"type": _safe_type_name(value), "serialization_error": True}
+                return jsonable(
+                    dumped,
+                    depth=depth + 1,
+                    seen=active_seen,
+                    max_depth=max_depth,
+                    max_items=max_items,
+                )
+            if dataclasses.is_dataclass(value):
+                dc_fields: dict[str, Any] = {}
+                for index, field in enumerate(dataclasses.fields(value)):
+                    if index >= max(0, max_items):
+                        dc_fields["__truncated_items__"] = True
+                        break
+                    try:
+                        field_val = getattr(value, field.name)
+                    except Exception:
+                        dc_fields[field.name] = {"type": _safe_type_name(value), "serialization_error": True}
+                        continue
+                    if field_val is not None:
+                        dc_fields[field.name] = field_val
+                return jsonable(
+                    dc_fields,
+                    depth=depth + 1,
+                    seen=active_seen,
+                    max_depth=max_depth,
+                    max_items=max_items,
+                )
+        if isinstance(value, dict):
+            bound = max(0, max_items)
+            result: dict[str, Any] = {}
+            truncated = False
+            for index, (k, v) in enumerate(islice(dict.items(value), bound + 1)):
+                if index >= bound:
+                    truncated = True
+                    break
+                result[_safe_key_text(k)] = jsonable(
+                    v,
+                    depth=depth + 1,
+                    seen=active_seen,
+                    max_depth=max_depth,
+                    max_items=max_items,
+                )
+            if truncated:
+                result["__truncated_items__"] = True
+            return result
+        if isinstance(value, (list, tuple, set, frozenset)):
+            if isinstance(value, list):
+                iterator = list.__iter__(value)
+            elif isinstance(value, tuple):
+                iterator = tuple.__iter__(value)
+            elif isinstance(value, set):
+                iterator = set.__iter__(value)
+            else:
+                iterator = frozenset.__iter__(value)
+            bound = max(0, max_items)
+            items: list[Any] = []
+            truncated = False
+            for index, item in enumerate(islice(iterator, bound + 1)):
+                if index >= bound:
+                    truncated = True
+                    break
+                items.append(
+                    jsonable(
+                        item,
+                        depth=depth + 1,
+                        seen=active_seen,
+                        max_depth=max_depth,
+                        max_items=max_items,
+                    )
+                )
+            if truncated:
+                items.append({"type": "truncated", "max_items": bound})
+            return items
+    finally:
+        active_seen.discard(obj_id)
+
+    return {"type": _safe_type_name(value)}
 
 
 def json_string(value: Any) -> str:
-    return json.dumps(jsonable(value), ensure_ascii=False, default=str)
+    return json.dumps(jsonable(value), ensure_ascii=False)
 
 
 @cache

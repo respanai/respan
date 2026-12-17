@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import math
 from collections.abc import Mapping, Sequence
 from typing import Any
 
@@ -103,40 +104,119 @@ def _is_sensitive_key(key: Any) -> bool:
     return any(fragment in normalized for fragment in _SENSITIVE_KEY_FRAGMENTS)
 
 
-def _redact_sensitive(value: Any, seen: set[int] | None = None) -> Any:
-    seen = seen or set()
+def _bounded_fallback(
+    value: Any,
+    *,
+    seen: set[int] | None = None,
+    depth: int = 0,
+    max_depth: int = 32,
+    max_items: int = 16_384,
+) -> Any:
+    if value is None or isinstance(value, bool):
+        return value
+    if isinstance(value, (str, int)):
+        return value
+    if isinstance(value, float):
+        return value if math.isfinite(value) else str(value)
+    if isinstance(value, (bytes, bytearray, memoryview)):
+        return f"<{type(value).__name__}: {len(value)} bytes>"
+    if depth >= max_depth:
+        return f"<{type(value).__name__}>"
+
+    active_seen = set() if seen is None else seen
+    identity = id(value)
+    if identity in active_seen:
+        return "[Circular]"
+    active_seen.add(identity)
+    try:
+        if isinstance(value, Mapping):
+            result: dict[str, Any] = {}
+            for index, (key, nested) in enumerate(value.items()):
+                if index >= max_items:
+                    result["__truncated_items__"] = True
+                    break
+                key_name = key if isinstance(key, str) else f"<{type(key).__name__}>"
+                result[key_name] = (
+                    _REDACTED
+                    if _is_sensitive_key(key)
+                    else _bounded_fallback(
+                        nested,
+                        seen=active_seen,
+                        depth=depth + 1,
+                        max_depth=max_depth,
+                        max_items=max_items,
+                    )
+                )
+            return result
+        if isinstance(value, (list, tuple, set, frozenset)):
+            items: list[Any] = []
+            for index, nested in enumerate(value):
+                if index >= max_items:
+                    items.append(f"<... truncated at {max_items} items>")
+                    break
+                items.append(
+                    _bounded_fallback(
+                        nested,
+                        seen=active_seen,
+                        depth=depth + 1,
+                        max_depth=max_depth,
+                        max_items=max_items,
+                    )
+                )
+            return items
+        return f"<{type(value).__name__}>"
+    finally:
+        active_seen.discard(identity)
+
+
+def _redact_sensitive(value: Any, seen: set[int] | None = None, *, depth: int = 0) -> Any:
+    if value is None or isinstance(value, (bool, int, float, str)):
+        return value
+    if depth >= 32:
+        return f"<{type(value).__name__}>"
+    active_seen = set() if seen is None else seen
     if isinstance(value, Mapping):
         identity = id(value)
-        if identity in seen:
+        if identity in active_seen:
             return "[Circular]"
-        seen.add(identity)
-        return {
-            str(key): (
-                _REDACTED if _is_sensitive_key(key) else _redact_sensitive(nested, seen)
-            )
-            for key, nested in value.items()
-        }
-    if isinstance(value, (list, tuple, set)):
+        active_seen.add(identity)
+        try:
+            return {
+                (key if isinstance(key, str) else f"<{type(key).__name__}>"): (
+                    _REDACTED
+                    if _is_sensitive_key(key)
+                    else _redact_sensitive(nested, active_seen, depth=depth + 1)
+                )
+                for key, nested in value.items()
+            }
+        finally:
+            active_seen.discard(identity)
+    if isinstance(value, (list, tuple, set, frozenset)):
         identity = id(value)
-        if identity in seen:
+        if identity in active_seen:
             return "[Circular]"
-        seen.add(identity)
-        return [_redact_sensitive(nested, seen) for nested in value]
-    return value
+        active_seen.add(identity)
+        try:
+            return [_redact_sensitive(nested, active_seen, depth=depth + 1) for nested in value]
+        finally:
+            active_seen.discard(identity)
+    return f"<{type(value).__name__}>"
 
 
 def safe_json(value: Any) -> str:
     """Serialize arbitrary Dify values into an OTEL-safe JSON string."""
     try:
-        serialized = serialize_value(value=value)
-        return json.dumps(
-            _redact_sensitive(serialized), default=str, separators=(",", ":")
-        )
+        from respan_sdk.utils import serialization as sdk_serialization
+
+        if getattr(sdk_serialization, "_BOUNDED_SERIALIZATION", False):
+            serialized = sdk_serialization.serialize_value(value=value)
+        else:
+            serialized = _bounded_fallback(value)
+        return json.dumps(_redact_sensitive(serialized), separators=(",", ":"))
     except Exception:  # noqa: BLE001 -- arbitrary vendor values may fail serialization
         try:
             return json.dumps(
-                _redact_sensitive(value),
-                default=lambda _: "[Unserializable]",
+                _bounded_fallback(value),
                 separators=(",", ":"),
             )
         except Exception:  # noqa: BLE001 -- never leak or break on vendor values

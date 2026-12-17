@@ -66,7 +66,9 @@ def known_get(value, name):
     return None
 
 
-def native_json(value, seen=None):
+def native_json(value, seen=None, *, depth=0):
+    if depth >= 64:
+        return {"type": safe_type_name(value), "truncated": True}
     kind = type(value)
     if any(kind is cls for cls in (dict, list, tuple)):
         active = seen if seen is not None else set()
@@ -75,8 +77,11 @@ def native_json(value, seen=None):
         active.add(id(value))
         try:
             if kind is dict:
-                return {safe_text(k): native_json(v, active) for k, v in value.items()}
-            return [native_json(item, active) for item in value]
+                return {
+                    safe_text(k): native_json(v, active, depth=depth + 1)
+                    for k, v in value.items()
+                }
+            return [native_json(item, active, depth=depth + 1) for item in value]
         finally:
             active.discard(id(value))
     if kind is array:

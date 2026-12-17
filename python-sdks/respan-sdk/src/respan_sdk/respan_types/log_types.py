@@ -253,14 +253,20 @@ class RespanLogParams(PreprocessLogDataMixin, RespanBaseModel):
 
     @field_validator("input", mode="before")
     def stringify_input(cls, v):
-        if isinstance(v, list) or isinstance(v, dict):
-            return json.dumps(v, default=str)
-        return str(v)
+        from respan_sdk.utils.serialization import serialize_value
+
+        if isinstance(v, (list, dict)):
+            return json.dumps(serialize_value(v))
+        if isinstance(v, str):
+            return serialize_value(v)
+        return str(serialize_value(v))
 
     @field_validator("embedding", mode="before")
     def stringify_embedding(cls, v):
+        from respan_sdk.utils.serialization import serialize_value
+
         if isinstance(v, list):
-            return json.dumps(v, default=str)
+            return json.dumps(serialize_value(v))
         return v
 
     @field_validator("metadata", "properties", mode="before")

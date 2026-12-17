@@ -25,6 +25,21 @@ from ._types import Instrumentation
 logger = logging.getLogger(__name__)
 
 
+def _safe_json_dumps(value: Any) -> str:
+    try:
+        from respan_tracing.utils.serialization import safe_json_dumps
+
+        return safe_json_dumps(value)
+    except ImportError:
+        from respan_sdk.utils import serialization as respan_sdk_serialization
+
+        if getattr(respan_sdk_serialization, "_BOUNDED_SERIALIZATION", False):
+            return json.dumps(respan_sdk_serialization.serialize_value(value=value))
+        return json.dumps(
+            value if isinstance(value, (str, int, float, bool)) or value is None else f"<{type(value).__name__}>"
+        )
+
+
 class Respan:
     """Unified entry point for Respan tracing and instrumentation plugins.
 
@@ -328,8 +343,8 @@ class Respan:
                     "gen_ai.request.model": model,
                     "gen_ai.usage.prompt_tokens": usage.get("prompt_tokens", 0),
                     "gen_ai.usage.completion_tokens": usage.get("completion_tokens", 0),
-                    "traceloop.entity.input": json.dumps(messages, default=str),
-                    "traceloop.entity.output": json.dumps(output, default=str),
+                    "traceloop.entity.input": _safe_json_dumps(messages),
+                    "traceloop.entity.output": _safe_json_dumps(output),
                     "traceloop.entity.path": "batch_results",
                     "traceloop.span.kind": "task",
                     "respan.entity.log_type": "chat",

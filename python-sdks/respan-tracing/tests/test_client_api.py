@@ -157,6 +157,30 @@ def test_module_level_get_client():
     assert isinstance(client, RespanClient)
 
 
+def test_client_error_logs_do_not_dump_raw_attribute_values(caplog, capsys, monkeypatch):
+    from respan_tracing.core.client import logger as client_logger
+
+    class SecretValue:
+        def __str__(self):
+            return "sk-secret-value-must-not-appear"
+
+    client = RespanClient()
+    fake_span = MagicMock()
+    fake_span.set_attribute.side_effect = TypeError("invalid attribute type")
+    if client_logger.parent is not None:
+        monkeypatch.setattr(client_logger.parent, "propagate", True)
+    with caplog.at_level("WARNING", logger=client_logger.name):
+        with patch.object(client, "get_current_span", return_value=fake_span):
+            client.update_current_span(attributes={"api_key": SecretValue()})
+        with patch("respan_tracing.core.client.context_api.set_value", side_effect=RuntimeError("boom")):
+            client.set_context_value("secret_key", SecretValue())
+
+    output = caplog.text + capsys.readouterr().err
+    assert "sk-secret-value-must-not-appear" not in output
+    assert "api_key" in output
+    assert "secret_key" in output
+
+
 if __name__ == "__main__":
     # Run a simple test
     test = TestRespanClient()

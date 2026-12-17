@@ -311,7 +311,13 @@ def _redact_url(value: str) -> str:
     )
 
 
-def _safe_json_value(value: Any, *, depth: int = 0, budget: Any = None) -> Any:
+def _safe_json_value(
+    value: Any,
+    *,
+    depth: int = 0,
+    budget: Any = None,
+    seen: set[int] | None = None,
+) -> Any:
     if depth > 40:
         return None
     if value is None or type(value) in (bool, int):
@@ -320,17 +326,37 @@ def _safe_json_value(value: Any, *, depth: int = 0, budget: Any = None) -> Any:
         return value if math.isfinite(value) else None
     if isinstance(value, str):
         return _redact_text(value, limit=len(value.encode("utf-8")) + 100)
-    if type(value) is dict:
-        return {
-            key: "[REDACTED]"
-            if _is_sensitive_key(key)
-            else _safe_json_value(item, depth=depth + 1)
-            for key, item in value.items()
-            if isinstance(key, str)
-        }
-    if type(value) in (list, tuple):
-        return [_safe_json_value(item, depth=depth + 1) for item in value]
-    return None
+    if type(value) not in (dict, list, tuple):
+        return None
+    active_seen = set() if seen is None else seen
+    obj_id = id(value)
+    if obj_id in active_seen:
+        return "<cycle>"
+    active_seen.add(obj_id)
+    try:
+        if type(value) is dict:
+            result: dict[str, Any] = {}
+            for index, (key, item) in enumerate(value.items()):
+                if index >= 16_384:
+                    result["__truncated_items__"] = True
+                    break
+                if not isinstance(key, str):
+                    continue
+                result[key] = (
+                    "[REDACTED]"
+                    if _is_sensitive_key(key)
+                    else _safe_json_value(item, depth=depth + 1, seen=active_seen)
+                )
+            return result
+        items = [
+            _safe_json_value(item, depth=depth + 1, seen=active_seen)
+            for item in value[:16_384]
+        ]
+        if len(value) > 16_384:
+            items.append("<... truncated at 16384 items>")
+        return items
+    finally:
+        active_seen.discard(obj_id)
 
 
 @lru_cache(maxsize=1)

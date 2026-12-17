@@ -15,6 +15,7 @@ from opentelemetry.sdk.trace.export import SpanExportResult
 from opentelemetry.sdk.trace import ReadableSpan
 from opentelemetry.trace import StatusCode
 
+from respan_tracing.utils.serialization import safe_json_dumps
 from respan_sdk.constants import RESPAN_DOGFOOD_HEADER
 from respan_sdk.utils.data_processing.id_processing import format_trace_id, format_span_id
 from respan_sdk.constants.otlp_constants import (
@@ -309,15 +310,13 @@ def _build_claude_agent_final_chat_span(
         SpanAttributes.TRACELOOP_ENTITY_NAME: _ASSISTANT_MESSAGE_SPAN_NAME,
         f"{SpanAttributes.LLM_COMPLETIONS}.0.role": "assistant",
         f"{SpanAttributes.LLM_COMPLETIONS}.0.content": completion_text,
-        SpanAttributes.TRACELOOP_ENTITY_OUTPUT: json.dumps(
+        SpanAttributes.TRACELOOP_ENTITY_OUTPUT: safe_json_dumps(
             primary_completion_message,
-            default=str,
         ),
     }
     if isinstance(tool_calls, list) and tool_calls:
-        child_attributes[_COMPLETION_TOOL_CALLS_ATTR] = json.dumps(
+        child_attributes[_COMPLETION_TOOL_CALLS_ATTR] = safe_json_dumps(
             tool_calls,
-            default=str,
         )
 
     input_value = attrs.get(SpanAttributes.TRACELOOP_ENTITY_INPUT)
@@ -1249,7 +1248,11 @@ def _get_resource_key(span: ReadableSpan) -> str:
     if not resource or not resource.attributes:
         return ""
     # Sort for deterministic keys
-    return json.dumps(dict(sorted(resource.attributes.items())), sort_keys=True, default=str)
+    return safe_json_dumps(
+        dict(sorted(resource.attributes.items())),
+        sort_keys=True,
+        redact_secrets=False,
+    )
 
 
 def _get_scope_key(span: ReadableSpan) -> str:
@@ -1446,7 +1449,7 @@ class RespanSpanExporter:
         try:
             response = self._session.post(
                 url=self._traces_url,
-                data=json.dumps(payload, default=str),
+                data=safe_json_dumps(payload, redact_secrets=False),
                 timeout=self.timeout,
             )
             if response.status_code < 400:

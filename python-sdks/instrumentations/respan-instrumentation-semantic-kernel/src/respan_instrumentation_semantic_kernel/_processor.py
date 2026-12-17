@@ -504,9 +504,12 @@ def _prompt_result_content(result: Any) -> str | None:
     )
     if match is None:
         return None
+    literal = match.group("literal")
+    if len(literal) > 65_536:
+        return None
     try:
-        value = literal_eval(match.group("literal"))
-    except (SyntaxError, ValueError):
+        value = literal_eval(literal)
+    except (SyntaxError, ValueError, RecursionError, MemoryError):
         return None
     return redact_text(value) if isinstance(value, str) else None
 

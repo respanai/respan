@@ -60,7 +60,7 @@ def data(
             else:
                 return text(
                     json.dumps(
-                        data(parsed, complete=complete, depth=depth + 1),
+                        data(parsed, complete=complete, depth=depth + 1, seen=seen),
                         ensure_ascii=False,
                         separators=(",", ":"),
                     ),
@@ -74,7 +74,7 @@ def data(
         return "[CYCLE]"
     seen = {*seen, id(value)}
     if isinstance(value, BaseModel):
-        value = vars(value)
+        value = object.__getattribute__(value, "__dict__")
     elif is_dataclass(value) and not isinstance(value, type):
         value = {
             field.name: object.__getattribute__(value, field.name)
@@ -123,7 +123,7 @@ def _contains_vector(value: Any, seen: set[int] | None = None) -> bool:
         return False
     seen = {*seen, id(value)}
     if isinstance(value, BaseModel):
-        value = vars(value)
+        value = object.__getattribute__(value, "__dict__")
     if isinstance(value, (list, tuple)):
         if len(value) > 50 and all(
             isinstance(v, (int, float)) and not isinstance(v, bool) for v in value

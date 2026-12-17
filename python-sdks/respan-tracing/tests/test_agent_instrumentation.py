@@ -150,3 +150,58 @@ def test_suppress_provider_llm_spans_sets_the_otel_suppression_key():
     with suppress_provider_llm_spans():
         assert context.get_value(SUPPRESS_LANGUAGE_MODEL_INSTRUMENTATION_KEY) is True
     assert context.get_value(SUPPRESS_LANGUAGE_MODEL_INSTRUMENTATION_KEY) is None
+
+
+def test_jsonable_and_json_string_bound_cycles_depth_and_hostile_clients():
+    import json
+    from collections.abc import Mapping
+    from respan_tracing.utils.agent_instrumentation import json_string, jsonable
+
+    class HostileClient:
+        def __init__(self):
+            self.api_key = "sk-secret-agent-key"
+
+        @property
+        def model_dump(self):
+            raise AssertionError("descriptor model_dump must not run")
+
+        def __str__(self):
+            raise AssertionError("__str__ must not run on unknown objects")
+
+    class SecretMapping(Mapping):
+        def __getitem__(self, k):
+            return "sk-secret-mapping"
+
+        def __iter__(self):
+            return iter(["api_key"])
+
+        def __len__(self):
+            return 1
+
+    cyclic_dict = {"name": "root"}
+    cyclic_dict["self"] = cyclic_dict
+    cyclic_list = [1]
+    cyclic_list.append(cyclic_list)
+
+    deep = "leaf"
+    for _ in range(40):
+        deep = {"child": deep}
+
+    encoded = json_string(
+        {
+            "client": HostileClient(),
+            "mapping": SecretMapping(),
+            "cyclic_dict": cyclic_dict,
+            "cyclic_list": cyclic_list,
+            "deep": deep,
+        }
+    )
+    decoded = json.loads(encoded)
+    assert decoded["client"] == {"type": "HostileClient"}
+    assert decoded["mapping"] == {"type": "SecretMapping"}
+    assert decoded["cyclic_dict"]["self"] == {"type": "dict", "circular": True}
+    assert decoded["cyclic_list"][1] == {"type": "list", "circular": True}
+    assert "truncated" in encoded
+    assert "sk-secret-agent-key" not in encoded
+    assert "sk-secret-mapping" not in encoded
+    assert jsonable(deep, max_depth=2) == {"child": {"child": {"type": "dict", "truncated": True}}}

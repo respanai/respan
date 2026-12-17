@@ -1120,3 +1120,12 @@ def test_sensitive_long_keys_are_classified_before_display_truncation():
             preserve_large_vectors=preserve_vectors,
         )
         assert "long-key-secret" not in encoded
+
+
+def test_redact_json_value_bounds_cycles():
+    cyclic_dict = {"api_key": "sk-secret-helicone"}
+    cyclic_dict["self"] = cyclic_dict
+    redacted = _serialization._redact_json_value(cyclic_dict, depth=0)
+    assert redacted["api_key"] == "<redacted>"
+    assert redacted["self"] == {"type": "dict", "circular": True}
+    assert "sk-secret-helicone" not in json.dumps(redacted)

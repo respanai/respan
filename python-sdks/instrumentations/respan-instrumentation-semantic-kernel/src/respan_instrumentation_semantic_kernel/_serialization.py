@@ -30,7 +30,7 @@ def redact_text(value: str, *, limit: int = 4_000) -> str:
     return encoded[: limit - 16].decode("utf-8", errors="ignore") + "...[truncated]"
 
 
-def jsonable(value: Any, *, depth: int = 0) -> Any:
+def jsonable(value: Any, *, depth: int = 0, seen: set[int] | None = None) -> Any:
     if value is None or isinstance(value, bool | int):
         return value
     if isinstance(value, float):
@@ -41,28 +41,37 @@ def jsonable(value: Any, *, depth: int = 0) -> Any:
         return {"type": "bytes", "length": len(value)}
     if depth >= MAX_DEPTH:
         return {"type": type(value).__name__, "truncated": True}
-    if isinstance(value, Mapping):
-        result: dict[str, Any] = {}
-        for index, (key, item) in enumerate(value.items()):
-            if index >= MAX_ITEMS:
-                result["__truncated__"] = True
-                break
-            key_text = key if isinstance(key, str) else f"<{type(key).__name__}>"
-            result[redact_text(key_text, limit=128)] = (
-                "[REDACTED]"
-                if _SENSITIVE_KEY.search(key_text)
-                else jsonable(item, depth=depth + 1)
-            )
-        return result
-    if isinstance(value, Sequence) and not isinstance(value, str | bytes | bytearray):
-        result = []
-        for index, item in enumerate(value):
-            if index >= MAX_ITEMS:
-                result.append({"truncated": True})
-                break
-            result.append(jsonable(item, depth=depth + 1))
-        return result
-    return {"type": type(value).__name__}
+
+    active_seen = set() if seen is None else seen
+    obj_id = id(value)
+    if obj_id in active_seen:
+        return {"type": type(value).__name__, "circular": True}
+    active_seen.add(obj_id)
+    try:
+        if isinstance(value, Mapping):
+            result: dict[str, Any] = {}
+            for index, (key, item) in enumerate(value.items()):
+                if index >= MAX_ITEMS:
+                    result["__truncated__"] = True
+                    break
+                key_text = key if isinstance(key, str) else f"<{type(key).__name__}>"
+                result[redact_text(key_text, limit=128)] = (
+                    "[REDACTED]"
+                    if _SENSITIVE_KEY.search(key_text)
+                    else jsonable(item, depth=depth + 1, seen=active_seen)
+                )
+            return result
+        if isinstance(value, Sequence) and not isinstance(value, str | bytes | bytearray):
+            result_list = []
+            for index, item in enumerate(value):
+                if index >= MAX_ITEMS:
+                    result_list.append({"truncated": True})
+                    break
+                result_list.append(jsonable(item, depth=depth + 1, seen=active_seen))
+            return result_list
+        return {"type": type(value).__name__}
+    finally:
+        active_seen.discard(obj_id)
 
 
 def json_string(value: Any) -> str | None:

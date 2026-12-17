@@ -10,6 +10,9 @@ from typing import Any
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 REDACTED = "[REDACTED]"
+MAX_DEPTH = 128
+MAX_ITEMS = 16_384
+MAX_TEXT_BYTES = 65_536
 _SECRET = re.compile(
     r"(?i)(api[_-]?key|authorization|password|secret|access[_-]?token|session[_-]?token|token|credentials?|private[_-]?key|cookie)$"
 )
@@ -22,35 +25,56 @@ _ASSIGN = re.compile(
 _URL = re.compile(r"https?://[^\s\"'<>]+")
 
 
-def redact_text(value: str) -> str:
-    if value.lstrip().startswith(("{", "[")):
+def _truncate_utf8(value: str, limit: int = MAX_TEXT_BYTES) -> str:
+    encoded = value.encode("utf-8")
+    if len(encoded) <= limit:
+        return value
+    suffix = "...[truncated]"
+    return encoded[: max(0, limit - len(suffix))].decode("utf-8", errors="ignore") + suffix
+
+
+def redact_text(
+    value: str,
+    *,
+    depth: int = 0,
+    seen: set[int] | None = None,
+) -> str:
+    if depth < MAX_DEPTH and value.lstrip().startswith(("{", "[")):
         try:
             parsed = json.loads(value)
         except (ValueError, TypeError):
             pass
         else:
-            converted = json_value(parsed)
+            converted = json_value(parsed, depth=depth + 1, seen=seen)
             if converted == parsed:
-                return value
-            return json.dumps(
-                converted,
-                ensure_ascii=False,
-                separators=(",", ":"),
-                allow_nan=False,
+                return _truncate_utf8(value)
+            return _truncate_utf8(
+                json.dumps(
+                    converted,
+                    ensure_ascii=False,
+                    separators=(",", ":"),
+                    allow_nan=False,
+                )
             )
+
+    def _scrub_pairs(segment: str) -> str:
+        if "=" not in segment:
+            return segment
+        return urlencode(
+            [
+                (key, REDACTED if _SECRET.search(key) else item)
+                for key, item in parse_qsl(segment, keep_blank_values=True)
+            ]
+        )
 
     def url(match: re.Match[str]) -> str:
         try:
             parsed = urlsplit(match.group())
             host = parsed.netloc.rsplit("@", 1)[-1]
-            query = urlencode(
-                [
-                    (key, REDACTED if _SECRET.search(key) else item)
-                    for key, item in parse_qsl(parsed.query, keep_blank_values=True)
-                ]
-            )
+            query = _scrub_pairs(parsed.query)
+            fragment = _scrub_pairs(parsed.fragment) if "=" in parsed.fragment else parsed.fragment
             return urlunsplit(
-                (parsed.scheme, host, parsed.path, query, parsed.fragment)
+                (parsed.scheme, host, parsed.path, query, fragment)
             )
         except ValueError:
             return REDACTED
@@ -74,7 +98,7 @@ def redact_text(value: str) -> str:
         )
         return match.group(1) + match.group(2) + replacement
 
-    return _ASSIGN.sub(assignment, value)
+    return _truncate_utf8(_ASSIGN.sub(assignment, value))
 
 
 def native_storage(value: Any, base: type) -> dict | None:
@@ -212,6 +236,7 @@ def _schema(data):
 def json_value(
     value: Any,
     *,
+    depth: int = 0,
     seen: set[int] | None = None,
     schema_names: bool = False,
     schema: bool = False,
@@ -222,7 +247,9 @@ def json_value(
     if type(value) is float:
         return value if math.isfinite(value) else None
     if type(value) is str:
-        return redact_text(value)
+        return redact_text(value, depth=depth, seen=seen)
+    if depth >= MAX_DEPTH:
+        return None
     from datetime import date, datetime, timezone
     from zoneinfo import ZoneInfo
 
@@ -235,7 +262,7 @@ def json_value(
         return None
     if type(value) is bytes:
         try:
-            return redact_text(bytes.decode(value, "utf-8"))
+            return redact_text(bytes.decode(value, "utf-8"), depth=depth, seen=seen)
         except UnicodeDecodeError:
             return {"bytes_hex": bytes.hex(value)}
     initialize_native_types()
@@ -243,12 +270,14 @@ def json_value(
         from google.protobuf.json_format import MessageToDict
 
         return json_value(
-            MessageToDict(value, preserving_proto_field_name=True), seen=seen
+            MessageToDict(value, preserving_proto_field_name=True),
+            depth=depth + 1,
+            seen=seen,
         )
     for base in _ENUM_BASES:
         data = native_storage(value, base)
         if data is not None:
-            return json_value(data.get("_value_"), seen=seen)
+            return json_value(data.get("_value_"), depth=depth + 1, seen=seen)
     from uuid import UUID
 
     import numpy as np
@@ -256,7 +285,7 @@ def json_value(
     if type(value) is UUID:
         return UUID.__str__(value)
     if type(value) is np.ndarray:
-        return json_value(np.ndarray.tolist(value), seen=seen)
+        return json_value(np.ndarray.tolist(value), depth=depth + 1, seen=seen)
     if any(
         type(value) is t
         for t in (
@@ -274,7 +303,7 @@ def json_value(
             np.bool_,
         )
     ):
-        return json_value(value.item(), seen=seen)
+        return json_value(value.item(), depth=depth, seen=seen)
     active = seen if seen is not None else set()
     if id(value) in active:
         return None
@@ -284,7 +313,10 @@ def json_value(
         if data is not None:
             is_schema = schema or _schema(data)
             result = {}
-            for key, item in data.items():
+            for index, (key, item) in enumerate(data.items()):
+                if index >= MAX_ITEMS:
+                    result["__truncated_items__"] = True
+                    break
                 if type(key) is tuple and all(type(part) is str for part in key):
                     key = json.dumps(list(key), separators=(",", ":"))
                 if any(type(key) is t for t in (int, bool, type(None))):
@@ -306,6 +338,7 @@ def json_value(
                 else:
                     result[key] = json_value(
                         item,
+                        depth=depth + 1,
                         seen=active,
                         schema_names=is_schema
                         and key in ("properties", "$defs", "definitions"),
@@ -314,10 +347,19 @@ def json_value(
                     )
             return result
         if any(type(value) is t for t in (list, tuple, set, frozenset)):
-            return [
-                json_value(item, seen=active, credential_schema=credential_schema)
-                for item in value
+            seq = list(value)
+            items = [
+                json_value(
+                    item,
+                    depth=depth + 1,
+                    seen=active,
+                    credential_schema=credential_schema,
+                )
+                for item in seq[:MAX_ITEMS]
             ]
+            if len(seq) > MAX_ITEMS:
+                items.append(f"<... truncated at {MAX_ITEMS} items>")
+            return items
         return None
     finally:
         active.discard(id(value))

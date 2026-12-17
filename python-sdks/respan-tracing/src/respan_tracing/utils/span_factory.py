@@ -37,6 +37,7 @@ from respan_sdk.utils.data_processing.id_processing import (
 )
 from respan_sdk.utils.time import iso_to_ns
 from respan_tracing.utils.auto_flush import flush_after_injected_span
+from respan_tracing.utils.serialization import bounded_serialize, safe_json_dumps
 
 logger = logging.getLogger(__name__)
 
@@ -123,10 +124,15 @@ def read_propagated_attributes() -> Dict[str, Any]:
         if attr_key == RESPAN_METADATA and isinstance(value, dict):
             # Metadata is stored as individual respan.metadata.<key> attributes
             for mk, mv in value.items():
-                result[f"{RESPAN_METADATA}.{mk}"] = str(mv) if not isinstance(mv, str) else mv
+                serialized_mv = bounded_serialize(mv)
+                result[f"{RESPAN_METADATA}.{mk}"] = (
+                    serialized_mv
+                    if isinstance(serialized_mv, str)
+                    else str(serialized_mv)
+                )
         elif attr_key == RESPAN_PROMPT and isinstance(value, dict):
             # Prompt config: store as JSON string for the exporter to pick up
-            result[RESPAN_PROMPT] = json.dumps(value, default=str)
+            result[RESPAN_PROMPT] = safe_json_dumps(value)
         else:
             result[attr_key] = value
     return result

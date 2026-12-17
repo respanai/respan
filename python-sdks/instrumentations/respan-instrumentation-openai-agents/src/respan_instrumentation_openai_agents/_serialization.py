@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import dataclasses
+import inspect
 import json
 import math
 import re
+import types
 from collections.abc import Mapping, Sequence
 from itertools import islice
 from typing import Any
@@ -16,6 +18,15 @@ _MAX_DEPTH = 6
 _MAX_STRING_CHARS = 4_000
 _MAX_FLATTENED_METADATA_KEY_CHARS = 128
 _REDACTED = "[REDACTED]"
+_CALLABLE_MEMBER_TYPES = (
+    types.FunctionType,
+    types.MethodType,
+    types.BuiltinFunctionType,
+    types.MethodDescriptorType,
+    types.WrapperDescriptorType,
+    classmethod,
+    staticmethod,
+)
 
 _SENSITIVE_KEYS = {
     "apikey",
@@ -96,8 +107,24 @@ def safe_text(value: Any, *, default: str = "", limit: int = 512) -> str:
     return f"<{type(value).__name__}>"[:limit]
 
 
+def _safe_bound_method(value: Any, name: str) -> Any:
+    try:
+        static_attr = inspect.getattr_static(value, name, None)
+    except Exception:  # noqa: BLE001
+        return None
+    if static_attr is None or not isinstance(static_attr, _CALLABLE_MEMBER_TYPES):
+        return None
+    try:
+        method = getattr(value, name, None)
+    except Exception:  # noqa: BLE001
+        return None
+    return method if callable(method) else None
+
+
 def _public_object_fields(value: Any) -> Mapping[str, Any] | None:
-    if dataclasses.is_dataclass(value) and not isinstance(value, type):
+    if isinstance(value, type):
+        return None
+    if dataclasses.is_dataclass(value):
         try:
             return {
                 field.name: getattr(value, field.name)
@@ -106,8 +133,8 @@ def _public_object_fields(value: Any) -> Mapping[str, Any] | None:
         except Exception:  # noqa: BLE001 - dataclass fields can execute user code.
             return None
 
-    model_dump = getattr(value, "model_dump", None)
-    if callable(model_dump):
+    model_dump = _safe_bound_method(value, "model_dump")
+    if model_dump is not None:
         for kwargs in (
             {"mode": "json", "exclude_none": True},
             {"exclude_none": True},
@@ -122,8 +149,8 @@ def _public_object_fields(value: Any) -> Mapping[str, Any] | None:
             if isinstance(dumped, Mapping):
                 return dumped
 
-    to_dict = getattr(value, "to_dict", None)
-    if callable(to_dict):
+    to_dict = _safe_bound_method(value, "to_dict")
+    if to_dict is not None:
         try:
             dumped = to_dict()
         except Exception:  # noqa: BLE001 - SDK conversion hooks are untrusted.
@@ -131,18 +158,6 @@ def _public_object_fields(value: Any) -> Mapping[str, Any] | None:
         if isinstance(dumped, Mapping):
             return dumped
 
-    try:
-        fields = vars(value)
-    except (TypeError, ValueError):
-        return None
-    except Exception:  # noqa: BLE001 - custom __dict__ descriptors are untrusted.
-        return None
-    if isinstance(fields, Mapping):
-        return {
-            key: item
-            for key, item in fields.items()
-            if not (isinstance(key, str) and key.startswith("_"))
-        }
     return None
 
 

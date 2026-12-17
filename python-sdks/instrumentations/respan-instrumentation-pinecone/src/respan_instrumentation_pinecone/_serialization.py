@@ -141,9 +141,7 @@ def _trusted_pinecone_mapping(value: Any) -> Any | None:
     return None
 
 
-def jsonable(value: Any, *, depth: int = 0) -> Any:
-    if depth > MAX_DEPTH:
-        return _summary(value, reason="max_depth")
+def jsonable(value: Any, *, depth: int = 0, seen: set[int] | None = None) -> Any:
     if value is None or isinstance(value, bool):
         return value
     if isinstance(value, str):
@@ -156,40 +154,54 @@ def jsonable(value: Any, *, depth: int = 0) -> Any:
     if isinstance(value, bytes):
         return {"type": "bytes", "length": len(value)}
     if isinstance(value, Enum):
-        return jsonable(value.value, depth=depth + 1)
-    if isinstance(value, Mapping):
-        result: dict[str, Any] = {}
-        try:
-            items = list(islice(value.items(), MAX_ITEMS + 1))
-        except Exception:  # noqa: BLE001 - hostile mappings become type summaries
-            return _summary(value)
-        for key, item in items[:MAX_ITEMS]:
-            key_text = _stable_key(key)
-            result[key_text] = (
-                "<redacted>"
-                if is_sensitive_key(key_text)
-                else jsonable(item, depth=depth + 1)
-            )
-        if len(items) > MAX_ITEMS:
-            result["__truncated__"] = True
-        return result
-    if isinstance(value, Sequence) and not isinstance(value, (str, bytes, bytearray)):
-        try:
-            source = list(islice(iter(value), MAX_ITEMS + 1))
-        except Exception:  # noqa: BLE001 - hostile sequences become type summaries
-            return _summary(value)
-        items = [jsonable(item, depth=depth + 1) for item in source[:MAX_ITEMS]]
-        if len(source) > MAX_ITEMS:
-            return {
-                "items": items,
-                "truncated": True,
-                "count": f">{MAX_ITEMS}",
-            }
-        return items
-    trusted = _trusted_pinecone_mapping(value)
-    if trusted is not None:
-        return jsonable(trusted, depth=depth + 1)
-    return _summary(value)
+        return jsonable(value.value, depth=depth + 1, seen=seen)
+    if depth >= MAX_DEPTH:
+        return _summary(value, reason="max_depth")
+
+    active_seen = set() if seen is None else seen
+    obj_id = id(value)
+    if obj_id in active_seen:
+        return _summary(value, reason="cycle")
+    active_seen.add(obj_id)
+    try:
+        if isinstance(value, Mapping):
+            result: dict[str, Any] = {}
+            try:
+                items = list(islice(value.items(), MAX_ITEMS + 1))
+            except Exception:  # noqa: BLE001 - hostile mappings become type summaries
+                return _summary(value)
+            for key, item in items[:MAX_ITEMS]:
+                key_text = _stable_key(key)
+                result[key_text] = (
+                    "<redacted>"
+                    if is_sensitive_key(key_text)
+                    else jsonable(item, depth=depth + 1, seen=active_seen)
+                )
+            if len(items) > MAX_ITEMS:
+                result["__truncated__"] = True
+            return result
+        if isinstance(value, Sequence) and not isinstance(value, (str, bytes, bytearray)):
+            try:
+                source = list(islice(iter(value), MAX_ITEMS + 1))
+            except Exception:  # noqa: BLE001 - hostile sequences become type summaries
+                return _summary(value)
+            items = [
+                jsonable(item, depth=depth + 1, seen=active_seen)
+                for item in source[:MAX_ITEMS]
+            ]
+            if len(source) > MAX_ITEMS:
+                return {
+                    "items": items,
+                    "truncated": True,
+                    "count": f">{MAX_ITEMS}",
+                }
+            return items
+        trusted = _trusted_pinecone_mapping(value)
+        if trusted is not None:
+            return jsonable(trusted, depth=depth + 1, seen=active_seen)
+        return _summary(value)
+    finally:
+        active_seen.discard(obj_id)
 
 
 def json_dumps(value: Any) -> str:

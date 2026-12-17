@@ -94,6 +94,8 @@ _CREDENTIAL_FIELDS = {
     "credential",
 }
 _SCHEMA_TYPES = {"object", "array", "string", "integer", "number", "boolean", "null"}
+MAX_DEPTH = 128
+MAX_ITEMS = 16_384
 
 
 def _schema(value: Any) -> bool:
@@ -104,32 +106,55 @@ def _schema(value: Any) -> bool:
     )
 
 
-def _jsonable(value: Any, seen: set[int] | None = None, *, schema: bool = False) -> Any:
+def _jsonable(
+    value: Any,
+    seen: set[int] | None = None,
+    *,
+    depth: int = 0,
+    schema: bool = False,
+) -> Any:
     if value is None or type(value) in (str, int, float, bool):
         return value
     if type(value) is bytes:
         return value.decode("utf-8", errors="replace")
+    if depth >= MAX_DEPTH:
+        return {"type": type(value).__name__, "truncated": True}
     seen = set() if seen is None else seen
-    if id(value) in seen:
+    obj_id = id(value)
+    if obj_id in seen:
         return {"type": "cyclic"}
-    seen = {*seen, id(value)}
-    if type(value) is dict:
-        result = {}
-        for k, v in value.items():
-            name = str(k) if type(k) in (str, int, float, bool) else type(k).__name__
-            sensitive = name.lower().replace("-", "_") in _CREDENTIAL_FIELDS
-            if sensitive and not schema and not _schema(v):
-                result[name] = "[REDACTED]"
-            else:
-                result[name] = _jsonable(v, seen, schema=schema or _schema(v))
-        return result
-    if type(value) in (list, tuple):
-        return [_jsonable(v, seen, schema=schema) for v in value]
-    if type(value) is State:
-        return _jsonable(value.get_all(), seen)
-    # Unknown containers, dataclasses, serializers, and iterators can execute
-    # application code. Retain type identity without invoking those protocols.
-    return {"type": type(value).__name__}
+    seen.add(obj_id)
+    try:
+        if type(value) is dict:
+            result = {}
+            for index, (k, v) in enumerate(value.items()):
+                if index >= MAX_ITEMS:
+                    result["__truncated_items__"] = True
+                    break
+                name = str(k) if type(k) in (str, int, float, bool) else type(k).__name__
+                sensitive = name.lower().replace("-", "_") in _CREDENTIAL_FIELDS
+                if sensitive and not schema and not _schema(v):
+                    result[name] = "[REDACTED]"
+                else:
+                    result[name] = _jsonable(
+                        v, seen, depth=depth + 1, schema=schema or _schema(v)
+                    )
+            return result
+        if type(value) in (list, tuple):
+            items = [
+                _jsonable(v, seen, depth=depth + 1, schema=schema)
+                for v in value[:MAX_ITEMS]
+            ]
+            if len(value) > MAX_ITEMS:
+                items.append(f"<... truncated at {MAX_ITEMS} items>")
+            return items
+        if type(value) is State:
+            return _jsonable(value.get_all(), seen, depth=depth + 1)
+        # Unknown containers, dataclasses, serializers, and iterators can execute
+        # application code. Retain type identity without invoking those protocols.
+        return {"type": type(value).__name__}
+    finally:
+        seen.discard(obj_id)
 
 
 def _json_string(value: Any) -> str:

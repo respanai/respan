@@ -798,3 +798,28 @@ def test_async_stream_error_emits_once(monkeypatch):
     asyncio.run(run())
     assert len(emitted) == 1
     assert str(emitted[0]["error"]) == "stream failed"
+
+
+def test_safe_json_bounds_cycles_depth_and_hostile_clients():
+    from respan_instrumentation_dify._translator import safe_json
+
+    class FakeClient:
+        def __init__(self):
+            self.api_key = "sk-secret-dify"
+
+        def __str__(self):
+            return "FakeClient(api_key=sk-secret-dify-str)"
+
+    cyclic = {"name": "root"}
+    cyclic["self"] = cyclic
+    deep = "leaf"
+    for _ in range(40):
+        deep = {"child": deep}
+
+    encoded = safe_json({"client": FakeClient(), "cyclic": cyclic, "deep": deep})
+    decoded = json.loads(encoded)
+    assert "sk-secret-dify" not in encoded
+    assert "sk-secret-dify-str" not in encoded
+    assert decoded["client"] == "<FakeClient>"
+    assert decoded["cyclic"]["self"] == "[Circular]" or decoded["cyclic"]["self"] == "<Circular dict>"
+    assert "<dict>" in encoded

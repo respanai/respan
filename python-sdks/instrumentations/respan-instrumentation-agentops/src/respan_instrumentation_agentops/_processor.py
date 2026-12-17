@@ -504,13 +504,16 @@ class AgentOpsSpanProcessor(SpanProcessor):
                     ),
                 ):
                     details = usage.get(field)
-                    details = (
-                        details
-                        if isinstance(details, dict)
-                        else vars(details)
-                        if type(details).__module__.startswith("openai.")
-                        else {}
-                    )
+                    if isinstance(details, dict):
+                        pass
+                    elif not isinstance(details, type) and type(details).__module__.startswith("openai."):
+                        try:
+                            storage = object.__getattribute__(details, "__dict__")
+                            details = storage if isinstance(storage, dict) else {}
+                        except AttributeError:
+                            details = {}
+                    else:
+                        details = {}
                     value = details.get(source)
                     if type(value) is int and value >= 0:
                         attrs[key] = value

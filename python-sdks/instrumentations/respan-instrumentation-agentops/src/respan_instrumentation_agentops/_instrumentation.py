@@ -264,13 +264,16 @@ class _Runtime:
             return span
 
         def values(value):
-            return (
-                value
-                if isinstance(value, dict)
-                else vars(value)
-                if type(value).__module__.startswith("openai.")
-                else {}
-            )
+            if isinstance(value, dict):
+                return value
+            if not isinstance(value, type) and type(value).__module__.startswith("openai."):
+                try:
+                    storage = object.__getattribute__(value, "__dict__")
+                    if isinstance(storage, dict):
+                        return storage
+                except AttributeError:
+                    pass
+            return {}
 
         def before(kwargs, embedding):
             span = current()

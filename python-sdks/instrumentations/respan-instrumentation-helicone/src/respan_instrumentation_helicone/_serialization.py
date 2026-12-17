@@ -80,32 +80,42 @@ def truncate_utf8(value: str, limit: int = MAX_TEXT_BYTES) -> str:
 _SENSITIVE_PREFIXES = ("password_", "secret_")
 
 
-def _redact_json_value(value: Any, *, depth: int) -> Any:
+def _redact_json_value(
+    value: Any, *, depth: int, seen: set[int] | None = None
+) -> Any:
     if depth >= MAX_DEPTH:
         return {"type": safe_type_name(value), "truncated": True}
-    if isinstance(value, Mapping):
-        result = {
-            key: (
-                "<redacted>"
-                if isinstance(key, str) and is_sensitive_key(key)
-                else _redact_json_value(item, depth=depth + 1)
-            )
-            for key, item in islice(value.items(), MAX_COLLECTION_ITEMS)
-        }
-        if len(value) > MAX_COLLECTION_ITEMS:
-            result["_truncated"] = True
-        return result
-    if isinstance(value, list):
+    if isinstance(value, str):
+        return safe_text(value, _depth=depth + 1)
+    if not isinstance(value, (Mapping, list)):
+        return value
+    active_seen = set() if seen is None else seen
+    obj_id = id(value)
+    if obj_id in active_seen:
+        return {"type": safe_type_name(value), "circular": True}
+    active_seen.add(obj_id)
+    try:
+        if isinstance(value, Mapping):
+            result = {
+                key: (
+                    "<redacted>"
+                    if isinstance(key, str) and is_sensitive_key(key)
+                    else _redact_json_value(item, depth=depth + 1, seen=active_seen)
+                )
+                for key, item in islice(value.items(), MAX_COLLECTION_ITEMS)
+            }
+            if len(value) > MAX_COLLECTION_ITEMS:
+                result["_truncated"] = True
+            return result
         result = [
-            _redact_json_value(item, depth=depth + 1)
+            _redact_json_value(item, depth=depth + 1, seen=active_seen)
             for item in islice(value, MAX_COLLECTION_ITEMS)
         ]
         if len(value) > MAX_COLLECTION_ITEMS:
             result.append({"truncated": True})
         return result
-    if isinstance(value, str):
-        return safe_text(value, _depth=depth + 1)
-    return value
+    finally:
+        active_seen.discard(obj_id)
 
 
 def _redact_free_text(value: str, *, depth: int = 0) -> str:

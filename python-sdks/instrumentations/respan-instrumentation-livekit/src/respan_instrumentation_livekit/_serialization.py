@@ -10,6 +10,7 @@ from urllib.parse import unquote_plus, urlsplit, urlunsplit
 
 from pydantic import BaseModel
 
+MAX_DEPTH = 32
 _SECRET = re.compile(
     r"(?i)(api[_-]?key|authorization|cookie|password|secret|access[_-]?token|refresh[_-]?token)$"
 )
@@ -78,53 +79,75 @@ def get_value(value: Any, key: str, default=None):
         return default
 
 
-def data(value: Any, *, schema=False, properties=False, credential=False, seen=None):
+def data(
+    value: Any,
+    *,
+    depth=0,
+    schema=False,
+    properties=False,
+    credential=False,
+    seen=None,
+):
     if value is None or type(value) in (bool, int):
         return value
     if isinstance(value, str):
         return text(value)
     if isinstance(value, float):
         return value if math.isfinite(value) else None
+    if depth >= MAX_DEPTH:
+        return {"type": type(value).__name__, "truncated": True}
     seen = set() if seen is None else seen
-    if id(value) in seen:
+    obj_id = id(value)
+    if obj_id in seen:
         return "<cycle>"
     mapping = to_mapping(value)
     if mapping is not None:
-        seen.add(id(value))
-        result = {}
-        for key, item in mapping.items():
-            if type(key) not in (str, int):
-                continue
-            name = str(key)
-            sensitive = bool(_SECRET.search(name))
-            if (sensitive and not properties) or (
-                credential
-                and name in {"default", "example", "examples", "enum", "const"}
-            ):
-                result[name] = (
-                    ["[REDACTED]" for _ in item]
-                    if isinstance(item, list)
-                    else "[REDACTED]"
-                )
-            else:
-                result[name] = data(
-                    item,
+        seen.add(obj_id)
+        try:
+            result = {}
+            for key, item in mapping.items():
+                if type(key) not in (str, int):
+                    continue
+                name = str(key)
+                sensitive = bool(_SECRET.search(name))
+                if (sensitive and not properties) or (
+                    credential
+                    and name in {"default", "example", "examples", "enum", "const"}
+                ):
+                    result[name] = (
+                        ["[REDACTED]" for _ in item]
+                        if isinstance(item, list)
+                        else "[REDACTED]"
+                    )
+                else:
+                    result[name] = data(
+                        item,
+                        depth=depth + 1,
+                        schema=schema,
+                        properties=schema
+                        and name
+                        in {"properties", "patternProperties", "$defs", "definitions"},
+                        credential=credential or (properties and sensitive),
+                        seen=seen,
+                    )
+            return result
+        finally:
+            seen.discard(obj_id)
+    if isinstance(value, (list, tuple)):
+        seen.add(obj_id)
+        try:
+            return [
+                data(
+                    i,
+                    depth=depth + 1,
                     schema=schema,
-                    properties=schema
-                    and name
-                    in {"properties", "patternProperties", "$defs", "definitions"},
-                    credential=credential or (properties and sensitive),
+                    credential=credential,
                     seen=seen,
                 )
-        seen.remove(id(value))
-        return result
-    if isinstance(value, (list, tuple)):
-        seen.add(id(value))
-        result = [
-            data(i, schema=schema, credential=credential, seen=seen) for i in value
-        ]
-        seen.remove(id(value))
-        return result
+                for i in value
+            ]
+        finally:
+            seen.discard(obj_id)
     return {"type": type(value).__name__}
 
 

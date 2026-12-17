@@ -698,3 +698,39 @@ def test_failed_model_preserves_real_partial_output(operation):
     assert not any(
         key.startswith(("gen_ai.usage", "llm.usage")) for key in span._attributes
     )
+
+
+def test_serialization_bounds_cycles_depth_and_hostile_clients():
+    from respan_instrumentation_semantic_kernel._serialization import (
+        MAX_DEPTH,
+        json_string,
+        jsonable,
+    )
+
+    class FakeClient:
+        def __init__(self):
+            self.api_key = "sk-secret-sk"
+
+    cyclic_dict = {"name": "root"}
+    cyclic_dict["self"] = cyclic_dict
+    cyclic_list = [1]
+    cyclic_list.append(cyclic_list)
+
+    deep = "leaf"
+    for _ in range(MAX_DEPTH + 5):
+        deep = {"child": deep}
+
+    encoded = json_string(
+        {
+            "client": FakeClient(),
+            "cyclic_dict": cyclic_dict,
+            "cyclic_list": cyclic_list,
+            "deep": deep,
+        }
+    )
+    decoded = json.loads(encoded)
+    assert "sk-secret-sk" not in encoded
+    assert decoded["client"] == {"type": "FakeClient"}
+    assert decoded["cyclic_dict"]["self"] == {"type": "dict", "circular": True}
+    assert decoded["cyclic_list"][1] == {"type": "list", "circular": True}
+    assert "truncated" in json.dumps(jsonable(deep))

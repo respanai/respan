@@ -184,3 +184,78 @@ def test_serialize_value_handles_stdlib_scalars_types_and_non_dict_mappings():
     assert result["cls"] == "<type>"
     assert result["mapping"] == "<SensitiveMapping>"
     assert "sk-secret" not in json.dumps(result)
+
+
+def test_serialize_value_rejects_descriptors_and_getattr_hooks_on_clients():
+    class HostileClient:
+        def __init__(self):
+            self.api_key = "sk-secret-must-not-leak"
+
+        @property
+        def model_dump(self):
+            raise AssertionError("descriptor model_dump must not be invoked")
+
+        def __getattr__(self, name):
+            raise AssertionError(f"__getattr__({name!r}) must not be invoked")
+
+    class HostileKey:
+        def __str__(self):
+            raise AssertionError("__str__ on arbitrary key must not be invoked")
+
+    client = HostileClient()
+    assert serialize_value(client) == "<HostileClient>"
+    payload = serialize_value({"client": client, HostileKey(): "ok"})
+    assert payload == {"client": "<HostileClient>", "<HostileKey>": "ok"}
+    assert "sk-secret-must-not-leak" not in json.dumps(payload)
+
+
+def test_serialize_value_enforces_explicit_depth_and_item_bounds():
+    nested = {"a": {"b": {"c": {"d": 1}}}}
+    bounded_depth = serialize_value(nested, max_depth=2)
+    assert bounded_depth == {"a": {"b": "<dict>"}}
+
+    bounded_list = serialize_value(list(range(10)), max_items=3)
+    assert bounded_list == [0, 1, 2, "<... truncated at 3 items>"]
+
+    bounded_dict = serialize_value({f"k{i}": i for i in range(10)}, max_items=3)
+    assert bounded_dict == {"k0": 0, "k1": 1, "k2": 2, "__truncated_items__": True}
+
+
+def test_serialize_value_redacts_credentials_scrubs_urls_and_truncates_utf8():
+    payload = {
+        "api_key": "sk-secret-123",
+        "authorization": "Bearer secret-jwt",
+        "nested": {"password": "hunter2", "prompt_tokens": 42, "session_id": "sess-1"},
+        "endpoint": "https://alice:s3cr3t@api.example.com/v1/chat?api_key=sk-q&model=gpt-4#access_token=frag-tok",
+        "tool_schema": {
+            "type": "object",
+            "properties": {
+                "api_key": {"type": "string", "default": "sk-default-secret"}
+            },
+        },
+    }
+    serialized = serialize_value(payload)
+    encoded = json.dumps(serialized)
+    for secret in ("sk-secret-123", "secret-jwt", "hunter2", "alice", "s3cr3t", "sk-q", "frag-tok", "sk-default-secret"):
+        assert secret not in encoded
+    assert serialized["api_key"] == "[REDACTED]"
+    assert serialized["nested"]["password"] == "[REDACTED]"
+    assert serialized["nested"]["prompt_tokens"] == 42
+    assert serialized["nested"]["session_id"] == "sess-1"
+    assert serialized["endpoint"] == "https://api.example.com/v1/chat?api_key=%5BREDACTED%5D&model=gpt-4#access_token=[REDACTED]" or serialized["endpoint"] == "https://api.example.com/v1/chat?api_key=[REDACTED]&model=gpt-4#access_token=[REDACTED]"
+    assert serialized["tool_schema"]["properties"]["api_key"]["type"] == "string"
+    assert serialized["tool_schema"]["properties"]["api_key"]["default"] == "[REDACTED]"
+
+    emoji_text = "😀" * 30
+    truncated = serialize_value(emoji_text, max_string_bytes=32)
+    assert len(truncated.encode("utf-8")) <= 32
+    assert truncated.endswith("...[truncated]")
+    truncated.encode("utf-8").decode("utf-8")
+
+
+def test_log_params_stringify_input_bounds_arbitrary_objects():
+    from respan_sdk.respan_types.log_types import RespanFullLogParams
+
+    params = RespanFullLogParams(input={"client": FakeClient(api_key="sk-secret-999")})
+    assert "sk-secret-999" not in params.input
+    assert json.loads(params.input) == {"client": "<FakeClient>"}
