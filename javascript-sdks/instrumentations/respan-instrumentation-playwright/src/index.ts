@@ -285,7 +285,7 @@ class Runtime {
       }
     }
     if (call.content) {
-      const input = callInput(params);
+      const input = callInput(params, method);
       const textParam = TEXT_ENTRY_PARAMS[method];
       if (textParam && typeof params?.[textParam] === "string" && params[textParam]) {
         // Fail closed: a failed call, or a check that could not run, masks the text.
@@ -298,7 +298,7 @@ class Runtime {
       if (call.pageUrl) span.setAttribute(ATTR_PAGE_URL, call.pageUrl);
       if (call.title) span.setAttribute(ATTR_PAGE_TITLE, call.title);
       if (!error) {
-        let output = callOutput(call.result, this.captureScreenshots, EVALUATE_METHODS.has(method));
+        let output = callOutput(call.result, this.captureScreenshots, EVALUATE_METHODS.has(method), method);
         if (call.screenshot) output = { ...(output !== undefined ? { result: output } : {}), screenshot: call.screenshot };
         if (output !== undefined) span.setAttribute(SpanAttributes.TRACELOOP_ENTITY_OUTPUT, JSON.stringify(output));
       }

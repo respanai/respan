@@ -863,12 +863,30 @@ export function gitMetadataFor(cwd: string | undefined): PiGitInfo | undefined {
   return info;
 }
 
-function stripCredentials(url: string | undefined): string | undefined {
+const SENSITIVE_QUERY_PARAM =
+  /^(token|access_token|refresh_token|api_?key|secret|password|passphrase|auth|credential|signature|x-amz-security-token|x-amz-signature)$/i;
+
+export function stripCredentials(url: string | undefined): string | undefined {
   if (!url) {
     return undefined;
   }
-  // https://user:token@host/org/repo.git -> https://host/org/repo.git
-  return url.replace(/^([a-z][a-z0-9+.-]*:\/\/)[^@/]+@/i, "$1");
+  try {
+    const parsed = new URL(url);
+    parsed.username = "";
+    parsed.password = "";
+    for (const key of [...parsed.searchParams.keys()]) {
+      if (SENSITIVE_QUERY_PARAM.test(key)) {
+        parsed.searchParams.set(key, "REDACTED");
+      }
+    }
+    return parsed.toString();
+  } catch {
+    const schemeMatch = url.match(/^([a-z][a-z0-9+.-]*:\/\/)[^/]*@(.*)$/i);
+    if (schemeMatch) {
+      return `${schemeMatch[1]}${schemeMatch[2]}`;
+    }
+    return url.replace(/^[^/:]+:[^/@]+@/, "");
+  }
 }
 
 // Duck-typed data remains supported, but customer-defined accessors are passive.

@@ -369,3 +369,187 @@ test("baseline: expect() matchers are spans, a mismatch is an AssertionError spa
   assert.match(failed.status.message, /^AssertionError: /);
   assert.match(failed.status.message, /Sign in/); // what the page showed
 });
+
+test("serialization: non-plain class instances, cycles, and credential redaction", async () => {
+  const { CREDENTIAL_KEY } = await import("../dist/_constants.js");
+  const { callInput, callOutput, jsonable } = await import("../dist/_serialization.js");
+
+  for (const key of [
+    "authorization",
+    "Authorization",
+    "proxy-authorization",
+    "cookie",
+    "set-cookie",
+    "x-api-key",
+    "x-auth-token",
+    "x-access-token",
+    "x-csrf-token",
+    "access_token",
+    "refresh_token",
+    "client_secret",
+    "private_key",
+    "password",
+    "passphrase",
+    "secret",
+    "token",
+    "apikey",
+    "api_key",
+  ]) {
+    assert.ok(CREDENTIAL_KEY.test(key), `CREDENTIAL_KEY should match ${key}`);
+  }
+  assert.equal(CREDENTIAL_KEY.test("accept"), false);
+
+  class CustomBox {
+    get secretGetter() {
+      throw new Error("should not invoke getter on non-plain instance");
+    }
+  }
+  assert.equal(jsonable(new CustomBox()), "<CustomBox>");
+  assert.equal(jsonable(new Map([["a", "b"]])), "<Map>");
+
+  const cyclic = { ok: 1 };
+  cyclic.self = cyclic;
+  const serializedCyclic = jsonable(cyclic);
+  assert.equal(serializedCyclic.ok, 1);
+  assert.equal(serializedCyclic.self, "<Circular Object>");
+
+  const shared = { x: 1 };
+  assert.deepEqual(jsonable([shared, shared]), [{ x: 1 }, { x: 1 }]);
+
+  const headersInput = callInput(
+    {
+      headers: [
+        { name: "Authorization", value: "Bearer header-secret-1" },
+        { name: "X-CSRF-Token", value: "csrf-secret-2" },
+        { name: "Accept", value: "application/json" },
+      ],
+    },
+    "setExtraHTTPHeaders",
+  );
+  assert.deepEqual(headersInput.headers, [
+    { name: "Authorization", value: "[REDACTED]" },
+    { name: "X-CSRF-Token", value: "[REDACTED]" },
+    { name: "Accept", value: "application/json" },
+  ]);
+
+  const contextInput = callInput(
+    {
+      extraHTTPHeaders: [{ name: "X-Auth-Token", value: "auth-tok-3" }],
+      httpCredentials: [{ origin: "https://example.com", username: "ada", password: "pw-secret" }],
+      storageState: {
+        cookies: [{ name: "sid", value: "cookie-secret-4", domain: "example.com" }],
+        origins: [{ origin: "https://example.com", localStorage: [{ name: "jwt", value: "jwt-secret-5" }] }],
+      },
+    },
+    "newContext",
+  );
+  assert.deepEqual(contextInput, {
+    extraHTTPHeaders: [{ name: "X-Auth-Token", value: "[REDACTED]" }],
+    httpCredentials: [{ origin: "https://example.com", username: "ada", password: "[REDACTED]" }],
+    storageState: {
+      cookies: [{ name: "sid", value: "[REDACTED]", domain: "example.com" }],
+      origins: [{ origin: "https://example.com", localStorage: [{ name: "jwt", value: "[REDACTED]" }] }],
+    },
+  });
+
+  const routeInput = callInput(
+    {
+      url: "https://example.com/api",
+      headers: [{ name: "Proxy-Authorization", value: "Basic proxy-secret" }],
+    },
+    "continue",
+  );
+  assert.equal(routeInput.headers[0].value, "[REDACTED]");
+
+  const fetchInput = callInput(
+    {
+      url: "https://example.com/oauth/token",
+      headers: [{ name: "X-API-Key", value: "api-key-secret" }],
+      formData: [{ name: "client_secret", value: "oauth-client-secret" }],
+    },
+    "fetch",
+  );
+  assert.equal(fetchInput.headers[0].value, "[REDACTED]");
+  assert.equal(fetchInput.formData[0].value, "[REDACTED]");
+
+  const addCookiesInput = callInput(
+    { cookies: [{ name: "session", value: "live-cookie-secret", domain: "example.com" }] },
+    "addCookies",
+  );
+  assert.deepEqual(addCookiesInput.cookies, [
+    { name: "session", value: "[REDACTED]", domain: "example.com" },
+  ]);
+
+  const cookiesOutput = callOutput(
+    { cookies: [{ name: "session", value: "live-cookie-secret", domain: "127.0.0.1" }] },
+    false,
+    false,
+    "cookies",
+  );
+  assert.deepEqual(cookiesOutput, [
+    { name: "session", value: "[REDACTED]", domain: "127.0.0.1" },
+  ]);
+
+  const storageOutput = callOutput(
+    {
+      cookies: [{ name: "sid", value: "cookie-out-secret", domain: "127.0.0.1" }],
+      origins: [
+        {
+          origin: "http://127.0.0.1",
+          localStorage: [{ name: "access_token", value: "storage-out-secret" }],
+        },
+      ],
+    },
+    false,
+    false,
+    "storageState",
+  );
+  assert.deepEqual(storageOutput, {
+    cookies: [{ name: "sid", value: "[REDACTED]", domain: "127.0.0.1" }],
+    origins: [
+      {
+        origin: "http://127.0.0.1",
+        localStorage: [{ name: "access_token", value: "[REDACTED]" }],
+      },
+    ],
+  });
+});
+
+test("baseline: headers, cookies, storageState, route.continue and request.fetch secrets never reach a span", { skip }, async () => {
+  const HEADER_SECRET = "Bearer pw-hdr-secret-9001";
+  const COOKIE_SECRET = "pw-cookie-secret-9002";
+  const STORAGE_SECRET = "pw-storage-secret-9003";
+  const ROUTE_SECRET = "pw-route-secret-9004";
+  const FETCH_SECRET = "pw-fetch-secret-9005";
+
+  await withWorkflow({ name: "playwright_credentials" }, () =>
+    session(async (page) => {
+      const ctx = page.context();
+      await page.setExtraHTTPHeaders({ Authorization: HEADER_SECRET, "X-Trace-Public": "ok" });
+      await ctx.addCookies([{ name: "sid", value: COOKIE_SECRET, url: site.url }]);
+      await page.goto(`${site.url}/index.html`);
+      await page.evaluate(() => {
+        localStorage.setItem("auth_token", ["pw", "storage", "secret", "9003"].join("-"));
+      });
+      await ctx.cookies();
+      await ctx.storageState();
+      await page.route("**/done.html*", (r) =>
+        r.continue({ headers: { ...r.request().headers(), "x-api-key": ROUTE_SECRET } }),
+      );
+      await page.goto(`${site.url}/done.html`);
+      await ctx.request.fetch(`${site.url}/done.html`, {
+        headers: { "x-access-token": FETCH_SECRET },
+      });
+    }),
+  );
+
+  const spans = await exported();
+  for (const span of spans) {
+    for (const secret of [HEADER_SECRET, COOKIE_SECRET, STORAGE_SECRET, ROUTE_SECRET, FETCH_SECRET]) {
+      assert.ok(!dumped(span).includes(secret), `${span.name} leaked ${secret}`);
+    }
+  }
+  assert.ok(named(spans, "browserContext.cookies").length >= 1);
+  assert.ok(named(spans, "browserContext.storageState").length >= 1);
+  assert.ok(dumped(named(spans, "browserContext.storageState")[0]).includes("[REDACTED]"));
+});

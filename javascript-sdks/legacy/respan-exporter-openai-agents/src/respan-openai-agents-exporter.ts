@@ -407,11 +407,9 @@ export class RespanSpanExporter implements TracingExporter {
   }
 
   constructor({
-    apiKey = process.env.RESPAN_API_KEY ||
-      process.env.OPENAI_API_KEY ||
-      null,
-    organization = process.env.OPENAI_ORG_ID || null,
-    project = process.env.OPENAI_PROJECT_ID || null,
+    apiKey = process.env.RESPAN_API_KEY || null,
+    organization = null,
+    project = null,
     endpoint = this.resolveEndpoint(process.env.RESPAN_BASE_URL),
     maxRetries = 3,
     baseDelay = 1.0,
@@ -511,7 +509,15 @@ export class RespanSpanExporter implements TracingExporter {
 
       // Create the base data dictionary with common fields
       // Note: Span timing properties are accessed via the JSON structure
-      const spanJson = JSON.parse(JSON.stringify(item));
+      let spanJson: Record<string, any> = {};
+      try {
+        spanJson = JSON.parse(JSON.stringify(item)) ?? {};
+      } catch {
+        spanJson = {
+          started_at: item.startedAt,
+          ended_at: item.endedAt,
+        };
+      }
       const data: Partial<RespanPayload> = {
         trace_unique_id: item.traceId,
         span_unique_id: item.spanId,
@@ -804,11 +810,9 @@ export class RespanTraceProcessor extends BatchTraceProcessor {
   private respanExporter: RespanSpanExporter;
 
   constructor({
-    apiKey = process.env.RESPAN_API_KEY ||
-      process.env.OPENAI_API_KEY ||
-      null,
-    organization = process.env.OPENAI_ORG_ID || null,
-    project = process.env.OPENAI_PROJECT_ID || null,
+    apiKey = process.env.RESPAN_API_KEY || null,
+    organization = null,
+    project = null,
     endpoint = process.env.RESPAN_BASE_URL
       ? `${process.env.RESPAN_BASE_URL}/v1/traces/ingest`
       : "https://api.respan.ai/api/v1/traces/ingest",
