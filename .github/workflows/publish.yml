@@ -40,7 +40,7 @@ jobs:
       python_matrix: ${{ steps.python_matrix.outputs.value }}
       python_count: ${{ steps.python_count.outputs.value }}
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           ref: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || inputs.head_ref || github.sha }}
@@ -141,7 +141,7 @@ jobs:
     environment:
       name: npm
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ needs.discover.outputs.head_ref }}
 
@@ -282,7 +282,7 @@ jobs:
       matrix:
         include: ${{ fromJson(needs.discover.outputs.python_matrix) }}
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ needs.discover.outputs.head_ref }}
 
@@ -333,7 +333,7 @@ jobs:
       matrix:
         include: ${{ fromJson(needs.discover.outputs.python_matrix) }}
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ needs.discover.outputs.head_ref }}
 
@@ -424,7 +424,7 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: main
 
