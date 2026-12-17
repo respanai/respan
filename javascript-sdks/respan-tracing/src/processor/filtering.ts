@@ -7,6 +7,7 @@ import {
 } from "@opentelemetry/sdk-trace-base";
 import { SpanAttributes } from "@traceloop/ai-semantic-conventions";
 import { getEntityPath } from "../utils/context.js";
+import { debugLog } from "../utils/logger.js";
 
 /**
  * Custom span processor that implements intelligent span filtering:
@@ -35,7 +36,7 @@ export class RespanFilteringSpanProcessor implements SpanProcessor {
     if (entityPath && !span.attributes[SpanAttributes.TRACELOOP_SPAN_KIND]) {
       // This is an auto-instrumentation span within an entity context
       // Add the entityPath attribute so it doesn't get filtered out
-      console.debug(
+      debugLog(
         `[Respan Debug] Adding entityPath to auto-instrumentation span: ${span.name} (entityPath: ${entityPath})`
       );
       
@@ -62,7 +63,7 @@ export class RespanFilteringSpanProcessor implements SpanProcessor {
     
     if (spanKind) {
       // This is a user-decorated span (withWorkflow, withTask, etc.) - make it a root span
-      console.debug(
+      debugLog(
         `[Respan Debug] Sending user-decorated span as root: ${span.name} (kind: ${spanKind})`
       );
 
@@ -89,14 +90,14 @@ export class RespanFilteringSpanProcessor implements SpanProcessor {
     } else if (entityPath && entityPath !== "") {
       // This span doesn't have a kind but has entityPath - it's a child span within a withEntity context
       // Keep it as a normal child span (preserve parent relationships)
-      console.debug(
+      debugLog(
         `[Respan Debug] Sending child span within entity context: ${span.name} (entityPath: ${entityPath})`
       );
       
       this._spanProcessor.onEnd(span);
     } else {
       // This span has neither kind nor entityPath - it's pure auto-instrumentation noise
-      console.debug(
+      debugLog(
         `[Respan Debug] Filtering out auto-instrumentation span: ${span.name} (no TRACELOOP_SPAN_KIND or entityPath)`
       );
     }

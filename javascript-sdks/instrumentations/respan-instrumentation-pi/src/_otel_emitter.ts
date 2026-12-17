@@ -58,6 +58,7 @@ import {
   ensureTraceId,
   injectSpan,
 } from "@respan/tracing";
+import { safeJsonStringify } from "@respan/respan-sdk";
 import { SpanAttributes } from "@traceloop/ai-semantic-conventions";
 
 import { PiCapturePolicy, own, safeCopy, safeSpanContext } from "./_capture.js";
@@ -2089,14 +2090,7 @@ function booleanValue(value: unknown): boolean | undefined {
 }
 
 function safeJson(value: unknown): string {
-  try {
-    const serialized = JSON.stringify(value, (_key, innerValue) =>
-      typeof innerValue === "bigint" ? innerValue.toString() : innerValue,
-    );
-    return serialized === undefined ? "" : serialized;
-  } catch {
-    return "";
-  }
+  return safeJsonStringify(value, { fallback: "" });
 }
 
 function toSerializable(value: unknown): unknown {

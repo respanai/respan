@@ -1,3 +1,4 @@
+import { safeJsonStringify } from "@respan/respan-sdk";
 import { snapshot } from "./_privacy.js";
 export const INSTRUMENTATION_LIBRARY_NAME = "@respan/instrumentation-writer";
 export const PACKAGE_VERSION = "0.1.0";
@@ -8,7 +9,7 @@ export function isRecord(value: unknown): value is Record<string, any> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 export function safeJsonString(value: unknown): string {
-  return JSON.stringify(snapshot(value)) ?? "null";
+  return safeJsonStringify(value);
 }
 export function stringifyContent(value: unknown): string {
   return typeof value === "string" ? value : safeJsonString(value);

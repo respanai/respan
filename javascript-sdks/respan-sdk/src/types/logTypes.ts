@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { safeJsonStringify } from "../utils/serialization.js";
 
 // Log type definition
 export const LOG_TYPE_VALUES = [
@@ -184,7 +185,7 @@ const ToolCallSchema = z
         result.function.arguments =
           typeof (data as any).args === "string"
             ? (data as any).args
-            : JSON.stringify((data as any).args);
+            : safeJsonStringify((data as any).args);
       }
     }
 

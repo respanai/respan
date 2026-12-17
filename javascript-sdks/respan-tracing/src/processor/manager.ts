@@ -14,6 +14,7 @@ import {
   resolveSpanNameStyle,
   SpanNameTransformingExporter,
 } from "./spanName.js";
+import { debugLog } from "../utils/logger.js";
 
 /**
  * Configuration for a processor
@@ -101,7 +102,7 @@ export class MultiProcessorManager implements SpanProcessor {
       this.processors.splice(insertIndex, 0, { processor, config });
     }
 
-    console.debug(
+    debugLog(
       `[Respan] Added processor "${config.name}" with priority ${priority} (${disableBatch ? "simple" : "batch"} mode)`
     );
   }
@@ -164,12 +165,12 @@ export class MultiProcessorManager implements SpanProcessor {
     // Check each processor to see if it should receive this span
     for (const { processor, config } of this.processors) {
       if (this.shouldSendToProcessor(span, config)) {
-        console.debug(
+        debugLog(
           `[Respan] Sending span "${span.name}" to processor "${config.name}"`
         );
         processor.onEnd(span);
       } else {
-        console.debug(
+        debugLog(
           `[Respan] Skipping span "${span.name}" for processor "${config.name}"`
         );
       }

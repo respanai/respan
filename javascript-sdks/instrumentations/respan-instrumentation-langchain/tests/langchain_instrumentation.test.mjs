@@ -702,3 +702,27 @@ test("no session without a usable thread_id", async () => {
     assert.equal(attrs("workflow")[SESSION], undefined);
   }
 });
+
+test("bounded serialization redacts credentials and guards class instances and cycles", async () => {
+  reset();
+  class SecretClient {
+    constructor() {
+      this.apiKey = "sk-secret";
+    }
+  }
+  const cyclic = { api_key: "sk-meta", client: new SecretClient(), ok: true };
+  cyclic.self = cyclic;
+  let deep = { password: "pw-secret" };
+  for (let i = 0; i < 24; i += 1) deep = { child: deep };
+
+  await RunnableLambda.from((x) => ({ token: "out-token", echo: x })).invoke(
+    { cyclic, deep },
+    addRespanCallback({ metadata: { authorization: "Bearer meta-secret", client: new SecretClient() } }, handler()),
+  );
+  const serialized = JSON.stringify(attrs("workflow"));
+  for (const s of ["sk-secret", "sk-meta", "pw-secret", "out-token", "meta-secret"]) {
+    assert.ok(!serialized.includes(s));
+  }
+  assert.ok(serialized.includes("<SecretClient>"));
+  assert.ok(serialized.includes("<Circular Object>"));
+});

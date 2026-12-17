@@ -14,6 +14,7 @@ import {
   configureTraceContent
 } from "../instrumentation/index.js";
 import { shouldSendTraces } from "./context.js";
+import { debugLog, setLogLevel } from "./logger.js";
 
 // Global SDK instance (singleton)
 let _sdk: NodeSDK | undefined;
@@ -51,11 +52,11 @@ export const _resolveBaseURL = (baseURL: string) => {
 
   // Debug logging for URL resolution
   if (originalUrl !== baseURL) {
-    console.debug(
+    debugLog(
       `[Respan Debug] URL resolved: "${originalUrl}" -> "${baseURL}"`
     );
   } else {
-    console.debug(`[Respan Debug] URL used as-is: "${baseURL}"`);
+    debugLog(`[Respan Debug] URL used as-is: "${baseURL}"`);
   }
 
   return baseURL;
@@ -94,8 +95,10 @@ export const startTracing = async (options: RespanOptions) => {
     disableBatch = false,
   } = options;
 
+  setLogLevel(logLevel);
+
   // Debug logging for configuration
-  console.debug("[Respan Debug] Tracing configuration:", {
+  debugLog("[Respan Debug] Tracing configuration:", {
     appName,
     baseURL,
     logLevel,
@@ -136,7 +139,7 @@ export const startTracing = async (options: RespanOptions) => {
   // Initialize instrumentations with enhanced error logging
   try {
     if (instrumentModules && Object.keys(instrumentModules).length > 0) {
-      console.debug(
+      debugLog(
         "[Respan Debug] Using manual instrumentation for modules:",
         Object.keys(instrumentModules)
       );
@@ -145,14 +148,14 @@ export const startTracing = async (options: RespanOptions) => {
         disabledInstrumentations
       );
     } else {
-      console.debug(
+      debugLog(
         "[Respan Debug] Using automatic instrumentation discovery"
       );
       await initInstrumentations(disabledInstrumentations);
     }
     
     const instrumentationsList = getInstrumentations();
-    console.debug(
+    debugLog(
       `[Respan Debug] Total instrumentations ready for SDK: ${instrumentationsList.length}`
     );
   } catch (error) {
@@ -168,11 +171,11 @@ export const startTracing = async (options: RespanOptions) => {
   configureTraceContent(shouldCapture);
   
   if (!shouldCapture) {
-    console.debug(
+    debugLog(
       "[Respan Debug] Trace content disabled - sensitive data will not be captured"
     );
   } else {
-    console.debug(
+    debugLog(
       "[Respan Debug] Trace content enabled - input/output data will be captured"
     );
   }
@@ -195,7 +198,7 @@ export const startTracing = async (options: RespanOptions) => {
     [ATTR_SERVICE_NAME]: appName,
     ...resourceAttributes,
   });
-  console.debug(
+  debugLog(
     "[Respan Debug] Created resource with service name:",
     appName,
     "and attributes:",
@@ -210,7 +213,7 @@ export const startTracing = async (options: RespanOptions) => {
     ...headers,
   };
 
-  console.debug("[Respan Debug] Exporter configuration:", {
+  debugLog("[Respan Debug] Exporter configuration:", {
     url: exporterUrl,
     headersCount: Object.keys(exporterHeaders).length,
     hasAuth: exporterHeaders.Authorization ? "Yes" : "No",
@@ -225,7 +228,7 @@ export const startTracing = async (options: RespanOptions) => {
       headers: exporterHeaders,
     });
 
-  console.debug("[Respan Debug] Created OTLP trace exporter");
+  debugLog("[Respan Debug] Created OTLP trace exporter");
 
   // Initialize multi-processor manager
   const processorManager = new MultiProcessorManager({ disableBatch, spanNameStyle });
@@ -239,7 +242,7 @@ export const startTracing = async (options: RespanOptions) => {
     priority: 0,
   });
   
-  console.debug("[Respan Debug] Added default processor to multi-processor manager (backward compatibility)");
+  debugLog("[Respan Debug] Added default processor to multi-processor manager (backward compatibility)");
 
   // Create composite processor that does filtering + routing
   // Flow: SDK -> CompositeProcessor (filters) -> ProcessorManager (routes) -> Individual Processors
@@ -248,13 +251,13 @@ export const startTracing = async (options: RespanOptions) => {
     spanPostprocessCallback
   );
   
-  console.debug("[Respan Debug] Created composite processor - filters spans and routes to multiple processors");
+  debugLog("[Respan Debug] Created composite processor - filters spans and routes to multiple processors");
 
   // Get instrumentations for SDK
   const instrumentationsList = getInstrumentations();
 
   // Initialize SDK
-  console.debug(
+  debugLog(
     `[Respan Debug] Initializing NodeSDK with ${instrumentationsList.length} successfully loaded instrumentations:`,
     instrumentationsList.map((inst: any) => inst.constructor.name)
   );
@@ -271,7 +274,7 @@ export const startTracing = async (options: RespanOptions) => {
   });
 
   try {
-    console.debug("[Respan Debug] Starting OpenTelemetry SDK...");
+    debugLog("[Respan Debug] Starting OpenTelemetry SDK...");
     _sdk.start();
     registerBeforeExitFlush();
 
@@ -297,11 +300,11 @@ export const startTracing = async (options: RespanOptions) => {
 
     _initialized = true;
 
-    console.debug("[Respan Debug] SDK started successfully");
+    debugLog("[Respan Debug] SDK started successfully");
 
     if (!silenceInitializationMessage) {
       console.log("Respan tracing initialized successfully");
-      console.log(`[Respan Debug] Traces will be sent to: ${exporterUrl}`);
+      debugLog(`[Respan Debug] Traces will be sent to: ${exporterUrl}`);
     }
   } catch (error) {
     console.error(
@@ -354,7 +357,7 @@ export const startTracing = async (options: RespanOptions) => {
  */
 export const flush = async (): Promise<void> => {
   if (!_compositeProcessor) {
-    console.debug("[Respan Debug] No SDK to flush");
+    debugLog("[Respan Debug] No SDK to flush");
     return;
   }
 
@@ -362,9 +365,9 @@ export const flush = async (): Promise<void> => {
   if (!_flushPromise) {
     _flushPromise = (async () => {
       try {
-        console.debug("[Respan Debug] Flushing traces...");
+        debugLog("[Respan Debug] Flushing traces...");
         await _compositeProcessor?.forceFlush();
-        console.debug("[Respan Debug] Trace flush completed");
+        debugLog("[Respan Debug] Trace flush completed");
       } catch (error) {
         console.error("[Respan Debug] Error during trace flush:", error);
         console.error("[Respan Debug] Flush error details:", {
@@ -390,17 +393,17 @@ export const forceFlush = flush;
  */
 export const shutdownTracing = async (): Promise<void> => {
   if (!_sdk) {
-    console.debug("[Respan Debug] No SDK to shutdown");
+    debugLog("[Respan Debug] No SDK to shutdown");
     return;
   }
 
   if (!_shutdownPromise) {
     _shutdownPromise = (async () => {
       try {
-        console.debug("[Respan Debug] Shutting down SDK...");
+        debugLog("[Respan Debug] Shutting down SDK...");
         await flush();
         await _sdk?.shutdown();
-        console.debug("[Respan Debug] SDK shutdown completed");
+        debugLog("[Respan Debug] SDK shutdown completed");
       } catch (error) {
         console.error("[Respan Debug] Error during SDK shutdown:", error);
         console.error("[Respan Debug] Shutdown error details:", {
@@ -411,6 +414,7 @@ export const shutdownTracing = async (): Promise<void> => {
         _initialized = false;
         _compositeProcessor = undefined;
         _sdk = undefined;
+        setLogLevel("error");
       }
     })().finally(() => {
       _shutdownPromise = undefined;

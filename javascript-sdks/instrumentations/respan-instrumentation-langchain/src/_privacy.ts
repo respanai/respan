@@ -12,7 +12,11 @@ type ReadableSpan = Span & {
   events: any[];
   status: any;
 };
-import { RespanSpanAttributes } from "@respan/respan-sdk";
+import {
+  RespanSpanAttributes,
+  isPlainObject,
+  toJsonable,
+} from "@respan/respan-sdk";
 import {
   ATTR_ERROR_TYPE,
   ATTR_HTTP_RESPONSE_STATUS_CODE,
@@ -70,31 +74,9 @@ export function data(value: unknown, key: PropertyKey): any {
 }
 
 /** Snapshot data properties only: telemetry never evaluates customer code. */
-export function snapshot(value: unknown, seen = new WeakSet<object>()): any {
-  if (value === null || ["string", "number", "boolean"].includes(typeof value))
-    return value;
-  if (
-    typeof value !== "object" ||
-    types.isProxy(value) ||
-    seen.has(value as object)
-  )
-    return undefined;
-  seen.add(value as object);
-  const out: any = Array.isArray(value) ? [] : {};
-  for (const key of Object.keys(value as object)) {
-    const descriptor = Object.getOwnPropertyDescriptor(value, key);
-    if (!descriptor || !("value" in descriptor)) continue;
-    const copied = snapshot(descriptor.value, seen);
-    if (copied !== undefined)
-      Object.defineProperty(out, key, {
-        value: copied,
-        enumerable: true,
-        configurable: true,
-        writable: true,
-      });
-  }
-  seen.delete(value as object);
-  return out;
+export function snapshot(value: unknown): any {
+  if (value === undefined) return undefined;
+  return toJsonable(value);
 }
 
 function denied(value: unknown): boolean {
@@ -263,8 +245,10 @@ function replacement(
   refresh(policy);
   if (denied(data(value, "allow_trace_content")))
     policy.inputs = policy.outputs = false;
-  if (policy.sampled !== false && policy.inputs && policy.outputs)
-    return snapshot(value) ?? {};
+  if (policy.sampled !== false && policy.inputs && policy.outputs) {
+    const copied = snapshot(value);
+    return isPlainObject(copied) ? copied : {};
+  }
   const out: Record<string, any> = {};
   if (!value || typeof value !== "object" || types.isProxy(value)) return out;
   for (const key of Object.keys(value)) {
@@ -316,19 +300,23 @@ export function guard(span: any, policy: CapturePolicy): any {
       configurable: false,
       get() {
         strip(attrs, policy);
+        const copiedEvents = snapshot(events);
         events =
           policy.sampled === false || !policy.inputs || !policy.outputs
             ? []
-            : (snapshot(events) ?? []);
+            : Array.isArray(copiedEvents)
+              ? copiedEvents
+              : [];
         return events;
       },
       set(value) {
         refresh(policy);
+        const copiedEvents = Array.isArray(value) ? snapshot(value) : undefined;
         events =
           policy.sampled === false || !policy.inputs || !policy.outputs
             ? []
-            : Array.isArray(value)
-              ? (snapshot(value) ?? [])
+            : Array.isArray(copiedEvents)
+              ? copiedEvents
               : [];
       },
     },
@@ -337,6 +325,7 @@ export function guard(span: any, policy: CapturePolicy): any {
       configurable: false,
       get() {
         strip(attrs, policy);
+        const copiedStatus = snapshot(status);
         status =
           policy.sampled === false || !policy.inputs || !policy.outputs
             ? {
@@ -344,11 +333,14 @@ export function guard(span: any, policy: CapturePolicy): any {
                   ? data(status, "code")
                   : 0,
               }
-            : (snapshot(status) ?? { code: 0 });
+            : isPlainObject(copiedStatus)
+              ? copiedStatus
+              : { code: 0 };
         return status;
       },
       set(value) {
         refresh(policy);
+        const copiedStatus = snapshot(value);
         status =
           policy.sampled === false || !policy.inputs || !policy.outputs
             ? {
@@ -356,7 +348,9 @@ export function guard(span: any, policy: CapturePolicy): any {
                   ? data(value, "code")
                   : 0,
               }
-            : (snapshot(value) ?? { code: 0 });
+            : isPlainObject(copiedStatus)
+              ? copiedStatus
+              : { code: 0 };
       },
     },
   });

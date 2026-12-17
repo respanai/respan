@@ -925,3 +925,31 @@ test('hosted file search, interpreter, and image payloads retain arguments and r
     assert.deepEqual(mapped.output,result);
   }
 });
+
+test("bounded serialization redacts credentials and drops non-plain client instances and cycles", () => {
+  class FakeClient {
+    constructor() {
+      this.apiKey = "sk-secret";
+    }
+  }
+  const cyclic = { authorization: "Bearer secret-auth", client: new FakeClient(), ok: true };
+  cyclic.self = cyclic;
+  let deep = { password: "pw-secret" };
+  for (let i = 0; i < 24; i += 1) deep = { child: deep };
+
+  const attrs = emitAndCapture(
+    makeBaseSpanData({
+      type: "function",
+      name: "bounded_tool",
+      input: { cyclic, deep },
+      output: { token: "tok-secret", client: new FakeClient() },
+    }),
+  );
+  const raw = JSON.stringify(attrs);
+  for (const s of ["sk-secret", "secret-auth", "pw-secret", "tok-secret"]) {
+    assert.ok(!raw.includes(s));
+  }
+  assert.ok(raw.includes("<FakeClient>"));
+  assert.ok(raw.includes("<Circular Object>"));
+  assert.ok(raw.includes("<Object>"));
+});

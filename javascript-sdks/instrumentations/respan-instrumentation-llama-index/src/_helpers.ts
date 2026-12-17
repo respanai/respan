@@ -1,11 +1,8 @@
+import { safeJsonStringifyOrUndefined } from "@respan/respan-sdk";
 import { data, snapshot } from "./_privacy.js";
 
 export function json(value: unknown): string | undefined {
-  try {
-    return JSON.stringify(snapshot(value));
-  } catch {
-    return undefined;
-  }
+  return safeJsonStringifyOrUndefined(value);
 }
 export function messages(value: unknown): any[] {
   if (!Array.isArray(value)) return [];

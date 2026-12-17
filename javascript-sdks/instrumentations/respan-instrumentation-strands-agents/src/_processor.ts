@@ -69,6 +69,7 @@ import {
   snapshotSpan,
   dataProperty,
 } from "./_privacy.js";
+import { safeJsonStringify } from "@respan/respan-sdk";
 
 type SpanAttributesRecord = Record<string, any>;
 type SpanEventRecord = {
@@ -1250,13 +1251,7 @@ function jsonString(value: unknown): string | undefined {
 }
 
 function safeJson(value: unknown): string {
-  try {
-    return JSON.stringify(toSerializableValue(value), (_key, innerValue) =>
-      typeof innerValue === "bigint" ? innerValue.toString() : innerValue,
-    );
-  } catch {
-    return "null";
-  }
+  return safeJsonStringify(value);
 }
 
 function toSerializableValue(value: unknown): unknown {

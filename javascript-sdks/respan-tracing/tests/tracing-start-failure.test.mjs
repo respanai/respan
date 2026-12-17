@@ -61,3 +61,45 @@ test("a failed NodeSDK start releases the transformer host and runtime singleton
   // harmless no-op rather than a second processor shutdown.
   await shutdownTracing();
 });
+
+test("console.debug is suppressed unless logLevel is debug", async () => {
+  const originalDebug = console.debug;
+  const debugCalls = [];
+  console.debug = (...args) => debugCalls.push(args);
+
+  const exporter = {
+    export(_spans, callback) {
+      callback({ code: 0 });
+    },
+    shutdown() {
+      return Promise.resolve();
+    },
+  };
+
+  try {
+    await startTracing({
+      apiKey: "test-api-key-long-enough",
+      appName: "log-level-default-test",
+      baseURL: "http://127.0.0.1",
+      disableBatch: true,
+      exporter,
+      silenceInitializationMessage: true,
+    });
+    assert.equal(debugCalls.length, 0);
+    await shutdownTracing();
+
+    await startTracing({
+      apiKey: "test-api-key-long-enough",
+      appName: "log-level-debug-test",
+      baseURL: "http://127.0.0.1",
+      disableBatch: true,
+      exporter,
+      logLevel: "debug",
+      silenceInitializationMessage: true,
+    });
+    assert.ok(debugCalls.length > 0);
+    await shutdownTracing();
+  } finally {
+    console.debug = originalDebug;
+  }
+});

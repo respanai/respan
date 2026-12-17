@@ -19,7 +19,12 @@ import {
   LLMRequestTypeValues,
   SpanAttributes,
 } from "@traceloop/ai-semantic-conventions";
-import { RespanLogType, RespanSpanAttributes } from "@respan/respan-sdk";
+import {
+  RespanLogType,
+  RespanSpanAttributes,
+  safeJsonStringify,
+  toJsonable,
+} from "@respan/respan-sdk";
 import type { Span, Trace } from "@openai/agents";
 
 import { isStreaming, shouldCaptureContent } from "./_streaming.js";
@@ -68,13 +73,7 @@ export function clearSdkTraceContexts(): void {
 }
 
 function safeJson(obj: any): string {
-  try {
-    return JSON.stringify(obj, (_key, value) =>
-      typeof value === "bigint" ? value.toString() : value,
-    );
-  } catch {
-    return String(obj);
-  }
+  return safeJsonStringify(obj);
 }
 
 function setMetadataAttribute(
@@ -91,46 +90,7 @@ function setMetadataAttribute(
 
 function toSerializableValue(value: any): any {
   if (value === null || value === undefined) return undefined;
-  if (
-    typeof value === "string" ||
-    typeof value === "number" ||
-    typeof value === "boolean"
-  ) {
-    return value;
-  }
-  if (typeof value === "bigint") {
-    return value.toString();
-  }
-  if (value instanceof Date) {
-    return value.toISOString();
-  }
-  try {
-    return JSON.parse(
-      JSON.stringify(value, (_key, innerValue) =>
-        typeof innerValue === "bigint" ? innerValue.toString() : innerValue,
-      ),
-    );
-  } catch {
-    // Fall back to recursive structural cloning below.
-  }
-  if (Array.isArray(value)) {
-    return value.map((item) => toSerializableValue(item));
-  }
-  if (typeof value === "object") {
-    if (typeof value.toJSON === "function") {
-      try {
-        return toSerializableValue(value.toJSON());
-      } catch {
-        // Ignore and continue to shallow recursive copy.
-      }
-    }
-    const normalized: Record<string, unknown> = {};
-    Object.entries(value as Record<string, unknown>).forEach(([key, itemValue]) => {
-      normalized[key] = toSerializableValue(itemValue);
-    });
-    return normalized;
-  }
-  return String(value);
+  return toJsonable(value);
 }
 
 function stringifyStructured(value: any): string {

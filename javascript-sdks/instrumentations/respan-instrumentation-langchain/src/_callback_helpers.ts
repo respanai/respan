@@ -1,6 +1,9 @@
 import { types } from "node:util";
 import type { Span } from "@opentelemetry/api";
-import { RespanSpanAttributes } from "@respan/respan-sdk";
+import {
+  RespanSpanAttributes,
+  safeJsonStringifyOrUndefined,
+} from "@respan/respan-sdk";
 import { data, snapshot, type CapturePolicy } from "./_privacy.js";
 
 export const LANGCHAIN_RUN_ID_ATTR = "langchain.run_id";
@@ -68,12 +71,7 @@ export function isPlainRecord(
 }
 export const toSerializableValue = snapshot;
 export function safeJsonString(value: unknown): string | undefined {
-  if (value === undefined) return undefined;
-  try {
-    return JSON.stringify(snapshot(value));
-  } catch {
-    return undefined;
-  }
+  return safeJsonStringifyOrUndefined(value);
 }
 export function setIfPresent(
   attrs: SpanAttributesRecord,
@@ -362,7 +360,7 @@ export function extractTools({
     })
     .filter(Boolean);
   const unique = [
-    ...new Map(tools.map((tool) => [JSON.stringify(tool), tool])).values(),
+    ...new Map(tools.map((tool) => [safeJsonString(tool) ?? "", tool])).values(),
   ];
   return unique.length ? unique : undefined;
 }

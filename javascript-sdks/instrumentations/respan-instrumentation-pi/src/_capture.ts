@@ -1,5 +1,6 @@
 import { types } from "node:util";
 import { createRequire } from "node:module";
+import { REDACTED_VALUE, isSensitiveKey } from "@respan/respan-sdk";
 import {
   context,
   createContextKey,
@@ -47,8 +48,18 @@ export function own(value: unknown, key: string): any {
   }
 }
 
+const MAX_SAFE_COPY_DEPTH = 16;
+const MAX_SAFE_COPY_NODES = 25_000;
+const MAX_SAFE_COPY_PROPERTIES = 1_000;
+const MAX_SAFE_COPY_ARRAY_LENGTH = 10_000;
+
 /** Copy only data descriptors. Never call customer getters, serializers or iterators. */
-export function safeCopy(value: unknown, seen = new WeakSet<object>()): any {
+export function safeCopy(
+  value: unknown,
+  seen = new WeakSet<object>(),
+  depth = 0,
+  budget = { nodes: 0 },
+): any {
   if (value === null || typeof value === "string" || typeof value === "boolean")
     return value;
   if (typeof value === "number")
@@ -69,21 +80,60 @@ export function safeCopy(value: unknown, seen = new WeakSet<object>()): any {
       prototype !== null
     )
       return undefined;
+    if (depth >= MAX_SAFE_COPY_DEPTH) {
+      return Array.isArray(value) ? "<Array>" : "<Object>";
+    }
+    if (budget.nodes >= MAX_SAFE_COPY_NODES) {
+      return "<Truncated>";
+    }
+    budget.nodes += 1;
     seen.add(value);
     const output: any = Array.isArray(value) ? [] : {};
-    for (const [key, descriptor] of Object.entries(
-      Object.getOwnPropertyDescriptors(value),
-    )) {
+    const entries = Object.entries(Object.getOwnPropertyDescriptors(value));
+    const maxCount = Array.isArray(value)
+      ? MAX_SAFE_COPY_ARRAY_LENGTH
+      : MAX_SAFE_COPY_PROPERTIES;
+    const limit = Math.min(entries.length, maxCount);
+    let truncatedByBudget = false;
+    for (let i = 0; i < limit; i++) {
+      if (budget.nodes >= MAX_SAFE_COPY_NODES) {
+        truncatedByBudget = true;
+        if (Array.isArray(output)) output.push("<Truncated>");
+        else
+          Object.defineProperty(output, "...", {
+            value: "<Truncated>",
+            enumerable: true,
+            configurable: true,
+            writable: true,
+          });
+        break;
+      }
+      const [key, descriptor] = entries[i];
       if (
         !descriptor.enumerable ||
         !("value" in descriptor) ||
         key === "toJSON"
       )
         continue;
-      const copied = safeCopy(descriptor.value, seen);
+      const copied =
+        !Array.isArray(value) && isSensitiveKey(key)
+          ? descriptor.value === null
+            ? null
+            : REDACTED_VALUE
+          : safeCopy(descriptor.value, seen, depth + 1, budget);
       if (copied !== undefined)
         Object.defineProperty(output, key, {
           value: copied,
+          enumerable: true,
+          configurable: true,
+          writable: true,
+        });
+    }
+    if (!truncatedByBudget && entries.length > maxCount) {
+      if (Array.isArray(output)) output.push("<Truncated>");
+      else
+        Object.defineProperty(output, "...", {
+          value: "<Truncated>",
           enumerable: true,
           configurable: true,
           writable: true,

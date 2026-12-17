@@ -19,7 +19,11 @@ import {
   ATTR_GEN_AI_USAGE_CACHE_READ_INPUT_TOKENS,
   ATTR_HTTP_STATUS_CODE,
 } from "@opentelemetry/semantic-conventions/incubating";
-import { RespanSpanAttributes } from "@respan/respan-sdk";
+import {
+  RespanSpanAttributes,
+  safeJsonStringify,
+  toJsonable,
+} from "@respan/respan-sdk";
 
 export type Operation = "chat" | "text" | "responses" | "embedding";
 
@@ -359,7 +363,7 @@ function setResult(
 }
 
 function setJSON(span: Span, key: string, value: any): void {
-  if (value !== undefined) span.setAttribute(key, JSON.stringify(value));
+  if (value !== undefined) span.setAttribute(key, safeJsonStringify(value));
 }
 
 function setMessage(
@@ -375,7 +379,7 @@ function setMessage(
       `${prefix}.${index}.content`,
       typeof message.content === "string"
         ? message.content
-        : JSON.stringify(message.content),
+        : safeJsonStringify(message.content),
     );
   }
   const calls = message.tool_calls?.length
@@ -439,7 +443,7 @@ class StreamAccumulator {
           "response.incomplete",
         ].includes(chunk.type)
       ) {
-        this.value = JSON.parse(JSON.stringify(chunk.response));
+        this.value = toJsonable(chunk.response) ?? { choices: [], output: [] };
       } else if (
         chunk.type === "response.created" ||
         chunk.type === "response.in_progress"
@@ -449,16 +453,14 @@ class StreamAccumulator {
         chunk.type === "response.output_item.added" ||
         chunk.type === "response.output_item.done"
       ) {
-        this.value.output[chunk.output_index] = JSON.parse(
-          JSON.stringify(chunk.item),
-        );
+        this.value.output[chunk.output_index] = toJsonable(chunk.item);
       } else if (
         chunk.type === "response.content_part.added" ||
         chunk.type === "response.content_part.done"
       ) {
         const item = this.value.output[chunk.output_index];
         if (item)
-          (item.content ??= [])[chunk.content_index] = { ...chunk.part };
+          (item.content ??= [])[chunk.content_index] = toJsonable(chunk.part);
       } else if (chunk.type === "response.output_text.delta") {
         const item = (this.value.output[chunk.output_index] ??= {
           type: "message",

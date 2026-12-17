@@ -153,3 +153,63 @@ test("auto activation requires confirmation without changing explicit plugin beh
   assert.equal(await respan._activate(legacy), true);
   assert.equal(respan._instrumentations.has(legacy.name), true);
 });
+
+test("logBatchResults bounds circular refs, class instances, and credential keys", async () => {
+  const { trace } = await import("@opentelemetry/api");
+  const injected = [];
+  const originalGetTracerProvider = trace.getTracerProvider.bind(trace);
+  Object.defineProperty(trace, "getTracerProvider", {
+    configurable: true,
+    writable: true,
+    value: () => ({
+      activeSpanProcessor: {
+        onEnd(span) {
+          injected.push(span);
+        },
+      },
+    }),
+  });
+
+  try {
+    class SecretClient {
+      constructor() {
+        this.apiKey = "sk-secret";
+      }
+    }
+    const cyclicMsg = { role: "user", api_key: "sk-msg", client: new SecretClient() };
+    cyclicMsg.self = cyclicMsg;
+    let deep = { token: "tok-secret" };
+    for (let i = 0; i < 24; i += 1) deep = { child: deep };
+
+    const respan = Object.create(Respan.prototype);
+    respan.getClient = () => ({
+      getCurrentTraceId: () => undefined,
+      getCurrentSpanId: () => undefined,
+    });
+    respan.logBatchResults(
+      [{ custom_id: "req-1", body: { model: "gpt-4o", messages: [cyclicMsg, deep] } }],
+      [{
+        custom_id: "req-1",
+        response: {
+          status_code: 200,
+          body: { model: "gpt-4o", choices: [{ message: { role: "assistant", authorization: "Bearer out-secret", content: "ok" } }] },
+        },
+      }],
+    );
+
+    const chatSpan = injected.find((s) => s.name === "batch:req-1");
+    assert.ok(chatSpan);
+    const serialized = JSON.stringify(chatSpan.attributes);
+    for (const secretText of ["sk-secret", "sk-msg", "tok-secret", "out-secret"]) {
+      assert.ok(!serialized.includes(secretText));
+    }
+    assert.ok(serialized.includes("<SecretClient>"));
+    assert.ok(serialized.includes("<Circular Object>"));
+  } finally {
+    Object.defineProperty(trace, "getTracerProvider", {
+      configurable: true,
+      writable: true,
+      value: originalGetTracerProvider,
+    });
+  }
+});

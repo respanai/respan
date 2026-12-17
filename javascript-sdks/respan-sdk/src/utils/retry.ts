@@ -3,6 +3,16 @@
  * Matches Python RetryHandler contract: throws on exhausted retries (no silent swallow).
  */
 
+import { formatSafeError } from "./serialization.js";
+
+const MAX_RESPONSE_LOG_CHARS = 1000;
+
+function truncateResponseLog(text: string): string {
+  return text.length <= MAX_RESPONSE_LOG_CHARS
+    ? text
+    : `${text.slice(0, MAX_RESPONSE_LOG_CHARS)}... [truncated]`;
+}
+
 export interface RetryHandlerOptions {
   maxRetries?: number;
   retryDelaySeconds?: number;
@@ -44,15 +54,14 @@ export async function executeWithRetry<T>(
       lastError = e instanceof Error ? e : new Error(String(e));
       const isLast = attempt === opts.maxRetries - 1;
       if (opts.logRetries) {
+        const safeErr = formatSafeError(lastError);
         if (isLast) {
           console.error(
-            `All ${opts.maxRetries} retries exhausted for ${context}:`,
-            lastError
+            `All ${opts.maxRetries} retries exhausted for ${context}: ${safeErr}`
           );
         } else {
           console.warn(
-            `Retry ${attempt + 1}/${opts.maxRetries} for ${context}:`,
-            lastError
+            `Retry ${attempt + 1}/${opts.maxRetries} for ${context}: ${safeErr}`
           );
         }
       }
@@ -107,21 +116,23 @@ export async function fetchWithRetry({
         }
         const responseText = await response.text();
         if (response.status >= 400 && response.status < 500) {
+          const safeText = truncateResponseLog(responseText);
           console.error(
-            `Respan export client error ${response.status}: ${responseText}`
+            `Respan export client error ${response.status}: ${safeText}`
           );
-          throw new Error(`Client error ${response.status}: ${responseText}`);
+          throw new Error(`Client error ${response.status}: ${safeText}`);
         }
+        const safeText = truncateResponseLog(responseText);
         console.warn(
-          `Respan export server error ${response.status}: ${responseText}`
+          `Respan export server error ${response.status}: ${safeText}`
         );
-        throw new Error(`Server error ${response.status}: ${responseText}`);
+        throw new Error(`Server error ${response.status}: ${safeText}`);
       } catch (error) {
         clearTimeout(timeoutHandle);
         if ((error as Error).name === "AbortError") {
           throw new Error("Respan export request timeout");
         }
-        console.warn("Respan export network error:", error);
+        console.warn("Respan export network error:", formatSafeError(error));
         throw error;
       }
     },

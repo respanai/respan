@@ -310,7 +310,7 @@ test("real AgentSession handoff remains native and connected", async () => {
   );
   const isTurn = (span) => span.attributes["traceloop.entity.path"] === "agent_turn";
   // Every agent span stays connected, except each turn: the root of its own
-  // trace in the call's session (DEV-14483).
+  // trace in the call's session.
   assert.ok(agents.filter((span) => !isTurn(span)).every((span) => span.parentSpanContext));
   const turns = agents.filter(isTurn);
   assert.ok(turns.length > 0);

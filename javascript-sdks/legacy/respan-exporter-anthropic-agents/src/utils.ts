@@ -1,3 +1,5 @@
+import { toJsonable } from "@respan/respan-sdk";
+
 export function buildTraceNameFromPrompt({
   prompt,
 }: {
@@ -17,27 +19,7 @@ export function toSerializableValue({ value }: { value: unknown }): unknown {
   if (value === null || value === undefined) {
     return undefined;
   }
-  if (
-    typeof value === "string" ||
-    typeof value === "number" ||
-    typeof value === "boolean"
-  ) {
-    return value;
-  }
-  if (value instanceof Date) {
-    return value.toISOString();
-  }
-  if (Array.isArray(value)) {
-    return value.map((item) => toSerializableValue({ value: item }));
-  }
-  if (typeof value === "object") {
-    const normalizedObject: Record<string, unknown> = {};
-    Object.entries(value as Record<string, unknown>).forEach(([key, itemValue]) => {
-      normalizedObject[key] = toSerializableValue({ value: itemValue });
-    });
-    return normalizedObject;
-  }
-  return String(value);
+  return toJsonable(value);
 }
 
 export function toSerializableMetadata({

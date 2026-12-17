@@ -913,3 +913,42 @@ test("terminal task_updated closes only its matched background invocation", asyn
   assert.equal(tools[0].status.code, 2);
   instrumentor.deactivate();
 });
+
+test("bounded serialization redacts credential keys, class instances, and circular tool payloads", async () => {
+  captureState.spans = [];
+  class FakeSdkClient {
+    constructor() {
+      this.apiKey = "sk-secret";
+    }
+  }
+  const cyclic = { api_key: "sk-tool-secret", client: new FakeSdkClient() };
+  cyclic.self = cyclic;
+  let deep = { token: "tok-secret" };
+  for (let i = 0; i < 24; i += 1) deep = { nested: deep };
+
+  const sdk = {
+    query({ options }) {
+      return (async function* () {
+        for (const group of options.hooks.PreToolUse)
+          for (const hook of group.hooks)
+            await hook({ tool_name: "Read", tool_input: { cyclic, deep } }, "tool-bounded");
+        for (const group of options.hooks.PostToolUse)
+          for (const hook of group.hooks)
+            await hook({ tool_name: "Read", tool_response: { authorization: "Bearer resp-secret", client: new FakeSdkClient() } }, "tool-bounded");
+        yield { type: "result", subtype: "success", result: "done" };
+      })();
+    },
+  };
+  const instrumentor = new ClaudeAgentSDKInstrumentor({ sdkModule: sdk });
+  await instrumentor.activate();
+  for await (const _ of sdk.query({ prompt: "bounded" })) {}
+  const tool = captureState.spans.find((s) => s.attributes["respan.entity.log_type"] === "tool");
+  assert.ok(tool);
+  const serialized = JSON.stringify(tool.attributes);
+  for (const s of ["sk-secret", "sk-tool-secret", "tok-secret", "resp-secret"]) {
+    assert.ok(!serialized.includes(s));
+  }
+  assert.ok(serialized.includes("<FakeSdkClient>"));
+  assert.ok(serialized.includes("<Circular Object>"));
+  instrumentor.deactivate();
+});

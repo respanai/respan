@@ -12,7 +12,13 @@ import {
   ATTR_GEN_AI_USAGE_CACHE_READ_INPUT_TOKENS,
   ATTR_GEN_AI_USAGE_CACHE_CREATION_INPUT_TOKENS,
 } from "@opentelemetry/semantic-conventions/incubating";
-import { RespanLogType, RespanSpanAttributes } from "@respan/respan-sdk";
+import {
+  RespanLogType,
+  RespanSpanAttributes,
+  safeJsonStringify,
+  safeJsonStringifyOrUndefined,
+  toJsonable,
+} from "@respan/respan-sdk";
 import { SpanAttributes } from "@traceloop/ai-semantic-conventions";
 
 // Respan stores at most this many characters of a session id.
@@ -37,43 +43,13 @@ export function data(value: unknown, key: PropertyKey): any {
   return descriptor && "value" in descriptor ? descriptor.value : undefined;
 }
 
-function copy(value: unknown, seen = new WeakSet<object>()): any {
-  if (value === null || typeof value === "string" || typeof value === "boolean")
-    return value;
-  if (typeof value === "number") return Number.isFinite(value) ? value : null;
-  if (typeof value === "bigint") return BigInt.prototype.toString.call(value);
-  if (!value || typeof value !== "object" || isProxy(value) || seen.has(value))
-    return undefined;
-  if (value instanceof Date) return Date.prototype.toISOString.call(value);
-  seen.add(value);
-  try {
-    if (Array.isArray(value))
-      return Array.from(
-        { length: value.length },
-        (_, i) => copy(data(value, String(i)), seen) ?? null,
-      );
-    const result: Record<string, unknown> = {};
-    for (const [key, descriptor] of Object.entries(
-      Object.getOwnPropertyDescriptors(value),
-    )) {
-      if (descriptor.enumerable && "value" in descriptor) {
-        const item = copy(descriptor.value, seen);
-        if (item !== undefined)
-          Object.defineProperty(result, key, { value: item, enumerable: true });
-      }
-    }
-    return result;
-  } finally {
-    seen.delete(value);
-  }
+function copy(value: unknown): any {
+  if (value === undefined) return undefined;
+  return toJsonable(value);
 }
 
 function json(value: unknown): string | undefined {
-  try {
-    return JSON.stringify(copy(value));
-  } catch {
-    return undefined;
-  }
+  return safeJsonStringifyOrUndefined(value);
 }
 function setJson(attrs: Attributes, key: string, value: unknown): void {
   const serialized = json(value);
@@ -369,7 +345,7 @@ export function metadataAttributes(
   if (span.entityType) merged.mastra_entity_type = span.entityType;
   if (span.tags) merged.mastra_tags = copy(span.tags);
   const attrs: Attributes = {
-    [RespanSpanAttributes.RESPAN_METADATA]: JSON.stringify(merged),
+    [RespanSpanAttributes.RESPAN_METADATA]: safeJsonStringify(merged),
   };
   const request = data(span, "requestContext");
   const customer =

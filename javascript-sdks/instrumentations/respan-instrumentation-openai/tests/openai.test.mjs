@@ -892,3 +892,38 @@ test("reactivation after cancelling an in-flight activation installs patches", a
     }
   }
 });
+
+test("bounded serialization redacts credentials and handles circular/class inputs in OpenAI spans", async () => {
+  const sdk = await import("openai");
+  exporter.reset();
+  const instrumentor = new OpenAIInstrumentor({ openAI: sdk });
+  await instrumentor.activate();
+  try {
+    class FakeClient {
+      constructor() {
+        this.apiKey = "sk-secret";
+      }
+    }
+    const cyclic = {
+      authorization: "Bearer auth-secret",
+      client: new FakeClient(),
+      text: "hi",
+      toJSON() {
+        return { text: "hi" };
+      },
+    };
+    cyclic.self = cyclic;
+    await clientFor(sdk.default, chatResult()).chat.completions.create({
+      model: "gpt-4o-mini",
+      messages: [{ role: "user", content: [cyclic] }],
+    });
+    const span = onlySpan();
+    const raw = JSON.stringify(span.attributes);
+    assert.ok(!raw.includes("sk-secret"));
+    assert.ok(!raw.includes("auth-secret"));
+    assert.ok(raw.includes("<FakeClient>"));
+    assert.ok(raw.includes("<Circular Object>"));
+  } finally {
+    instrumentor.deactivate();
+  }
+});

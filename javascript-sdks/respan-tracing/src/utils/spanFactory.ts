@@ -9,7 +9,7 @@
 import { trace, SpanKind, SpanStatusCode } from "@opentelemetry/api";
 import type { ReadableSpan } from "@opentelemetry/sdk-trace-base";
 import { hrTime, hrTimeDuration } from "@opentelemetry/core";
-import { RESPAN_SPAN_ATTRIBUTES_MAP, RespanSpanAttributes } from "@respan/respan-sdk";
+import { RESPAN_SPAN_ATTRIBUTES_MAP, RespanSpanAttributes, safeJsonStringify } from "@respan/respan-sdk";
 import { RESPAN_PACKAGE_NAME } from "../constants/index.js";
 import { getPropagatedAttributes } from "./context.js";
 import { mergeCanonicalMetadataAttributes } from "./metadata.js";
@@ -113,7 +113,7 @@ export function buildReadableSpan(opts: BuildSpanOptions): ReadableSpan {
           // Only set non-metadata values when caller attrs do not already exist.
           continue;
         } else if (key === "prompt" && typeof value === "object") {
-          attrs[attrKey] = JSON.stringify(value);
+          attrs[attrKey] = safeJsonStringify(value);
         } else {
           attrs[attrKey] = value;
         }

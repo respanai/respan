@@ -1,5 +1,11 @@
 import { trace, context, AttributeValue } from '@opentelemetry/api';
-import { RespanParams, RESPAN_SPAN_ATTRIBUTES_MAP } from '@respan/respan-sdk';
+import {
+    RespanParams,
+    RESPAN_SPAN_ATTRIBUTES_MAP,
+    safeJsonStringify,
+    toJsonable,
+    isPlainObject,
+} from '@respan/respan-sdk';
 import {
     setTimeToFirstTokenAttribute,
     timeToFirstTokenParam,
@@ -30,18 +36,24 @@ export async function withRespanSpanAttributes<T>(
         Object.entries(params).forEach(([key, value]) => {
             if (key in RESPAN_SPAN_ATTRIBUTES_MAP && key !== "metadata") {
                 try {
-                    currentSpan.setAttribute(RESPAN_SPAN_ATTRIBUTES_MAP[key], value as AttributeValue);
+                    const safeValue =
+                        typeof value === "object" && value !== null && !Array.isArray(value)
+                            ? safeJsonStringify(value)
+                            : toJsonable(value);
+                    if (safeValue !== undefined) {
+                        currentSpan.setAttribute(RESPAN_SPAN_ATTRIBUTES_MAP[key], safeValue as AttributeValue);
+                    }
                 } catch (e) {
-                    console.warn(`Failed to set span attribute ${RESPAN_SPAN_ATTRIBUTES_MAP[key]}=${value}: ${e}`);
+                    console.warn(`Failed to set span attribute ${RESPAN_SPAN_ATTRIBUTES_MAP[key]}=${safeJsonStringify(value)}: ${e}`);
                 }
             }
         });
 
-        if (params.metadata) {
+        if (params.metadata && isPlainObject(params.metadata)) {
             Object.entries(params.metadata).forEach(([key, value]) => {
                 currentSpan.setAttribute(
                     `${RESPAN_SPAN_ATTRIBUTES_MAP.metadata}.${key}`,
-                    JSON.stringify(value)
+                    safeJsonStringify(value)
                 );
             });
         }

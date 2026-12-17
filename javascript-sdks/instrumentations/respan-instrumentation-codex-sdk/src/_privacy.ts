@@ -10,7 +10,7 @@ import {
   CONTEXT_KEY_ALLOW_TRACE_CONTENT,
   SpanAttributes,
 } from "@traceloop/ai-semantic-conventions";
-import { RespanSpanAttributes } from "@respan/respan-sdk";
+import { RespanSpanAttributes, safeJsonStringify } from "@respan/respan-sdk";
 import { data, primitive, type Row } from "./_data.js";
 import { types } from "node:util";
 
@@ -105,7 +105,7 @@ export class ContentGuard {
   }
 
   metadata(value: Row): void {
-    this.safeMetadata = JSON.stringify(value);
+    this.safeMetadata = safeJsonStringify(value);
     let output = this.safeMetadata;
     const previous = data(
       this.rawAttributes,
@@ -115,7 +115,7 @@ export class ContentGuard {
       try {
         const parsed = JSON.parse(previous);
         if (parsed && typeof parsed === "object" && !Array.isArray(parsed))
-          output = JSON.stringify({ ...parsed, ...value });
+          output = safeJsonStringify({ ...parsed, ...value });
       } catch {
         /* Preserve only valid canonical JSON metadata. */
       }

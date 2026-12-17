@@ -131,8 +131,7 @@ export const OFF_CONTRACT_ALIAS_KEYS = [
   "parallel_tool_calls",
 ] as const;
 
-// A voice turn's timings on its root span, read by the backend's session turn
-// view (respan-backend utils/constants/traces_constants.py VOICE_* keys).
+// Voice turn timings stored on its root span (`voice` metadata segment).
 export const VOICE_METADATA_SEGMENT = "voice";
 export const VOICE_KEYS = {
   TURN_INDEX: "turn_index",

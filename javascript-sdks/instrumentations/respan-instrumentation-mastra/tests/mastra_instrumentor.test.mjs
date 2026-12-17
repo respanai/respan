@@ -476,13 +476,15 @@ test("serializer skips getters toJSON proxies and preserves cycles without touch
   const span = native(instance, "safe-copy", input, output);
   assert.deepEqual(
     JSON.parse(attrs("safe-copy")[SpanAttributes.TRACELOOP_ENTITY_OUTPUT]),
-    span.output,
+    { ...span.output, same: { ...span.output.same, secret: "[REDACTED]" } },
   );
+  assert.equal(span.output.same.secret, "private");
   assert.equal(touched, 4);
   assert.deepEqual(
     JSON.parse(attrs("safe-copy")[SpanAttributes.TRACELOOP_ENTITY_INPUT]),
-    span.input,
+    { ...span.input, secret: "[REDACTED]" },
   );
+  assert.equal(span.input.secret, "private");
   const before = touched;
   contentAttributes({ type: "generic", input, output });
   assert.equal(touched, before);
@@ -822,4 +824,43 @@ test("no session without a usable threadId", async () => {
       undefined,
     );
   }
+});
+
+test("bounded serialization redacts credentials and guards class instances, cycles, and deep nesting", () => {
+  exporter.reset();
+  class FakeClient {
+    constructor() {
+      this.apiKey = "sk-secret";
+    }
+  }
+  const cyclic = { authorization: "Bearer mastra-secret", client: new FakeClient() };
+  cyclic.self = cyclic;
+  let deep = { password: "pw-secret" };
+  for (let i = 0; i < 24; i += 1) deep = { child: deep };
+
+  const { instance } = setup();
+  const root = instance.startSpan({
+    name: "bounded-span",
+    type: SpanType.GENERIC,
+    input: { cyclic, deep },
+    metadata: { api_key: "sk-meta-secret", client: new FakeClient() },
+  });
+  root.end({ output: { token: "tok-secret" } });
+  const raw = JSON.stringify(attrs("bounded-span"));
+  for (const s of ["sk-secret", "mastra-secret", "pw-secret", "sk-meta-secret", "tok-secret"]) {
+    assert.ok(!raw.includes(s));
+  }
+
+  const direct = contentAttributes({
+    type: SpanType.GENERIC,
+    name: "direct-bounded",
+    input: { client: new FakeClient(), cyclic, deep },
+  });
+  const directRaw = JSON.stringify(direct);
+  assert.ok(!directRaw.includes("sk-secret"));
+  assert.ok(!directRaw.includes("mastra-secret"));
+  assert.ok(!directRaw.includes("pw-secret"));
+  assert.ok(directRaw.includes("<FakeClient>"));
+  assert.ok(directRaw.includes("<Circular Object>"));
+  assert.ok(directRaw.includes("<Object>"));
 });

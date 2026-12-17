@@ -762,3 +762,23 @@ test("released LlamaIndex native compatibility", async (t) => {
   context.disable();
   trace.disable();
 });
+
+test("bounded serialization redacts credentials and guards class instances, cycles, and deep nesting", async () => {
+  const { json } = await import("../dist/_helpers.js");
+  class FakeLlamaClient {
+    constructor() {
+      this.apiKey = "sk-secret";
+    }
+  }
+  const cyclic = { api_key: "sk-llama-secret", client: new FakeLlamaClient() };
+  cyclic.self = cyclic;
+  let deep = { cookie: "llama-cookie" };
+  for (let i = 0; i < 24; i += 1) deep = { child: deep };
+  const out = json({ cyclic, deep });
+  for (const s of ["sk-secret", "sk-llama-secret", "llama-cookie"]) {
+    assert.ok(!out.includes(s));
+  }
+  assert.ok(out.includes("<FakeLlamaClient>"));
+  assert.ok(out.includes("<Circular Object>"));
+  assert.ok(out.includes("<Object>"));
+});

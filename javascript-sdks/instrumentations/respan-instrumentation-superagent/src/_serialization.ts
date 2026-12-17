@@ -1,32 +1,19 @@
 import { types } from "node:util";
+import { safeJsonStringify as sdkSafeJsonStringify } from "@respan/respan-sdk";
 import { data, snapshot } from "./_privacy.js";
 
 export function serializeValue(value: unknown): unknown {
-  if (value && typeof value === "object" && !types.isProxy(value)) {
-    if (value instanceof URL)
-      return Object.getOwnPropertyDescriptor(URL.prototype, "href")!.get!.call(
-        value,
-      );
-    if (typeof Blob !== "undefined" && value instanceof Blob)
-      return {
-        type: Object.getOwnPropertyDescriptor(
-          Blob.prototype,
-          "type",
-        )!.get!.call(value),
-        size: Object.getOwnPropertyDescriptor(
-          Blob.prototype,
-          "size",
-        )!.get!.call(value),
-      };
+  if (
+    value &&
+    (typeof value === "object" || typeof value === "function") &&
+    types.isProxy(value)
+  ) {
+    return undefined;
   }
   return snapshot(value);
 }
 export function safeJsonStringify(value: unknown): string {
-  try {
-    return JSON.stringify(serializeValue(value)) ?? "null";
-  } catch {
-    return "null";
-  }
+  return sdkSafeJsonStringify(serializeValue(value));
 }
 export function normalizeCallInput(
   methodName: string,

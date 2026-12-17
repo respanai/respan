@@ -4,8 +4,12 @@ import {
   RespanParamsSchema,
   RespanSpanAttributes,
   RESPAN_SPAN_ATTRIBUTES_MAP,
+  safeJsonStringify,
+  toJsonable,
+  isPlainObject,
 } from "@respan/respan-sdk";
 import { metadataAttributeKey, LOG_PREFIX_DEBUG, LOG_PREFIX_WARN } from "../constants/index.js";
+import { debugLog } from "./logger.js";
 import {
   setTimeToFirstTokenAttribute,
   timeToFirstTokenParam,
@@ -56,7 +60,7 @@ export const updateCurrentSpan = (
 ): boolean => {
   const currentSpan = getCurrentSpan();
   if (!currentSpan) {
-    console.debug(
+    debugLog(
       "[Respan Debug] No active span found. Cannot update span."
     );
     return false;
@@ -66,7 +70,7 @@ export const updateCurrentSpan = (
     const { respanParams, attributes, status, statusDescription, name } =
       options;
 
-    console.debug("[Respan Debug] Updating current span with:", {
+    debugLog("[Respan Debug] Updating current span with:", {
       hasRespanParams: !!respanParams,
       respanParamsKeys: respanParams
         ? Object.keys(respanParams)
@@ -82,7 +86,7 @@ export const updateCurrentSpan = (
     // Update span name if provided
     if (name) {
       currentSpan.updateName(name);
-      console.debug(`[Respan Debug] Updated span name to: ${name}`);
+      debugLog(`[Respan Debug] Updated span name to: ${name}`);
     }
 
     // Set Respan-specific attributes
@@ -95,7 +99,7 @@ export const updateCurrentSpan = (
       Object.entries(attributes).forEach(([key, value]) => {
         try {
           currentSpan.setAttribute(key, value);
-          console.debug(`[Respan Debug] Set attribute: ${key}=${value}`);
+          debugLog(`[Respan Debug] Set attribute: ${key}=${value}`);
         } catch (error) {
           console.warn(
             `[Respan Debug] Failed to set attribute ${key}=${value}:`,
@@ -111,7 +115,7 @@ export const updateCurrentSpan = (
         code: status,
         message: statusDescription,
       });
-      console.debug(
+      debugLog(
         `[Respan Debug] Set span status: ${status}${
           statusDescription ? ` (${statusDescription})` : ""
         }`
@@ -138,16 +142,16 @@ const setRespanAttributes = (
   respanParams: Record<string, any>
 ): void => {
   try {
-    console.debug(
+    debugLog(
       "[Respan Debug] Setting Respan attributes:",
-      respanParams
+      toJsonable(respanParams)
     );
 
     // Validate parameters using the imported schema
     let validatedParams: Record<string, any>;
     try {
       validatedParams = RespanParamsSchema.parse(respanParams);
-      console.debug("[Respan Debug] Parameters validated successfully");
+      debugLog("[Respan Debug] Parameters validated successfully");
     } catch (validationError) {
       console.warn(
         "[Respan Debug] Failed to validate Respan params:",
@@ -164,32 +168,39 @@ const setRespanAttributes = (
       if (key in RESPAN_SPAN_ATTRIBUTES_MAP && key !== "metadata") {
         try {
           const attributeKey = RESPAN_SPAN_ATTRIBUTES_MAP[key];
-          span.setAttribute(attributeKey, value);
-          console.debug(
-            `[Respan Debug] Set Respan attribute: ${attributeKey}=${value}`
+          const safeValue =
+            typeof value === "object" && value !== null && !Array.isArray(value)
+              ? safeJsonStringify(value)
+              : toJsonable(value);
+          if (safeValue !== undefined) {
+            span.setAttribute(attributeKey, safeValue as any);
+          }
+          debugLog(
+            `[Respan Debug] Set Respan attribute: ${attributeKey}=${safeValue}`
           );
         } catch (error) {
           console.warn(
-            `[Respan Debug] Failed to set span attribute ${RESPAN_SPAN_ATTRIBUTES_MAP[key]}=${value}:`,
+            `[Respan Debug] Failed to set span attribute ${RESPAN_SPAN_ATTRIBUTES_MAP[key]}=${safeJsonStringify(value)}:`,
             error
           );
         }
       }
 
       // Handle metadata specially using the proper enum
-      if (key === "metadata" && typeof value === "object" && value !== null) {
-        console.debug("[Respan Debug] Setting metadata attributes:", value);
-        Object.entries(value as Record<string, any>).forEach(
+      if (key === "metadata" && isPlainObject(value)) {
+        const safeMetadata = toJsonable(value) as Record<string, any>;
+        debugLog("[Respan Debug] Setting metadata attributes:", safeMetadata);
+        Object.entries(safeMetadata).forEach(
           ([metadataKey, metadataValue]) => {
             try {
               const fullKey = metadataAttributeKey(metadataKey);
               span.setAttribute(fullKey, metadataValue);
-              console.debug(
+              debugLog(
                 `${LOG_PREFIX_DEBUG} Set metadata attribute: ${fullKey}=${metadataValue}`
               );
             } catch (error) {
               console.warn(
-                `[Respan Debug] Failed to set metadata attribute ${metadataKey}=${metadataValue}:`,
+                `[Respan Debug] Failed to set metadata attribute ${metadataKey}=${safeJsonStringify(metadataValue)}:`,
                 error
               );
             }

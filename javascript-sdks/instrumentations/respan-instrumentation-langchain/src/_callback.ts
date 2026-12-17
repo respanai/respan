@@ -6,7 +6,11 @@ import {
   TraceFlags,
   type Span,
 } from "@opentelemetry/api";
-import { RespanLogType, RespanSpanAttributes } from "@respan/respan-sdk";
+import {
+  RespanLogType,
+  RespanSpanAttributes,
+  safeJsonStringify,
+} from "@respan/respan-sdk";
 import {
   SpanAttributes,
   LLMRequestTypeValues,
@@ -274,7 +278,7 @@ export class RespanCallbackHandler {
       if (Object.keys(extra).length)
         span.setAttribute(
           RespanSpanAttributes.RESPAN_METADATA,
-          JSON.stringify(extra),
+          safeJsonStringify(extra),
         );
       const custom = data(normalized, "custom_identifier");
       if (typeof custom === "string")
@@ -446,7 +450,9 @@ export class RespanCallbackHandler {
       for (const [key, value] of Object.entries(message))
         if (value !== undefined)
           record.indexed[`${prefix}.${index}.${key}`] =
-            typeof value === "object" ? JSON.stringify(value) : value;
+            typeof value === "object"
+              ? (safeJsonString(value) ?? "null")
+              : value;
     });
   }
   handleChatModelStart(
@@ -537,7 +543,7 @@ export class RespanCallbackHandler {
         if (calls)
           record.span.setAttribute(
             `${SpanAttributes.LLM_COMPLETIONS}.0.tool_calls`,
-            JSON.stringify(calls),
+            safeJsonStringify(calls),
           );
       }
     }
@@ -599,7 +605,7 @@ export class RespanCallbackHandler {
             try {
               record.span.setAttribute(
                 SpanAttributes.TRACELOOP_ENTITY_INPUT,
-                JSON.stringify({ ...JSON.parse(input), name: nativeName }),
+                safeJsonStringify({ ...JSON.parse(input), name: nativeName }),
               );
             } catch {}
           }

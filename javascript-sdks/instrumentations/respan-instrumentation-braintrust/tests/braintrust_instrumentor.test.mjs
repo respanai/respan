@@ -832,3 +832,23 @@ test("peer: second active owner with traceContent false is a ceiling", async () 
     await permissive.deactivate();
   }
 });
+
+test("bounded serialization redacts credentials and guards class instances, cycles, and deep nesting", async () => {
+  const { json } = await import("../dist/_data.js");
+  class FakeBraintrustClient {
+    constructor() {
+      this.apiKey = "sk-secret";
+    }
+  }
+  const cyclic = { authorization: "Bearer bt-secret", client: new FakeBraintrustClient() };
+  cyclic.self = cyclic;
+  let deep = { token: "bt-tok" };
+  for (let i = 0; i < 24; i += 1) deep = { child: deep };
+  const out = json({ cyclic, deep });
+  for (const s of ["sk-secret", "bt-secret", "bt-tok"]) {
+    assert.ok(!out.includes(s));
+  }
+  assert.ok(out.includes("<FakeBraintrustClient>"));
+  assert.ok(out.includes("<Circular Object>"));
+  assert.ok(out.includes("<Object>"));
+});
