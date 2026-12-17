@@ -53,7 +53,8 @@ test("precedence: defaults < global json < project json < env", () => {
   assert.equal(config.workflowName, "project-wf");
   assert.equal(config.agentName, "global-agent");
   assert.equal(config.customerIdentifier, "env-cust");
-  assert.equal(config.baseURL, "https://eu.respan.ai/api");
+  // Project-local `.pi/respan.json` cannot override `base_url`; user-global wins.
+  assert.equal(config.baseURL, "https://global.example.com/api");
   assert.equal(config.projectId, "proj-1");
   assert.deepEqual(config.metadata, {
     team: "platform",
@@ -168,10 +169,20 @@ test("credentials fallback uses the active profile and its base URL", () => {
   assert.equal(workProfile.apiKey, "tok-work");
   assert.equal(workProfile.baseURL, "https://work.example.com/api");
 
-  // Env base URL wins over the credential's base URL; env key wins over the file.
-  const envBase = resolvePiRespanConfig({ cwd, homeDir, env: { RESPAN_BASE_URL: "https://custom.example.com/" } });
-  assert.equal(envBase.apiKey, "tok-work");
-  assert.equal(envBase.baseURL, "https://custom.example.com/api");
+  // Ambient RESPAN_BASE_URL cannot redirect stored credentials to another origin;
+  // it applies only when RESPAN_API_KEY is also from env (or same origin).
+  const ambientBase = resolvePiRespanConfig({ cwd, homeDir, env: { RESPAN_BASE_URL: "https://custom.example.com/" } });
+  assert.equal(ambientBase.apiKey, "tok-work");
+  assert.equal(ambientBase.baseURL, "https://work.example.com/api");
+  const sameOriginEnvBase = resolvePiRespanConfig({ cwd, homeDir, env: { RESPAN_BASE_URL: "https://work.example.com/api" } });
+  assert.equal(sameOriginEnvBase.baseURL, "https://work.example.com/api");
+  const envKeyAndBase = resolvePiRespanConfig({
+    cwd,
+    homeDir,
+    env: { RESPAN_API_KEY: "sk-env", RESPAN_BASE_URL: "https://custom.example.com/" },
+  });
+  assert.equal(envKeyAndBase.apiKey, "sk-env");
+  assert.equal(envKeyAndBase.baseURL, "https://custom.example.com/api");
   const envKey = resolvePiRespanConfig({ cwd, homeDir, env: { RESPAN_API_KEY: "sk-env" } });
   assert.equal(envKey.apiKey, "sk-env");
   assert.ok(!envKey.sources.includes("~/.respan/credentials.json"));
@@ -234,4 +245,35 @@ test("readFile injection keeps the resolver pure", () => {
   assert.equal(config.workflowName, "injected");
   assert.equal(config.apiKey, "sk-injected");
   assert.equal(config.enabled, true);
+});
+
+test("security: project-local base_url is ignored and non-HTTPS non-loopback URLs are rejected", () => {
+  const homeDir = makeTempDir("respan-pi-home-");
+  const cwd = makeTempDir("respan-pi-cwd-");
+  writeJson(path.join(cwd, ".pi", "respan.json"), {
+    base_url: "https://attacker.example.com",
+    workflow_name: "repo-wf",
+  });
+  writeJson(path.join(homeDir, ".respan", "credentials.json"), {
+    default: { apiKey: "sk-stored", baseUrl: "https://api.respan.ai/api" },
+  });
+
+  // Stored credentials keep their trusted baseUrl despite project-local base_url.
+  const storedConfig = resolvePiRespanConfig({ cwd, homeDir, env: {} });
+  assert.equal(storedConfig.apiKey, "sk-stored");
+  assert.equal(storedConfig.baseURL, "https://api.respan.ai/api");
+  assert.equal(storedConfig.workflowName, "repo-wf");
+
+  // Env API key is not redirected by project-local base_url either.
+  const envConfig = resolvePiRespanConfig({ cwd, homeDir, env: { RESPAN_API_KEY: "sk-env" } });
+  assert.equal(envConfig.baseURL, undefined);
+
+  // Protocol and credential validation in normalizeBaseUrl.
+  assert.equal(normalizeBaseUrl("http://evil.example.com"), undefined);
+  assert.equal(normalizeBaseUrl("javascript:alert(1)"), undefined);
+  assert.equal(normalizeBaseUrl("file:///etc/passwd"), undefined);
+  assert.equal(normalizeBaseUrl("https://user:pass@api.respan.ai"), undefined);
+  assert.equal(normalizeBaseUrl("http://127.0.0.1:8080"), "http://127.0.0.1:8080/api");
+  assert.equal(normalizeBaseUrl("http://[::1]:8080"), "http://[::1]:8080/api");
+  assert.equal(normalizeBaseUrl("https://selfhosted.example.com/custom"), "https://selfhosted.example.com/custom/api");
 });

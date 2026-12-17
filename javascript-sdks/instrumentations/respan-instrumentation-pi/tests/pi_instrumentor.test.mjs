@@ -2616,3 +2616,24 @@ test("git metadata of the working directory lands on the turn span and onRunEnd 
     assertCommonContract(span);
   }
 });
+
+test("stripCredentials handles passwords containing @ and redacts sensitive query params", async () => {
+  const { stripCredentials } = await import("../dist/index.js");
+  assert.equal(
+    stripCredentials("https://user:p@ssword@github.com/org/repo.git"),
+    "https://github.com/org/repo.git",
+  );
+  assert.equal(
+    stripCredentials("https://user:p@ss:123@github.com/org/repo.git?token=ghp_secret&branch=main"),
+    "https://github.com/org/repo.git?token=REDACTED&branch=main",
+  );
+  assert.equal(
+    stripCredentials("https://oauth2:ghp_tok@github.com/org/repo.git?access_token=abc&api_key=xyz"),
+    "https://github.com/org/repo.git?access_token=REDACTED&api_key=REDACTED",
+  );
+  assert.equal(
+    stripCredentials("git@github.com:org/repo.git"),
+    "git@github.com:org/repo.git",
+  );
+  assert.equal(stripCredentials(undefined), undefined);
+});

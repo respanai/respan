@@ -563,3 +563,19 @@ test("after each run the TUI shows a link to the trace (Respan cloud only)", asy
   await pi.emit("session_shutdown", { reason: "quit" }, ctx);
   assert.deepEqual(widgets.at(-1), ["respan-trace", undefined, undefined]);
 });
+
+test("runtimeKey hashes apiKey with sha256 instead of embedding plaintext", async () => {
+  const { createHash } = await import("node:crypto");
+  const { runtimeKey } = await import("../dist/extension.js");
+  const secretKey = "sk-plaintext-secret-api-key-9999";
+  const key = runtimeKey({
+    enabled: true,
+    apiKey: secretKey,
+    baseURL: "https://api.respan.ai/api",
+    debug: false,
+    sources: ["env"],
+  });
+  const expectedHash = createHash("sha256").update(secretKey).digest("hex");
+  assert.ok(!key.includes(secretKey), "plaintext apiKey must not appear in runtimeKey");
+  assert.ok(key.includes(expectedHash), "sha256 hash of apiKey must be used in runtimeKey");
+});

@@ -55,14 +55,43 @@ export function normalizeBaseUrl(value: unknown): string | undefined {
   if (typeof value !== "string") {
     return undefined;
   }
-  let url = value.trim().replace(/\/+$/, "");
-  if (!url) {
+  const trimmed = value.trim().replace(/\/+$/, "");
+  if (!trimmed) {
     return undefined;
   }
-  if (!url.endsWith("/api")) {
-    url = `${url}/api`;
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    return undefined;
   }
-  return url;
+  if (parsed.username || parsed.password) {
+    return undefined;
+  }
+  const isHttps = parsed.protocol === "https:";
+  const isLoopbackHttp = parsed.protocol === "http:" && isLoopbackHostname(parsed.hostname);
+  if (!isHttps && !isLoopbackHttp) {
+    return undefined;
+  }
+  return trimmed.endsWith("/api") ? trimmed : `${trimmed}/api`;
+}
+
+function isLoopbackHostname(hostname: string): boolean {
+  const normalized = hostname.toLowerCase();
+  return (
+    normalized === "localhost" ||
+    normalized === "127.0.0.1" ||
+    normalized === "[::1]" ||
+    normalized === "::1"
+  );
+}
+
+function isSameOrigin(left: string, right: string): boolean {
+  try {
+    return new URL(left).origin === new URL(right).origin;
+  } catch {
+    return false;
+  }
 }
 
 export function resolvePiRespanConfig(
@@ -76,7 +105,7 @@ export function resolvePiRespanConfig(
   const config: PiRespanConfig = { enabled: true, debug: false, sources: [] };
   let explicitEnabled: boolean | undefined;
 
-  const applyFile = (filePath: string, label: string): void => {
+  const applyFile = (filePath: string, label: string, allowBaseUrl: boolean): void => {
     const record = readJsonRecord(readFile, filePath);
     if (!record) {
       return;
@@ -86,9 +115,11 @@ export function resolvePiRespanConfig(
     if (enabled !== undefined) {
       explicitEnabled = enabled;
     }
-    const baseURL = normalizeBaseUrl(record.base_url);
-    if (baseURL) {
-      config.baseURL = baseURL;
+    if (allowBaseUrl) {
+      const baseURL = normalizeBaseUrl(record.base_url);
+      if (baseURL) {
+        config.baseURL = baseURL;
+      }
     }
     const workflowName = nonEmptyString(record.workflow_name) ?? nonEmptyString(record.span_name);
     if (workflowName) {
@@ -123,8 +154,10 @@ export function resolvePiRespanConfig(
     }
   };
 
-  applyFile(piGlobalConfigPath(homeDir), "~/.pi/agent/respan.json");
-  applyFile(piProjectConfigPath(cwd), ".pi/respan.json");
+  applyFile(piGlobalConfigPath(homeDir), "~/.pi/agent/respan.json", true);
+  // Project-local `.pi/respan.json` may come from an untrusted repository; ignore `base_url`
+  // so it cannot redirect API keys or stored credentials to an attacker-controlled endpoint.
+  applyFile(piProjectConfigPath(cwd), ".pi/respan.json", false);
 
   let envUsed = false;
   const tracing = parseBooleanFlag(env.RESPAN_PI_TRACING);
@@ -138,7 +171,7 @@ export function resolvePiRespanConfig(
     envUsed = true;
   }
   const envBaseUrl = normalizeBaseUrl(env.RESPAN_BASE_URL);
-  if (envBaseUrl) {
+  if (envBaseUrl && envApiKey) {
     config.baseURL = envBaseUrl;
     envUsed = true;
   }
@@ -161,19 +194,24 @@ export function resolvePiRespanConfig(
     config.debug = isDebugEnabled(env);
     envUsed = true;
   }
-  if (envUsed) {
-    config.sources.push("env");
-  }
 
   if (!config.apiKey) {
     const stored = readStoredCredentials(readFile, homeDir);
     if (stored?.apiKey) {
       config.apiKey = stored.apiKey;
       config.sources.push("~/.respan/credentials.json");
-      if (!config.baseURL && stored.baseUrl) {
+      const credentialOrigin = stored.baseUrl ?? DEFAULT_RESPAN_BASE_URL;
+      if (envBaseUrl && isSameOrigin(envBaseUrl, credentialOrigin)) {
+        config.baseURL = envBaseUrl;
+        envUsed = true;
+      } else if (!config.baseURL && stored.baseUrl) {
         config.baseURL = stored.baseUrl;
       }
     }
+  }
+
+  if (envUsed) {
+    config.sources.push("env");
   }
 
   if (config.projectId) {

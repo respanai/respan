@@ -12,6 +12,7 @@
  * running and the footer shows why.
  */
 
+import { createHash } from "node:crypto";
 import { RespanTelemetry } from "@respan/tracing";
 
 import { resolvePiRespanConfig, type PiRespanConfig } from "./_config.js";
@@ -405,9 +406,12 @@ function runtimeRegistry(): Map<string, SharedRuntime> {
   return registry;
 }
 
-function runtimeKey(config: PiRespanConfig): string {
+export function runtimeKey(config: PiRespanConfig): string {
+  const apiKeyHash = config.apiKey
+    ? createHash("sha256").update(config.apiKey).digest("hex")
+    : undefined;
   return JSON.stringify([
-    config.apiKey,
+    apiKeyHash,
     config.baseURL,
     config.workflowName,
     config.agentName,

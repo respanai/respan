@@ -1,6 +1,17 @@
 /** Turn Playwright call parameters and results into the JSON Respan renders. */
 
-import { CREDENTIAL_KEY, MASKED_TEXT, OUTPUT_TEXT_LIMIT, TRUNCATED_SUFFIX } from "./_constants.js";
+import {
+  COOKIE_CREDENTIAL_KEY,
+  COOKIE_METHODS,
+  CREDENTIAL_KEY,
+  HEADER_METHODS,
+  NAME_VALUE_CREDENTIAL_CONTAINER_KEYS,
+  OUTPUT_TEXT_LIMIT,
+  REDACTED_TEXT,
+  SENSITIVE_VALUE_CONTAINER_KEYS,
+  STORAGE_STATE_METHODS,
+  TRUNCATED_SUFFIX,
+} from "./_constants.js";
 import { imagePart, isImage } from "./_shared.js";
 
 type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
@@ -8,6 +19,13 @@ type Row = Record<string, any>;
 const MAX_DEPTH = 8;
 /** Read-only accessors Playwright objects answer locally (no browser round trip). */
 const DESCRIBED = ["url", "status", "method", "suggestedFilename"] as const;
+
+export interface JsonableOptions {
+  credentials?: RegExp;
+  redactValues?: boolean;
+  redactNameValueByKey?: boolean;
+  seen?: WeakSet<object>;
+}
 
 function text(value: string): string {
   return value.length <= OUTPUT_TEXT_LIMIT ? value : value.slice(0, OUTPUT_TEXT_LIMIT) + TRUNCATED_SUFFIX.replace("{size}", String(value.length));
@@ -33,8 +51,28 @@ function isPlaywrightObject(value: Row): boolean {
   return typeof value._guid === "string" && typeof value._type === "string";
 }
 
+function isPlainObject(value: object): boolean {
+  const prototype = Object.getPrototypeOf(value);
+  return prototype === Object.prototype || prototype === null;
+}
+
+function isPrimitiveRedacted(value: unknown): boolean {
+  return typeof value === "string" || typeof value === "number" || typeof value === "boolean";
+}
+
+function optionsForMethod(method: string | undefined): JsonableOptions {
+  if (!method) return {};
+  if (COOKIE_METHODS.has(method) || STORAGE_STATE_METHODS.has(method)) {
+    return { credentials: COOKIE_CREDENTIAL_KEY, redactValues: true };
+  }
+  if (HEADER_METHODS.has(method)) {
+    return { redactNameValueByKey: true };
+  }
+  return {};
+}
+
 /** A JSON-safe copy: binary becomes its length, Playwright objects a description. */
-export function jsonable(value: unknown, depth = 0): Json {
+export function jsonable(value: unknown, depth = 0, options: JsonableOptions = {}): Json {
   if (value === null || value === undefined) return null;
   if (typeof value === "string") return text(value);
   if (typeof value === "boolean") return value;
@@ -44,20 +82,68 @@ export function jsonable(value: unknown, depth = 0): Json {
   if (value instanceof Uint8Array) return { type: "bytes", length: value.byteLength };
   if (typeof value !== "object") return { type: typeof value };
   if (value instanceof RegExp) return String(value);
-  if (value instanceof Date) return value.toISOString();
+  if (value instanceof Date) return Number.isNaN(value.getTime()) ? "<Invalid Date>" : value.toISOString();
   if (value instanceof Error) return { type: value.name, message: text(value.message) };
   if (isPlaywrightObject(value as Row)) return describe(value as Row);
   // Results carry channels; each points at its Playwright object.
   const owner = (value as Row)._object;
   if (owner && typeof owner === "object" && isPlaywrightObject(owner)) return describe(owner);
+
+  const seen = options.seen ?? new WeakSet<object>();
+  const typeName = (value as Row).constructor?.name || "Object";
+  if (seen.has(value)) return `<Circular ${typeName}>`;
   if (depth >= MAX_DEPTH) return { type: "object", truncated: true };
-  if (Array.isArray(value)) return value.map((item) => jsonable(item, depth + 1));
-  const out: Record<string, Json> = {};
-  for (const [key, item] of Object.entries(value)) {
-    if (item === undefined) continue;
-    out[key] = CREDENTIAL_KEY.test(key) && typeof item === "string" ? MASKED_TEXT : jsonable(item, depth + 1);
+
+  if (Array.isArray(value)) {
+    seen.add(value);
+    try {
+      return value.map((item) => jsonable(item, depth + 1, { ...options, seen }));
+    } finally {
+      seen.delete(value);
+    }
   }
-  return out;
+
+  if (!isPlainObject(value)) {
+    const prototype = Object.getPrototypeOf(value);
+    return `<${prototype?.constructor?.name || typeName}>`;
+  }
+
+  const credentials = options.redactValues
+    ? COOKIE_CREDENTIAL_KEY
+    : options.credentials ?? CREDENTIAL_KEY;
+  const row = value as Row;
+  const isSensitiveNamedValue =
+    options.redactNameValueByKey &&
+    typeof row.name === "string" &&
+    "value" in row &&
+    CREDENTIAL_KEY.test(row.name);
+
+  seen.add(value);
+  try {
+    const out: Record<string, Json> = {};
+    for (const [key, item] of Object.entries(row)) {
+      if (item === undefined || typeof item === "function") continue;
+      if (isSensitiveNamedValue && key === "value" && isPrimitiveRedacted(item)) {
+        out[key] = REDACTED_TEXT;
+        continue;
+      }
+      if (credentials.test(key) && isPrimitiveRedacted(item)) {
+        out[key] = REDACTED_TEXT;
+        continue;
+      }
+      const nextOptions: JsonableOptions = {
+        ...options,
+        seen,
+        redactValues: options.redactValues || SENSITIVE_VALUE_CONTAINER_KEYS.test(key),
+        redactNameValueByKey:
+          options.redactNameValueByKey || NAME_VALUE_CREDENTIAL_CONTAINER_KEYS.test(key),
+      };
+      out[key] = jsonable(item, depth + 1, nextOptions);
+    }
+    return out;
+  } finally {
+    seen.delete(value);
+  }
 }
 
 /**
@@ -83,20 +169,36 @@ export function deserialize(value: any, depth = 0): unknown {
 }
 
 /** The call's parameters as sent to the browser, made readable. */
-export function callInput(params: Row | undefined): Row {
+export function callInput(params: Row | undefined, method?: string): Row {
   const input: Row = {};
+  const baseOptions = optionsForMethod(method);
   for (const [key, value] of Object.entries(params ?? {})) {
     if (value === undefined) continue;
+    const itemOptions: JsonableOptions = {
+      ...baseOptions,
+      redactValues: baseOptions.redactValues || SENSITIVE_VALUE_CONTAINER_KEYS.test(key),
+      redactNameValueByKey:
+        baseOptions.redactNameValueByKey || NAME_VALUE_CREDENTIAL_CONTAINER_KEYS.test(key),
+    };
     // `evaluate` arguments travel serialized; show the value the caller passed.
-    input[key] = key === "arg" && value && typeof value === "object" && "value" in value ? jsonable(deserialize(value.value)) : jsonable(value);
+    input[key] =
+      key === "arg" && value && typeof value === "object" && "value" in value
+        ? jsonable(deserialize(value.value), 0, itemOptions)
+        : jsonable(value, 0, itemOptions);
   }
   return input;
 }
 
 /** The call's result, made readable; screenshot bytes become an inline JPEG image part. */
-export function callOutput(result: unknown, keepImages: boolean, evaluated: boolean): unknown {
+export function callOutput(
+  result: unknown,
+  keepImages: boolean,
+  evaluated: boolean,
+  method?: string,
+): unknown {
+  const baseOptions = optionsForMethod(method);
   if (result === null || result === undefined) return undefined;
-  if (typeof result !== "object") return jsonable(result);
+  if (typeof result !== "object") return jsonable(result, 0, baseOptions);
   const row = result as Row;
   const binary = row.binary;
   if (binary instanceof Uint8Array && isImage(binary)) {
@@ -106,5 +208,15 @@ export function callOutput(result: unknown, keepImages: boolean, evaluated: bool
   // Most results are `{value}` / `{response}` / `{element}`: unwrap the single field.
   const single = keys.length === 1 && !isPlaywrightObject(row) && !row._object ? row[keys[0]] : result;
   if (single === undefined || single === null) return undefined;
-  return jsonable(evaluated && keys[0] === "value" ? deserialize(single) : single);
+  const unwrappedKey = keys.length === 1 ? keys[0] : undefined;
+  const outputOptions: JsonableOptions = {
+    ...baseOptions,
+    redactValues:
+      baseOptions.redactValues ||
+      Boolean(unwrappedKey && SENSITIVE_VALUE_CONTAINER_KEYS.test(unwrappedKey)),
+    redactNameValueByKey:
+      baseOptions.redactNameValueByKey ||
+      Boolean(unwrappedKey && NAME_VALUE_CREDENTIAL_CONTAINER_KEYS.test(unwrappedKey)),
+  };
+  return jsonable(evaluated && keys[0] === "value" ? deserialize(single) : single, 0, outputOptions);
 }

@@ -312,7 +312,7 @@ export class Respan implements INodeType {
 				const responseData = await this.helpers.httpRequestWithAuthentication.call(this, 'respanApi', {
 					method: 'GET',
 					baseURL: 'https://api.respan.co/api',
-					url: `/prompts/${promptId}/versions/`,
+					url: `/prompts/${encodeURIComponent(promptId)}/versions/`,
 					json: true,
 				});
 				
@@ -351,7 +351,7 @@ export class Respan implements INodeType {
 					const versionsData = await this.helpers.httpRequestWithAuthentication.call(this, 'respanApi', {
 						method: 'GET',
 						baseURL: 'https://api.respan.co/api',
-						url: `/prompts/${promptId}/versions/`,
+						url: `/prompts/${encodeURIComponent(promptId)}/versions/`,
 						json: true,
 					});
 					
@@ -370,7 +370,7 @@ export class Respan implements INodeType {
 				const versionData = await this.helpers.httpRequestWithAuthentication.call(this, 'respanApi', {
 					method: 'GET',
 					baseURL: 'https://api.respan.co/api',
-					url: `/prompts/${promptId}/versions/${versionNumber}/`,
+					url: `/prompts/${encodeURIComponent(promptId)}/versions/${encodeURIComponent(versionNumber)}/`,
 					json: true,
 				});
 				
