@@ -216,53 +216,96 @@ jobs:
 
       - name: Publish and smoke JavaScript packages in dependency order
         run: |
-          while IFS='|' read -r package_name package_version package_slug bin_name has_peer_dependencies; do
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+
+          records = json.loads(
+              Path(".release-sync/javascript-publish-order.json").read_text()
+          )
+          planned_names = {record["name"] for record in records}
+          depended_on = set()
+          for record in records:
+              manifest = json.loads((Path(record["path"]) / "package.json").read_text())
+              for field in ("dependencies", "optionalDependencies", "peerDependencies"):
+                  for dep_name in (manifest.get(field) or {}):
+                      if dep_name != record["name"] and dep_name in planned_names:
+                          depended_on.add(dep_name)
+
+          depended_records = [r for r in records if r["name"] in depended_on]
+          leaf_records = [r for r in records if r["name"] not in depended_on]
+
+          actions = []
+          for r in depended_records:
+              actions.append(("both", r))
+          for r in leaf_records:
+              actions.append(("publish", r))
+          for r in leaf_records:
+              actions.append(("smoke", r))
+
+          lines = []
+          for action, r in actions:
+              lines.append(
+                  "|".join([
+                      action,
+                      r["name"],
+                      r["version"],
+                      r["slug"],
+                      r.get("bin_name") or "",
+                      "true" if r.get("has_peer_dependencies") else "false",
+                  ])
+              )
+          Path(".release-sync/javascript-publish-actions.txt").write_text(
+              "\n".join(lines) + ("\n" if lines else "")
+          )
+          PY
+
+          while IFS='|' read -r action package_name package_version package_slug bin_name has_peer_dependencies; do
             [ -n "${package_name}" ] || continue
-            npm publish "${RUNNER_TEMP}/${package_slug}.tgz" --access public
 
-            smoke_dir="$(mktemp -d)"
-            (
-              cd "${smoke_dir}"
-              npm init -y >/dev/null 2>&1
+            if [ "${action}" = "both" ] || [ "${action}" = "publish" ]; then
+              npm publish "${RUNNER_TEMP}/${package_slug}.tgz" --access public
+            fi
 
-              for attempt in {1..16}; do
-                if npm view "${package_name}@${package_version}" version >npm-view.log 2>&1; then
-                  break
-                fi
-                if [ "${attempt}" -eq 16 ]; then
-                  cat npm-view.log
-                  exit 1
-                fi
-                sleep 15
-              done
+            if [ "${action}" = "both" ] || [ "${action}" = "smoke" ]; then
+              smoke_dir="$(mktemp -d)"
+              (
+                cd "${smoke_dir}"
+                npm init -y >/dev/null 2>&1
 
-              for attempt in {1..10}; do
-                if npm install --ignore-scripts --prefer-online "${package_name}@${package_version}" >npm-install.log 2>&1; then
-                  break
-                fi
-                if [ "${attempt}" -eq 10 ]; then
-                  cat npm-install.log
-                  exit 1
-                fi
-                sleep 15
-              done
+                for attempt in {1..40}; do
+                  if npm view "${package_name}@${package_version}" version >npm-view.log 2>&1; then
+                    break
+                  fi
+                  if [ "${attempt}" -eq 40 ]; then
+                    cat npm-view.log
+                    exit 1
+                  fi
+                  sleep 15
+                done
 
-              if [ -n "${bin_name}" ]; then
-                "./node_modules/.bin/${bin_name}" --help >/dev/null
-              elif [ "${has_peer_dependencies}" = "true" ]; then
-                echo "Skipping empty-project import smoke for ${package_name} because it declares peer dependencies."
-              else
-                PACKAGE_NAME="${package_name}" node --input-type=module \
-                  -e "await import(process.env.PACKAGE_NAME)"
-              fi
-            )
-          done < <(jq -r '.[] | [
-              .name,
-              .version,
-              .slug,
-              (.bin_name // ""),
-              (if .has_peer_dependencies then "true" else "false" end)
-            ] | join("|")' .release-sync/javascript-publish-order.json)
+                for attempt in {1..16}; do
+                  if npm install --ignore-scripts --prefer-online "${package_name}@${package_version}" >npm-install.log 2>&1; then
+                    break
+                  fi
+                  if [ "${attempt}" -eq 16 ]; then
+                    cat npm-install.log
+                    exit 1
+                  fi
+                  sleep 15
+                done
+
+                if [ -n "${bin_name}" ]; then
+                  "./node_modules/.bin/${bin_name}" --help >/dev/null
+                elif [ "${has_peer_dependencies}" = "true" ]; then
+                  echo "Skipping empty-project import smoke for ${package_name} because it declares peer dependencies."
+                else
+                  PACKAGE_NAME="${package_name}" node --input-type=module \
+                    -e "await import(process.env.PACKAGE_NAME)"
+                fi
+              )
+            fi
+          done < .release-sync/javascript-publish-actions.txt
 
       - name: Record all published JavaScript versions
         run: |
