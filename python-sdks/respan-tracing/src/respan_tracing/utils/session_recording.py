@@ -7,7 +7,8 @@ exist and which one the agent is looking at; the recorder does the rest:
 - injects rrweb's recorder into every page / frame target
   (``Page.addScriptToEvaluateOnNewDocument`` for future documents plus one
   ``Runtime.evaluate`` for the document already loaded), with every input
-  masked and every declared secret masked out of page text;
+  masked, and masks every declared secret Python-side before upload or local
+  replay output;
 - drains the page-global buffer with ``Runtime.evaluate`` (periodically, and
   whenever the caller asks: before an action that may navigate, at step end,
   at run end), keeping events in memory with the target they came from;
@@ -27,11 +28,13 @@ backend) only the agent's root span gets a link, after the upload
 from __future__ import annotations
 
 import asyncio
+import getpass
 import gzip
 import json
 import logging
 import os
 import re
+import stat
 import tempfile
 import time
 from collections.abc import Awaitable, Callable, Iterable, Sequence
@@ -65,7 +68,13 @@ MAX_MARKER_LABEL_CHARS = 200
 SEEK_FRAGMENT = "#t="
 MAX_RAW_BYTES = 20 * 1024 * 1024
 FOCUS_SWITCH_SLACK_MS = 20
-LOCAL_REPLAY_DIR = "respan-session-replays"
+def _local_replay_owner() -> str:
+    if hasattr(os, "getuid"):
+        return str(os.getuid())
+    return re.sub(r"[^0-9A-Za-z_.-]", "_", getpass.getuser() or "user")
+
+
+LOCAL_REPLAY_DIR = f"respan-session-replays-{_local_replay_owner()}"
 
 # rrweb eventWithTime.type values the recorder relies on.
 RRWEB_FULL_SNAPSHOT = 2
@@ -103,18 +112,18 @@ def recorder_script(secrets: Sequence[str] = ()) -> str:
     Same-origin child frames are skipped (the parent's recorder serializes
     them); cross-origin frames post their events to the parent, which is how
     rrweb merges out-of-process iframes into one stream.
+
+    The ``secrets`` parameter is kept for backwards compatibility; secret
+    masking is performed Python-side before upload or local replay output.
     """
+    _ = secrets
     return (
         "(function(){if(window.%(g)s&&!window.%(g)s.stopped)return;"
         "try{if(window.parent!==window){window.parent.document;return;}}catch(e){}"
         "%(rrweb)s\n"
-        "var secrets=%(secrets)s;"
-        "function maskText(t){for(var i=0;i<secrets.length;i++){var s=secrets[i];"
-        "if(s&&t.indexOf(s)!==-1){t=t.split(s).join(new Array(s.length+1).join('*'));}}return t;}"
         "var r={buf:[],stopped:false,stop:null};"
         "var opts={emit:function(e){if(!r.stopped)r.buf.push(e);},maskAllInputs:true,"
         "recordCrossOriginIframes:true,sampling:{mousemove:50,scroll:150,input:'last'}};"
-        "if(secrets.length){opts.maskTextSelector='*';opts.maskTextFn=maskText;}"
         "r.drain=function(){var b=r.buf;r.buf=[];return JSON.stringify(b);};"
         "r.snapshot=function(){try{rrwebRecord.takeFullSnapshot(true);}catch(e){}};"
         "r.halt=function(){r.stopped=true;r.buf=[];try{r.stop&&r.stop();}catch(e){}};"
@@ -124,7 +133,6 @@ def recorder_script(secrets: Sequence[str] = ()) -> str:
     ) % {
         "g": _RECORDER_GLOBAL,
         "rrweb": _rrweb_record_source(),
-        "secrets": json.dumps([s for s in secrets if s]),
     }
 
 
@@ -402,6 +410,8 @@ def _iso(moment: datetime) -> str:
 def _mask_json(text: str, secrets: Sequence[str]) -> str:
     """Backstop for what rrweb's masking cannot see (attributes, URLs, CSS)."""
     for secret in sorted(set(secrets), key=len, reverse=True):
+        if not secret:
+            continue
         for variant in {secret, json.dumps(secret)[1:-1]}:
             text = text.replace(variant, "*" * len(secret))
     return text
@@ -545,7 +555,7 @@ async def upload_recording(
             reason = f"HTTP {response.status_code}: {response.text[:200]}"
         except Exception as exc:
             reason = f"{type(exc).__name__}: {exc}"
-    paths = write_local_replay(body, trace_id=trace_id)
+    paths = write_local_replay(body, trace_id=trace_id, secrets=recording.secrets)
     logger.warning(
         "Respan session replay upload failed (%s); saved locally: %s",
         reason,
@@ -654,16 +664,66 @@ def _html_text(value: Any) -> str:
     return re.sub(r"[^0-9A-Za-z_.:-]", "", str(value or ""))
 
 
-def write_local_replay(body: bytes, *, trace_id: str, directory: Optional[Path] = None) -> list[Path]:
+def _ensure_private_replay_dir(directory: Optional[Path] = None) -> Path:
+    folder = directory or Path(tempfile.gettempdir()) / LOCAL_REPLAY_DIR
+    if folder.is_symlink():
+        raise PermissionError(f"Refusing symlink replay directory: {folder}")
+    folder.mkdir(parents=True, exist_ok=True, mode=0o700)
+    st = os.lstat(folder)
+    if stat.S_ISLNK(st.st_mode) or not stat.S_ISDIR(st.st_mode):
+        raise PermissionError(f"Invalid replay directory: {folder}")
+    if hasattr(os, "getuid") and st.st_uid != os.getuid():
+        raise PermissionError(f"Replay directory not owned by current user: {folder}")
+    if hasattr(os, "chmod"):
+        os.chmod(folder, 0o700)
+    return folder
+
+
+def _write_private_bytes(path: Path, data: bytes) -> None:
+    if path.is_symlink():
+        raise PermissionError(f"Refusing to follow symlink: {path}")
+    flags = (
+        os.O_CREAT
+        | os.O_WRONLY
+        | os.O_TRUNC
+        | getattr(os, "O_NOFOLLOW", 0)
+        | getattr(os, "O_BINARY", 0)
+    )
+    fd = os.open(path, flags, 0o600)
+    try:
+        if hasattr(os, "fchmod"):
+            os.fchmod(fd, 0o600)
+        with os.fdopen(fd, "wb") as handle:
+            fd = -1
+            handle.write(data)
+    finally:
+        if fd != -1:
+            os.close(fd)
+
+
+def write_local_replay(
+    body: bytes,
+    *,
+    trace_id: str,
+    directory: Optional[Path] = None,
+    secrets: Sequence[str] = (),
+) -> list[Path]:
     """Write ``<trace>.json.gz`` + ``<trace>.html``; returns the paths written."""
     try:
-        folder = directory or Path(tempfile.gettempdir()) / LOCAL_REPLAY_DIR
-        folder.mkdir(parents=True, exist_ok=True)
+        folder = _ensure_private_replay_dir(directory)
+        raw_json = gzip.decompress(body).decode("utf-8")
+        if secrets:
+            masked_json = _mask_json(raw_json, secrets)
+            body_bytes = gzip.compress(masked_json.encode("utf-8"))
+            html_text = _mask_json(player_html(json.loads(masked_json)), secrets)
+        else:
+            body_bytes = body
+            html_text = player_html(json.loads(raw_json))
         name = _html_text(trace_id) or "recording"
         gz_path = folder / f"{name}.json.gz"
-        gz_path.write_bytes(body)
+        _write_private_bytes(gz_path, body_bytes)
         html_path = folder / f"{name}.html"
-        html_path.write_text(player_html(json.loads(gzip.decompress(body))), encoding="utf-8")
+        _write_private_bytes(html_path, html_text.encode("utf-8"))
         return [gz_path, html_path]
     except Exception:
         logger.debug("could not write the local session replay", exc_info=True)

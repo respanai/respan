@@ -21,8 +21,10 @@ from respan_instrumentation_agno._constants import (
 )
 from respan_sdk.constants.span_attributes import (
     RESPAN_LOG_TYPE,
+    RESPAN_SESSION_ID,
 )
 from respan_tracing.core.tracer import RespanTracer
+from respan_tracing.utils.span_factory import propagate_attributes
 
 AGNO_PROMPT_PREFIX = f"{SpanAttributes.LLM_PROMPTS}."
 AGNO_COMPLETION_PREFIX = f"{SpanAttributes.LLM_COMPLETIONS}."
@@ -320,6 +322,73 @@ def test_sync_run_emits_agent_chat_and_tool_spans(captured_spans):
     assert tool_attributes[SpanAttributes.TRACELOOP_ENTITY_OUTPUT] == "sunny"
 
 
+def _emit_agent_run(output):
+    _otel_emitter.emit_agno_run(
+        target=FakeAgent(),
+        target_kind=AGNO_TARGET_AGENT,
+        input_value="What is the weather?",
+        output=output,
+        events=None,
+        started_at_ns=100,
+        ended_at_ns=200,
+    )
+
+
+def test_agno_session_id_is_the_respan_session(captured_spans):
+    _emit_agent_run(FakeRunOutput())
+    assert captured_spans[0].attributes[RESPAN_SESSION_ID] == "session_123"
+
+
+@pytest.mark.parametrize(
+    "user_grouping",
+    [
+        {"session_identifier": "user-session"},
+        {"thread_identifier": "user-thread"},
+        {"trace_group_identifier": "user-group"},
+    ],
+)
+def test_user_grouping_wins_over_agno_session_id(captured_spans, user_grouping):
+    with propagate_attributes(**user_grouping):
+        _emit_agent_run(FakeRunOutput())
+    assert RESPAN_SESSION_ID not in captured_spans[0].attributes
+
+
+def test_every_span_of_the_run_carries_the_agno_session(captured_spans):
+    _emit_agent_run(FakeRunOutput())
+    assert [span.name for span in captured_spans] == [
+        "agno.agent",
+        "agno.model_request",
+        "agno.tool",
+    ]
+    for span in captured_spans:
+        assert span.attributes[RESPAN_SESSION_ID] == "session_123", span.name
+
+
+@pytest.mark.parametrize(
+    "user_grouping",
+    [
+        {"session_identifier": "user-session"},
+        {"thread_identifier": "user-thread"},
+        {"trace_group_identifier": "user-group"},
+    ],
+)
+def test_user_grouping_wins_on_agno_child_spans(captured_spans, user_grouping):
+    with propagate_attributes(**user_grouping):
+        _emit_agent_run(FakeRunOutput())
+    for span in captured_spans:
+        session = span.attributes.get(RESPAN_SESSION_ID)
+        assert session in (None, user_grouping.get("session_identifier")), span.name
+
+
+@pytest.mark.parametrize("session_id", [None, "", "x" * 256])
+def test_no_respan_session_without_a_usable_agno_session_id(captured_spans, session_id):
+    output = FakeRunOutput()
+    output.session_id = session_id
+    _emit_agent_run(output)
+    for span in captured_spans:
+        assert RESPAN_SESSION_ID not in span.attributes, span.name
+
+
 def test_instrumented_sync_stream_emits_after_consumption(captured_spans):
     agent = FakeStreamingAgent()
     instrumentor = AgnoInstrumentor(agent=agent)
@@ -486,4 +555,49 @@ def test_callable_tool_definition_includes_json_schema(captured_spans):
             "days": {"type": "integer"},
         },
         "required": ["city"],
+    }
+
+
+def test_serialization_and_object_to_dict_bound_arbitrary_objects_and_redact_secrets():
+    from respan_instrumentation_agno import _serialization
+
+    class FakeClient:
+        def __init__(self):
+            self.api_key = "sk-secret-123"
+            self._headers = {"Authorization": "Bearer secret"}
+
+    client = FakeClient()
+    assert _otel_emitter._object_to_dict(client) == {}
+    assert _serialization.safe_value(client) == "<FakeClient>"
+    encoded = _serialization.json_string({"client": client})
+    assert encoded == '{"client":"<FakeClient>"}'
+    assert "sk-secret-123" not in encoded
+    assert "Bearer secret" not in encoded
+
+    sensitive = _serialization.safe_value(
+        {
+            "cookie": "sid=1",
+            "token": "tok-1",
+            "credential": "cred-1",
+            "private_key": "pk-1",
+            "headers": {"x": "1"},
+            "dsn": "postgres://user:pass@host/db",
+            "safe": "ok",
+        }
+    )
+    assert sensitive == {
+        "cookie": "[REDACTED]",
+        "token": "[REDACTED]",
+        "credential": "[REDACTED]",
+        "private_key": "[REDACTED]",
+        "headers": "[REDACTED]",
+        "dsn": "[REDACTED]",
+        "safe": "ok",
+    }
+
+    cyclic = {"name": "root"}
+    cyclic["self"] = cyclic
+    assert _serialization.safe_value(cyclic) == {
+        "name": "root",
+        "self": "<Circular dict>",
     }

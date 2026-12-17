@@ -5,7 +5,7 @@ import logging
 from collections.abc import Mapping
 from contextlib import contextmanager
 from contextvars import ContextVar
-from dataclasses import dataclass
+from dataclasses import dataclass, fields, is_dataclass
 from typing import Any, Union, get_args, get_origin
 
 from opentelemetry import context as context_api
@@ -25,6 +25,9 @@ from respan_sdk.constants.span_attributes import (
     RESPAN_LOG_METHOD,
     RESPAN_LOG_TYPE,
     RESPAN_METADATA,
+    RESPAN_SESSION_ID,
+    RESPAN_THREADS_ID,
+    RESPAN_TRACE_GROUP_ID,
 )
 from respan_sdk.utils.data_processing.id_processing import (
     ensure_span_id,
@@ -32,7 +35,11 @@ from respan_sdk.utils.data_processing.id_processing import (
     format_span_id,
     format_trace_id,
 )
-from respan_tracing.utils.span_factory import build_readable_span, inject_span
+from respan_tracing.utils.span_factory import (
+    build_readable_span,
+    inject_span,
+    read_propagated_attributes,
+)
 
 from respan_instrumentation_agno._constants import (
     AGENT_ID_KEY,
@@ -94,6 +101,7 @@ from respan_instrumentation_agno._constants import (
     RUN_COMPLETED_EVENT_SUFFIX,
     RUN_ID_KEY,
     SESSION_ID_KEY,
+    SESSION_ID_MAX_LENGTH,
     STATUS_KEY,
     TEAM_ID_KEY,
     TEAM_NAME_KEY,
@@ -110,7 +118,12 @@ from respan_instrumentation_agno._constants import (
     USER_ROLE,
     VALUE_KEY,
 )
-from respan_instrumentation_agno._serialization import exception_text, safe_text
+from respan_instrumentation_agno._serialization import (
+    MAX_ITEMS,
+    exception_text,
+    safe_text,
+    safe_value,
+)
 from respan_instrumentation_agno._serialization import json_string as _json_string
 
 logger = logging.getLogger(__name__)
@@ -190,25 +203,39 @@ def _object_to_dict(value: Any) -> dict[str, Any]:
     if value is None:
         return {}
     if isinstance(value, Mapping):
-        return dict(value)
+        sanitized = safe_value(value)
+        return sanitized if isinstance(sanitized, dict) else {}
 
-    to_dict = getattr(value, "to_dict", None)
-    if callable(to_dict):
-        converted = to_dict()
-        if isinstance(converted, Mapping):
-            return dict(converted)
+    if not isinstance(value, type):
+        if is_dataclass(value):
+            sanitized = safe_value(
+                {f.name: getattr(value, f.name) for f in fields(value)[:MAX_ITEMS]}
+            )
+            return sanitized if isinstance(sanitized, dict) else {}
 
-    model_dump = getattr(value, "model_dump", None)
-    if callable(model_dump):
-        converted = model_dump()
-        if isinstance(converted, Mapping):
-            return dict(converted)
+        if type(value).__module__.startswith("agno."):
+            to_dict = getattr(value, "to_dict", None)
+            if callable(to_dict):
+                try:
+                    converted = to_dict()
+                except Exception:
+                    return {}
+                if isinstance(converted, Mapping):
+                    sanitized = safe_value(converted)
+                    return sanitized if isinstance(sanitized, dict) else {}
 
-    value_dict = getattr(value, "__dict__", None)
-    if isinstance(value_dict, Mapping):
-        return dict(value_dict)
+        from pydantic import BaseModel
 
-    return {VALUE_KEY: value}
+        if isinstance(value, BaseModel):
+            try:
+                converted = value.model_dump()
+            except Exception:
+                return {}
+            if isinstance(converted, Mapping):
+                sanitized = safe_value(converted)
+                return sanitized if isinstance(sanitized, dict) else {}
+
+    return {}
 
 
 def _attribute_string(value: Any) -> str | None:
@@ -222,6 +249,27 @@ def _attribute_string(value: Any) -> str | None:
 def _set_if_present(attributes: dict[str, Any], key: str, value: Any) -> None:
     if value is not None:
         attributes[key] = value
+
+
+def _set_framework_session(attributes: dict[str, Any], session_id: Any) -> None:
+    """Send Agno's session_id as the Respan session, unless the user set a
+    session, thread or trace group (propagated or on the span): those win."""
+    if session_id is None or not str(session_id).strip():
+        return
+    if len(str(session_id)) > SESSION_ID_MAX_LENGTH:
+        return
+    current = {**read_propagated_attributes(), **attributes}
+    if any(
+        current.get(key)
+        for key in (RESPAN_SESSION_ID, RESPAN_THREADS_ID, RESPAN_TRACE_GROUP_ID)
+    ):
+        return
+    attributes[RESPAN_SESSION_ID] = str(session_id)
+
+
+def _with_session(attributes: dict[str, Any], session_id: Any) -> dict[str, Any]:
+    _set_framework_session(attributes=attributes, session_id=session_id)
+    return attributes
 
 
 def _status_value(output: Any) -> str | None:
@@ -317,6 +365,9 @@ def _input_payload(input_value: Any, output: Any) -> Any:
         output_input_dict = _object_to_dict(value=output_input)
         if output_input_dict:
             return output_input_dict
+        input_content = _object_value(value=output_input, key="input_content")
+        if input_content is not None:
+            return {"input_content": input_content}
     return input_value
 
 
@@ -664,6 +715,7 @@ def _root_attributes(
 
     _set_if_present(attributes=attributes, key=AGNO_RUN_ID_ATTR, value=run_id)
     _set_if_present(attributes=attributes, key=AGNO_SESSION_ID_ATTR, value=session_id)
+    _set_framework_session(attributes=attributes, session_id=session_id)
     _set_if_present(attributes=attributes, key=AGNO_USER_ID_ATTR, value=user_id)
     _set_if_present(attributes=attributes, key=AGNO_STATUS_ATTR, value=status)
     if target_kind == AGNO_TARGET_AGENT:
@@ -851,7 +903,7 @@ def _event_attributes(
             target_kind=target_kind,
         ),
         SpanAttributes.TRACELOOP_ENTITY_INPUT: _json_string(
-            value=_object_to_dict(value=event)
+            value=_object_to_dict(value=event) or safe_value(event)
         ),
     }
     _set_if_present(attributes=attributes, key=AGNO_EVENT_NAME_ATTR, value=event_name)
@@ -889,6 +941,8 @@ def emit_agno_run(
         started_at_ns=started_at_ns,
     )
     root_status_code = 500 if _is_error_output(output=selected_output) else 200
+    # Every span of the run carries the session, not only the root.
+    session_id = _object_value(value=selected_output, key=SESSION_ID_KEY)
 
     root_span = build_readable_span(
         name=f"{AGNO_INSTRUMENTATION_NAME}.{target_kind}",
@@ -947,12 +1001,15 @@ def emit_agno_run(
             parent_id=root_span_id,
             start_time_ns=started_at_ns,
             end_time_ns=ended_at_ns,
-            attributes=_chat_attributes(
-                target=target,
-                target_kind=target_kind,
-                input_value=input_value,
-                output=turn,
-                events=[] if messages else safe_events,
+            attributes=_with_session(
+                attributes=_chat_attributes(
+                    target=target,
+                    target_kind=target_kind,
+                    input_value=input_value,
+                    output=turn,
+                    events=[] if messages else safe_events,
+                ),
+                session_id=session_id,
             ),
             status_code=root_status_code,
         )
@@ -989,11 +1046,14 @@ def emit_agno_run(
             parent_id=root_span_id,
             start_time_ns=started_at_ns,
             end_time_ns=ended_at_ns,
-            attributes=_tool_attributes(
-                target=target,
-                target_kind=target_kind,
-                output=selected_output,
-                tool_execution=tool_execution,
+            attributes=_with_session(
+                attributes=_tool_attributes(
+                    target=target,
+                    target_kind=target_kind,
+                    output=selected_output,
+                    tool_execution=tool_execution,
+                ),
+                session_id=session_id,
             ),
             status_code=tool_status_code,
         )
@@ -1017,11 +1077,14 @@ def emit_agno_run(
                 parent_id=root_span_id,
                 start_time_ns=started_at_ns,
                 end_time_ns=ended_at_ns,
-                attributes=_event_attributes(
-                    target=target,
-                    target_kind=target_kind,
-                    output=selected_output,
-                    event=event,
+                attributes=_with_session(
+                    attributes=_event_attributes(
+                        target=target,
+                        target_kind=target_kind,
+                        output=selected_output,
+                        event=event,
+                    ),
+                    session_id=session_id,
                 ),
             )
             inject_span(span=event_span)

@@ -7,9 +7,6 @@ export enum RespanSpanAttributes {
     RESPAN_CUSTOMER_PARAMS_EMAIL = "respan.customer_params.email",
     RESPAN_CUSTOMER_PARAMS_NAME = "respan.customer_params.name",
     
-    // Evaluation params
-    RESPAN_EVALUATION_PARAMS_ID = "respan.evaluation_params.evaluation_identifier",
-
     // Threads
     RESPAN_THREADS_ID = "respan.threads.thread_identifier",
 
@@ -40,6 +37,10 @@ export enum RespanSpanAttributes {
     // Set by instrumentations on children of a drop-marked span so the exporter
     // can reparent them per-span, without cross-span (batch-dependent) state.
     RESPAN_INTERNAL_EXPORT_PARENT = "respan.internal.export_parent_span_id",
+    // Set by instrumentations to export a span under another trace id (32 hex),
+    // e.g. one trace per voice turn out of a framework's one trace per call.
+    // Its parent link, if kept, moves to the same trace.
+    RESPAN_INTERNAL_EXPORT_TRACE_ID = "respan.internal.export_trace_id",
 
     // Logging
     RESPAN_LOG_METHOD = "respan.entity.log_method",
@@ -89,7 +90,6 @@ export const RESPAN_SPAN_ATTRIBUTES_MAP: { [key: string]: string } = {
     customer_identifier: RespanSpanAttributes.RESPAN_CUSTOMER_PARAMS_ID,
     customer_email: RespanSpanAttributes.RESPAN_CUSTOMER_PARAMS_EMAIL,
     customer_name: RespanSpanAttributes.RESPAN_CUSTOMER_PARAMS_NAME,
-    evaluation_identifier: RespanSpanAttributes.RESPAN_EVALUATION_PARAMS_ID,
     thread_identifier: RespanSpanAttributes.RESPAN_THREADS_ID,
     session_identifier: RespanSpanAttributes.RESPAN_SESSION_ID,
     custom_identifier: RespanSpanAttributes.RESPAN_SPAN_CUSTOM_ID,

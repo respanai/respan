@@ -1,0 +1,7 @@
+{
+  "summary": "Harden pi config/credential handling and Playwright span redaction and serialization",
+  "packages": {
+    "@respan/instrumentation-pi": "patch",
+    "@respan/instrumentation-playwright": "patch"
+  }
+}

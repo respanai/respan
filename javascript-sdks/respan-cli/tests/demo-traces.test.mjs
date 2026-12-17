@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { DEMO_TRACES } from '../dist/lib/demo/trace-fixtures.js';
+import { tracesSeeder } from '../dist/lib/demo/seed-traces.js';
 
 const SEMANTIC_NAME = /^(llm\.[a-z0-9.-]+|agent\.[a-z_]+|tool\.[a-z_]+|handoff\.[a-z]+_to_[a-z]+|embedding)$/;
 
@@ -44,4 +45,23 @@ test('demo child spans use the semantic span names', () => {
       }
     }
   }
+});
+
+test('tracesSeeder rejects non-HTTPS remote base URLs before sending credentials', async () => {
+  await assert.rejects(
+    () => tracesSeeder.run({
+      baseUrl: 'http://evil.example.com',
+      authHeader: 'Bearer secret',
+      client: {},
+    }),
+    /HTTPS/,
+  );
+  await assert.rejects(
+    () => tracesSeeder.run({
+      baseUrl: 'https://user:pass@api.respan.ai',
+      authHeader: 'Bearer secret',
+      client: {},
+    }),
+    /credentials/,
+  );
 });

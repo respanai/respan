@@ -3,11 +3,18 @@
 from __future__ import annotations
 
 import ast
+from collections.abc import Mapping, Sequence
+from dataclasses import fields, is_dataclass
+from datetime import date, datetime
+from decimal import Decimal
+from enum import Enum
 import json
 import logging
-from collections.abc import Mapping, Sequence
+import math
+from pathlib import PurePath
 from threading import RLock
 from typing import Any
+from uuid import UUID
 
 from opentelemetry.sdk.trace import ReadableSpan, SpanProcessor
 from opentelemetry.semconv._incubating.attributes import (
@@ -100,6 +107,10 @@ _COMMON_SPAN_RAW_ATTRS = frozenset(
 )
 
 
+_MAX_SERIALIZATION_DEPTH = 32
+_MAX_LITERAL_EVAL_CHARS = 65536
+
+
 def _safe_json_loads(value: Any) -> Any:
     if not isinstance(value, str):
         return value
@@ -109,9 +120,11 @@ def _safe_json_loads(value: Any) -> Any:
         stripped = value.strip()
         if not stripped or stripped[:1] not in {"{", "[", "("}:
             return value
+        if len(stripped) > _MAX_LITERAL_EVAL_CHARS:
+            return value
         try:
             return ast.literal_eval(stripped)
-        except (SyntaxError, ValueError):
+        except (SyntaxError, ValueError, RecursionError, MemoryError):
             return value
 
 
@@ -120,46 +133,102 @@ def _json_string(value: Any) -> str | None:
         return None
     if isinstance(value, str):
         return value
-    return json.dumps(_to_jsonable(value), default=str)
+    return json.dumps(_to_jsonable(value))
 
 
-def _to_jsonable(value: Any, *, depth: int = 0) -> Any:
-    if depth > 6:
-        return repr(value)
-    if value is None or isinstance(value, (str, int, float, bool)):
+def _to_jsonable(
+    value: Any,
+    *,
+    depth: int = 0,
+    seen: set[int] | None = None,
+) -> Any:
+    if value is None or isinstance(value, bool):
         return value
-    if isinstance(value, bytes):
-        return value.decode("utf-8", errors="replace")
-    if isinstance(value, Mapping):
-        return {
-            str(key): _to_jsonable(item, depth=depth + 1)
-            for key, item in value.items()
-            if not callable(item)
-        }
-    if isinstance(value, Sequence) and not isinstance(value, (str, bytes, bytearray)):
-        return [_to_jsonable(item, depth=depth + 1) for item in value]
+    if isinstance(value, Enum):
+        return _to_jsonable(value.value, depth=depth, seen=seen)
+    if isinstance(value, (str, int)):
+        return value
+    if isinstance(value, float):
+        return value if math.isfinite(value) else str(value)
+    if isinstance(value, (datetime, date)):
+        return value.isoformat()
+    if isinstance(value, (UUID, Decimal, PurePath)):
+        return str(value)
+    if isinstance(value, (bytes, bytearray, memoryview)):
+        return (
+            value.decode("utf-8", errors="replace")
+            if isinstance(value, bytes)
+            else f"<{type(value).__name__}: {len(value)} bytes>"
+        )
 
-    model_dump = getattr(value, "model_dump", None)
-    if callable(model_dump):
-        try:
-            return _to_jsonable(
-                model_dump(mode="json", exclude_none=True),
-                depth=depth + 1,
-            )
-        except TypeError:
-            return _to_jsonable(model_dump(), depth=depth + 1)
+    if depth >= _MAX_SERIALIZATION_DEPTH:
+        return f"<{type(value).__name__}>"
 
-    to_dict = getattr(value, "dict", None)
-    if callable(to_dict):
-        return _to_jsonable(to_dict(), depth=depth + 1)
+    active_seen = set() if seen is None else seen
+    obj_id = id(value)
+    if obj_id in active_seen:
+        return f"<Circular {type(value).__name__}>"
 
-    if hasattr(value, "__dict__"):
-        return {
-            key: _to_jsonable(item, depth=depth + 1)
-            for key, item in vars(value).items()
-            if not key.startswith("_") and not callable(item)
-        }
-    return repr(value)
+    active_seen.add(obj_id)
+    try:
+        if isinstance(value, Mapping):
+            return {
+                str(key): _to_jsonable(item, depth=depth + 1, seen=active_seen)
+                for key, item in value.items()
+                if not callable(item)
+            }
+        if (
+            isinstance(value, Sequence)
+            and not isinstance(value, (str, bytes, bytearray, memoryview))
+        ) or isinstance(value, (set, frozenset)):
+            return [
+                _to_jsonable(item, depth=depth + 1, seen=active_seen)
+                for item in value
+            ]
+
+        if not isinstance(value, type):
+            model_dump = getattr(value, "model_dump", None)
+            if callable(model_dump):
+                try:
+                    dumped = model_dump(mode="json", exclude_none=True)
+                except TypeError:
+                    try:
+                        dumped = model_dump()
+                    except Exception:
+                        return f"<{type(value).__name__}>"
+                except Exception:
+                    return f"<{type(value).__name__}>"
+                return _to_jsonable(dumped, depth=depth + 1, seen=active_seen)
+
+            to_dict = getattr(value, "dict", None)
+            if callable(to_dict):
+                try:
+                    dumped = to_dict()
+                except Exception:
+                    return f"<{type(value).__name__}>"
+                return _to_jsonable(dumped, depth=depth + 1, seen=active_seen)
+
+            tolist = getattr(value, "tolist", None)
+            if callable(tolist):
+                try:
+                    converted = tolist()
+                except Exception:
+                    return f"<{type(value).__name__}>"
+                return _to_jsonable(converted, depth=depth + 1, seen=active_seen)
+
+            if is_dataclass(value):
+                return {
+                    field.name: _to_jsonable(
+                        getattr(value, field.name),
+                        depth=depth + 1,
+                        seen=active_seen,
+                    )
+                    for field in fields(value)
+                }
+    finally:
+        active_seen.discard(obj_id)
+
+    return f"<{type(value).__name__}>"
 
 
 def _set_if_present(attrs: dict[str, Any], key: str, value: Any) -> None:
@@ -314,7 +383,7 @@ def _normalize_arguments(value: Any) -> str:
         return "{}"
     if isinstance(value, str):
         return value
-    return json.dumps(_to_jsonable(value), default=str)
+    return json.dumps(_to_jsonable(value))
 
 
 def _tool_call_from_part(part: Mapping[str, Any]) -> dict[str, Any] | None:
@@ -423,7 +492,7 @@ def _apply_messages(
             attrs.setdefault(f"{prefix}.content", content)
         if tool_calls:
             attrs.setdefault(
-                f"{prefix}.tool_calls", json.dumps(tool_calls, default=str)
+                f"{prefix}.tool_calls", json.dumps(_to_jsonable(tool_calls))
             )
 
 
@@ -571,7 +640,7 @@ def _apply_chat_attrs(
     if tool_definitions:
         attrs.setdefault(
             SpanAttributes.LLM_REQUEST_FUNCTIONS,
-            json.dumps(tool_definitions, default=str),
+            json.dumps(_to_jsonable(tool_definitions)),
         )
 
     entity_name = _entity_name_for_log_type(span, attrs, LOG_TYPE_CHAT)

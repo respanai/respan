@@ -1,6 +1,7 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { RespanClient } from '@respan/respan-api';
 import { EvalFile, parseEvalFile } from './schema.js';
+import { validateSafeUrl } from '../url-validation.js';
 
 export interface RunEvalResult {
   prompt_id: string;
@@ -362,6 +363,7 @@ async function getDeployedWorkflowVersionId(
 }
 
 function normalizeBaseUrl(baseUrl: string): string {
+  validateSafeUrl(baseUrl, 'Base URL');
   return baseUrl.replace(/\/+$/, '').replace(/\/api$/, '');
 }
 

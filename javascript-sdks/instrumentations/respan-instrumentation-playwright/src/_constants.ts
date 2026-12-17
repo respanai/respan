@@ -76,6 +76,7 @@ export const LISTENER_ADD_METHODS = ["on", "addListener", "prependListener", "on
 export const LISTENER_REMOVE_METHODS = ["off", "removeListener"] as const;
 
 export const MASKED_TEXT = "<masked>";
+export const REDACTED_TEXT = "[REDACTED]";
 export const SECRET_PLACEHOLDER = "<secret>{name}</secret>";
 /** Text typed into a password field is masked everywhere afterwards in the trace as this name. */
 export const LEARNED_SECRET_NAME = "password";
@@ -84,8 +85,17 @@ export const MAX_LEARNED_SECRETS = 32;
 export const MIN_LEARNED_SECRET_LENGTH = 4;
 /** Traces whose learned passwords are remembered (oldest dropped first). */
 export const MAX_LEARNED_TRACES = 256;
-/** Option keys whose values are credentials (`httpCredentials.password`, `proxy.password`). */
-export const CREDENTIAL_KEY = /^(password|passphrase|secret|token|apiKey|api_key)$/i;
+/** Option keys and HTTP header names whose values are credentials. */
+export const CREDENTIAL_KEY =
+  /^(password|passphrase|secret|token|apiKey|api_key|authorization|proxy-authorization|cookie|set-cookie|x-api-key|x-auth-token|x-access-token|x-csrf-token|access_token|refresh_token|client_secret|private_key)$/i;
+/** Calls whose arguments or results are cookies or storage state: their values are credentials too. */
+export const COOKIE_METHODS = new Set(["addCookies", "cookies"]);
+export const STORAGE_STATE_METHODS = new Set(["storageState", "setStorageState"]);
+export const HEADER_METHODS = new Set(["setExtraHTTPHeaders", "continue", "fetch", "fulfill"]);
+export const SENSITIVE_VALUE_CONTAINER_KEYS = /^(cookies|storageState|localStorage)$/i;
+export const NAME_VALUE_CREDENTIAL_CONTAINER_KEYS = /^(headers|extraHTTPHeaders|formData|params)$/i;
+export const COOKIE_CREDENTIAL_KEY =
+  /^(value|password|passphrase|secret|token|apiKey|api_key|authorization|proxy-authorization|cookie|set-cookie|x-api-key|x-auth-token|x-access-token|x-csrf-token|access_token|refresh_token|client_secret|private_key)$/i;
 
 export const OUTPUT_TEXT_LIMIT = 4000;
 export const TRUNCATED_SUFFIX = "... [truncated, {size} chars]";

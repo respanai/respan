@@ -7,6 +7,17 @@ readonly retryable_error='Error: The `onCancel` handler was attached after the p
 install_log="$(mktemp "${TMPDIR:-/tmp}/respan-yarn-install.XXXXXX")"
 trap 'rm -f "$install_log"' EXIT
 
+has_immutable=0
+for arg in "$@"; do
+  if [ "$arg" = "--immutable" ]; then
+    has_immutable=1
+    break
+  fi
+done
+if [ "$has_immutable" -eq 0 ]; then
+  set -- --immutable "$@"
+fi
+
 for attempt in 1 2 3; do
   if yarn install "$@" 2>&1 | tee "$install_log"; then
     exit 0

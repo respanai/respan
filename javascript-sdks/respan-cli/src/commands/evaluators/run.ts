@@ -7,7 +7,7 @@ export default class EvaluatorsRun extends BaseCommand {
   static flags = {
     ...BaseCommand.baseFlags,
     'dataset-id': Flags.string({ description: 'Dataset ID to evaluate against' }),
-    'log-ids': Flags.string({ description: 'Comma-separated log/span IDs to evaluate' }),
+    'span-ids': Flags.string({ description: 'Comma-separated span IDs to evaluate (--log-ids still works)', aliases: ['log-ids'] }),
     params: Flags.string({ description: 'Additional parameters as JSON string' }),
   };
 
@@ -29,8 +29,8 @@ export default class EvaluatorsRun extends BaseCommand {
         ...extra,
         evaluator_id: args.id,
         ...(flags['dataset-id'] ? { dataset_id: flags['dataset-id'] } : {}),
-        ...(flags['log-ids']
-          ? { log_ids: flags['log-ids'].split(',').map((s) => s.trim()) }
+        ...(flags['span-ids']
+          ? { log_ids: flags['span-ids'].split(',').map((s) => s.trim()) }
           : {}),
       }));
       this.log(JSON.stringify(data, null, 2));

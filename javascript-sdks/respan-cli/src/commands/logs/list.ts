@@ -4,7 +4,8 @@ import { parseFilters, FILTER_SYNTAX_HELP, LOG_FIELDS_HELP, FILTER_EXAMPLES } fr
 import { extractPagination, formatPaginationInfo } from '../../lib/pagination.js';
 
 export default class LogsList extends BaseCommand {
-  static description = `List and filter LLM request logs (spans).
+  static aliases = ['spans:list'];
+  static description = `List and filter spans (LLM request logs). Also: respan spans list.
 
 Supports pagination, sorting, time range, and server-side filtering.
 
@@ -39,7 +40,7 @@ ${FILTER_EXAMPLES}`;
       }
 
       const oneHourAgo = new Date(Date.now() - 60 * 60 * 1000).toISOString();
-      const data = await this.spin('Fetching logs', () => client.spans.listSpans({
+      const data = await this.spin('Fetching spans', () => client.spans.listSpans({
         Authorization: this.getAuthHeader(),
         start_time: flags['start-time'] || oneHourAgo,
         end_time: flags['end-time'] || new Date().toISOString(),

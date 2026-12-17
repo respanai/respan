@@ -27,14 +27,23 @@ export class RespanExporter implements SpanExporter {
   private readonly debug: boolean;
   private readonly apiKey: string;
   private readonly url: string;
+  private readonly posthogApiKey?: string;
+  private readonly posthogBaseUrl?: string;
   constructor(
-    params: { debug?: boolean; apiKey?: string } = {}
+    params: {
+      debug?: boolean;
+      apiKey?: string;
+      posthogApiKey?: string;
+      posthogBaseUrl?: string;
+    } = {}
   ) {
     this.debug = params.debug ?? false;
     this.apiKey = params.apiKey ?? (process.env.RESPAN_API_KEY || "");
     if (!this.apiKey) {
       throw new Error("RESPAN_API_KEY is required");
     }
+    this.posthogApiKey = params.posthogApiKey;
+    this.posthogBaseUrl = params.posthogBaseUrl;
     this.url = RESPAN_TRACING_INGEST_ENDPOINT;
     this.logDebug("RespanExporter initialized", {
       url: this.url,
@@ -181,10 +190,10 @@ export class RespanExporter implements SpanExporter {
       type: this.parseType(span),
       log_type: this.parseLogType(span),
       is_test: process.env.NODE_ENV === "development",
-      posthog_integration: process.env.POSTHOG_API_KEY
+      posthog_integration: this.posthogApiKey
         ? {
-            posthog_api_key: process.env.POSTHOG_API_KEY,
-            posthog_base_url: "https://us.i.posthog.com",
+            posthog_api_key: this.posthogApiKey,
+            posthog_base_url: this.posthogBaseUrl ?? "https://us.i.posthog.com",
           }
         : undefined,
       tool_choice: this.parseToolChoice(span),

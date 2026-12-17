@@ -1,8 +1,16 @@
+from collections.abc import Mapping, Sequence
+from dataclasses import fields, is_dataclass
+from datetime import date, datetime
+from decimal import Decimal
+from enum import Enum
 import logging
+import math
+from pathlib import PurePath
 import random
 import threading
 import time
 from typing import Any, Dict, List, Optional, Union
+from uuid import UUID
 
 import httpx
 from agents.tracing.processor_interface import TracingProcessor
@@ -32,8 +40,16 @@ from respan_sdk.respan_types.param_types import RespanTextLogParams
 logger = logging.getLogger(__name__)
 
 
-def _serialize(obj):
-    """Recursively convert *obj* to plain JSON-serializable Python types.
+_MAX_SERIALIZATION_DEPTH = 32
+
+
+def _serialize(
+    obj: Any,
+    *,
+    _seen: set[int] | None = None,
+    _depth: int = 0,
+) -> Any:
+    """Recursively convert *obj* to bounded JSON-serializable Python types.
 
     Pydantic v2 defers serializer construction for models with forward
     references (``MockValSer``).  The deferred rebuild uses
@@ -42,27 +58,89 @@ def _serialize(obj):
     model instances on ``RespanTextLogParams``, we sidestep the issue
     entirely — ``data.model_dump()`` only ever sees plain types.
     """
-    if obj is None:
-        return None
-    if isinstance(obj, (str, int, float, bool)):
+    if obj is None or isinstance(obj, bool):
         return obj
-    if isinstance(obj, dict):
-        return {k: _serialize(v) for k, v in obj.items()}
-    if isinstance(obj, (list, tuple)):
-        return [_serialize(item) for item in obj]
-    if hasattr(obj, "model_dump"):
-        try:
-            return obj.model_dump(mode="json")
-        except Exception:
-            # MockValSer or other serializer failure — extract public attrs
-            return {
-                k: _serialize(v)
-                for k, v in vars(obj).items()
-                if not k.startswith("_")
-            }
-    if hasattr(obj, "isoformat"):
+    if isinstance(obj, Enum):
+        return _serialize(obj.value, _seen=_seen, _depth=_depth)
+    if isinstance(obj, (str, int)):
+        return obj
+    if isinstance(obj, float):
+        return obj if math.isfinite(obj) else str(obj)
+    if isinstance(obj, (datetime, date)):
         return obj.isoformat()
-    return str(obj)
+    if isinstance(obj, (UUID, Decimal, PurePath)):
+        return str(obj)
+    if isinstance(obj, (bytes, bytearray, memoryview)):
+        return f"<{type(obj).__name__}: {len(obj)} bytes>"
+
+    if _depth >= _MAX_SERIALIZATION_DEPTH:
+        return f"<{type(obj).__name__}>"
+
+    seen = set() if _seen is None else _seen
+    obj_id = id(obj)
+    if obj_id in seen:
+        return f"<Circular {type(obj).__name__}>"
+
+    seen.add(obj_id)
+    try:
+        if isinstance(obj, Mapping):
+            return {
+                str(k): _serialize(v, _seen=seen, _depth=_depth + 1)
+                for k, v in obj.items()
+            }
+        if (
+            isinstance(obj, Sequence)
+            and not isinstance(obj, (str, bytes, bytearray, memoryview))
+        ) or isinstance(obj, (set, frozenset)):
+            return [
+                _serialize(item, _seen=seen, _depth=_depth + 1) for item in obj
+            ]
+
+        if not isinstance(obj, type):
+            model_dump = getattr(obj, "model_dump", None)
+            if callable(model_dump):
+                try:
+                    dumped = model_dump(mode="json")
+                except Exception:
+                    model_fields = getattr(type(obj), "model_fields", None)
+                    if isinstance(model_fields, Mapping):
+                        return {
+                            field_name: _serialize(
+                                getattr(obj, field_name, None),
+                                _seen=seen,
+                                _depth=_depth + 1,
+                            )
+                            for field_name in model_fields
+                        }
+                    return f"<{type(obj).__name__}>"
+                return _serialize(dumped, _seen=seen, _depth=_depth + 1)
+
+            tolist = getattr(obj, "tolist", None)
+            if callable(tolist):
+                try:
+                    converted = tolist()
+                except Exception:
+                    return f"<{type(obj).__name__}>"
+                return _serialize(converted, _seen=seen, _depth=_depth + 1)
+
+            if is_dataclass(obj):
+                return {
+                    field.name: _serialize(
+                        getattr(obj, field.name), _seen=seen, _depth=_depth + 1
+                    )
+                    for field in fields(obj)
+                }
+
+            isoformat = getattr(obj, "isoformat", None)
+            if callable(isoformat):
+                try:
+                    return str(isoformat())
+                except Exception:
+                    return f"<{type(obj).__name__}>"
+    finally:
+        seen.discard(obj_id)
+
+    return f"<{type(obj).__name__}>"
 
 
 # Internal helper functions for converting span data to Respan log format
@@ -104,7 +182,7 @@ def _generation_data_to_respan_log(
     data.input = _serialize(span_data.input)
     data.output = _serialize(span_data.output)
     if span_data.usage:
-        data.usage = span_data.usage
+        data.usage = _serialize(span_data.usage)
 
 
 def _handoff_data_to_respan_log(
@@ -126,11 +204,11 @@ def _custom_data_to_respan_log(
     """Convert CustomSpanData to Respan log format."""
     data.span_name = span_data.name
     data.log_type = LOG_TYPE_CUSTOM
-    data.metadata = span_data.data
+    data.metadata = _serialize(span_data.data)
 
     for key in ["input", "output", "model", "prompt_tokens", "completion_tokens"]:
         if key in span_data.data:
-            setattr(data, key, span_data.data[key])
+            setattr(data, key, _serialize(span_data.data[key]))
 
 
 def _agent_data_to_respan_log(

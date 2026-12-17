@@ -63,7 +63,7 @@ otelcol-contrib yourself with --config <file>.`;
       }
 
       const output = expandHome(flags.output ?? paths.configPath);
-      writeTextFile(output, yaml);
+      writeTextFile(output, yaml, 0o600, 0o700);
       this.log(`Wrote collector config: ${output}`);
       this.log('');
       this.log(`Export URL:   ${exportUrl}`);

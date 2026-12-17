@@ -143,8 +143,18 @@ export function deepMerge(
   return result;
 }
 
-export function ensureDir(dirPath: string): void {
-  fs.mkdirSync(dirPath, { recursive: true });
+export function ensureDir(dirPath: string, mode?: number): void {
+  fs.mkdirSync(dirPath, { recursive: true, ...(mode !== undefined ? { mode } : {}) });
+  if (mode !== undefined && process.platform !== 'win32') {
+    try {
+      const stat = fs.lstatSync(dirPath);
+      if (!stat.isSymbolicLink() && (stat.mode & 0o777) !== mode) {
+        fs.chmodSync(dirPath, mode);
+      }
+    } catch {
+      // Best-effort permission tightening
+    }
+  }
 }
 
 export function readJsonFile(filePath: string): Record<string, unknown> {
@@ -168,9 +178,19 @@ export function readTextFile(filePath: string): string {
   }
 }
 
-export function writeTextFile(filePath: string, content: string): void {
-  ensureDir(path.dirname(filePath));
-  fs.writeFileSync(filePath, content);
+export function writeTextFile(filePath: string, content: string, mode?: number, dirMode?: number): void {
+  ensureDir(path.dirname(filePath), dirMode);
+  fs.writeFileSync(filePath, content, mode !== undefined ? { mode } : undefined);
+  if (mode !== undefined && process.platform !== 'win32') {
+    try {
+      const stat = fs.lstatSync(filePath);
+      if (!stat.isSymbolicLink() && (stat.mode & 0o777) !== mode) {
+        fs.chmodSync(filePath, mode);
+      }
+    } catch {
+      // Best-effort permission tightening
+    }
+  }
 }
 
 /**

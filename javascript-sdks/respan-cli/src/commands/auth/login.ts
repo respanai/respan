@@ -1,17 +1,70 @@
 import { Flags } from '@oclif/core';
-import { select, input } from '@inquirer/prompts';
+import { select, password } from '@inquirer/prompts';
 import * as http from 'node:http';
-import * as open from 'node:child_process';
+import { execFile } from 'node:child_process';
+import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { BaseCommand } from '../../lib/base-command.js';
 import { setCredential, setActiveProfile } from '../../lib/config.js';
 import { printBanner, printLoginSuccess } from '../../lib/banner.js';
-import { DEFAULT_BASE_URL, ENTERPRISE_BASE_URL } from '../../lib/auth.js';
+import { DEFAULT_BASE_URL, ENTERPRISE_BASE_URL, normalizeBaseUrl } from '../../lib/auth.js';
+import { validateSafeUrl } from '../../lib/url-validation.js';
 
 const CALLBACK_PORT = 18392;
 const CALLBACK_PATH = '/callback';
 const LOGIN_TIMEOUT_MS = 120_000;
 const LOGIN_URL_BASE = 'https://platform.respan.ai/login';
 const ENTERPRISE_LOGIN_URL_BASE = 'https://enterprise.respan.ai/login';
+// Overrides the web login page, e.g. a staging frontend. Pair it with
+// --base-url for that deployment's API.
+const LOGIN_URL_ENV = 'RESPAN_LOGIN_URL';
+const CODE_EXCHANGE_PATH = '/auth/cli/token/';
+
+// PKCE (RFC 7636): the browser sends this listener only a one-time code, and
+// the code is worthless without the verifier, which never leaves this process.
+// `state` ties the callback to this login attempt.
+interface LoginAttempt {
+  codeVerifier: string;
+  codeChallenge: string;
+  state: string;
+}
+
+function base64Url(buffer: Buffer): string {
+  return buffer.toString('base64url');
+}
+
+function newLoginAttempt(): LoginAttempt {
+  const codeVerifier = base64Url(randomBytes(32));
+  return {
+    codeVerifier,
+    codeChallenge: base64Url(createHash('sha256').update(codeVerifier).digest()),
+    state: base64Url(randomBytes(16)),
+  };
+}
+
+function isSameState(expected: string, received: string | null): boolean {
+  if (!received) return false;
+  const expectedBytes = Buffer.from(expected);
+  const receivedBytes = Buffer.from(received);
+  return expectedBytes.length === receivedBytes.length && timingSafeEqual(expectedBytes, receivedBytes);
+}
+
+async function exchangeCode(baseUrl: string, code: string, attempt: LoginAttempt, redirectUri: string): Promise<BrowserLoginResult> {
+  const origin = normalizeBaseUrl(baseUrl).replace(/\/api$/, '');
+  validateSafeUrl(origin, 'Base URL');
+  const response = await fetch(`${origin}${CODE_EXCHANGE_PATH}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ code, code_verifier: attempt.codeVerifier, redirect_uri: redirectUri }),
+  });
+  if (!response.ok) {
+    throw new Error('The sign-in code was rejected or expired. Please run `respan auth login` again.');
+  }
+  const body = (await response.json()) as { access?: string; refresh?: string; email?: string };
+  if (!body.access || !body.refresh) {
+    throw new Error('The sign-in response was missing a token. Please try again.');
+  }
+  return { token: body.access, refreshToken: body.refresh, email: body.email };
+}
 
 interface BrowserLoginResult {
   token: string;
@@ -20,8 +73,26 @@ interface BrowserLoginResult {
 }
 
 function openBrowser(url: string): void {
-  const cmd = process.platform === 'darwin' ? 'open' : process.platform === 'win32' ? 'start' : 'xdg-open';
-  open.exec(`${cmd} "${url}"`);
+  const safeUrl = validateSafeUrl(url, 'Login URL').toString();
+  const ignoreLaunchError = () => {
+    // URL is already printed to the terminal if no browser launcher is available.
+  };
+  if (process.platform === 'darwin') {
+    execFile('open', [safeUrl], { shell: false }, ignoreLaunchError);
+  } else if (process.platform === 'win32') {
+    execFile('rundll32.exe', ['url.dll,FileProtocolHandler', safeUrl], { shell: false }, ignoreLaunchError);
+  } else {
+    execFile('xdg-open', [safeUrl], { shell: false }, ignoreLaunchError);
+  }
+}
+
+function escapeHtml(text: string): string {
+  return text
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
 }
 
 function successHtml(): string {
@@ -39,35 +110,61 @@ function errorHtml(msg: string): string {
 <head><meta charset="utf-8"><title>Respan CLI</title>
 <style>body{font-family:-apple-system,system-ui,sans-serif;display:flex;align-items:center;justify-content:center;height:100vh;margin:0;background:#0a0a0f;color:#fff}
 .card{text-align:center;padding:2rem}.icon{font-size:3rem;margin-bottom:1rem;color:#f06464}p{color:#aaa;margin-top:0.5rem}</style></head>
-<body><div class="card"><div class="icon">&#10007;</div><h2>Login failed</h2><p>${msg}</p></div></body></html>`;
+<body><div class="card"><div class="icon">&#10007;</div><h2>Login failed</h2><p>${escapeHtml(msg)}</p></div></body></html>`;
 }
 
-function waitForBrowserLogin(enterprise: boolean): Promise<BrowserLoginResult> {
+function waitForBrowserLogin(enterprise: boolean, baseUrl: string): Promise<BrowserLoginResult> {
+  const attempt = newLoginAttempt();
+  const redirectUri = `http://localhost:${CALLBACK_PORT}${CALLBACK_PATH}`;
   return new Promise((resolve, reject) => {
+    let isSettled = false;
+    const fail = (res: http.ServerResponse, message: string) => {
+      res.writeHead(400, { 'Content-Type': 'text/html', 'Cache-Control': 'no-store' });
+      res.end(errorHtml(message));
+      cleanup();
+      reject(new Error(message));
+    };
+    const succeed = (res: http.ServerResponse, result: BrowserLoginResult) => {
+      res.writeHead(200, { 'Content-Type': 'text/html', 'Cache-Control': 'no-store' });
+      res.end(successHtml());
+      cleanup();
+      resolve(result);
+    };
+
     const server = http.createServer((req, res) => {
+      if (req.method !== 'GET') {
+        res.writeHead(405, { 'Cache-Control': 'no-store' });
+        res.end('Method not allowed');
+        return;
+      }
+
       const url = new URL(req.url || '/', `http://localhost:${CALLBACK_PORT}`);
-      if (url.pathname !== CALLBACK_PATH) {
-        res.writeHead(404);
+      if (url.pathname !== CALLBACK_PATH || isSettled) {
+        res.writeHead(404, { 'Cache-Control': 'no-store' });
         res.end('Not found');
         return;
       }
 
-      const token = url.searchParams.get('token');
-      const refreshToken = url.searchParams.get('refresh_token');
-      const email = url.searchParams.get('email') || undefined;
-
-      if (!token || !refreshToken) {
-        res.writeHead(400, { 'Content-Type': 'text/html' });
-        res.end(errorHtml('Missing token. Please try again.'));
-        cleanup();
-        reject(new Error('Login callback missing token or refresh_token.'));
+      // A callback for another login attempt (or a crafted link) is ignored
+      // without spending this attempt.
+      if (!isSameState(attempt.state, url.searchParams.get('state'))) {
+        res.writeHead(400, { 'Content-Type': 'text/html', 'Cache-Control': 'no-store' });
+        res.end(errorHtml('This sign-in link is not from your current login. Please try again.'));
         return;
       }
 
-      res.writeHead(200, { 'Content-Type': 'text/html' });
-      res.end(successHtml());
-      cleanup();
-      resolve({ token, refreshToken, email });
+      const code = url.searchParams.get('code');
+      if (!code) {
+        isSettled = true;
+        fail(res, 'Missing sign-in code. Please try again.');
+        return;
+      }
+
+      isSettled = true;
+      exchangeCode(baseUrl, code, attempt, redirectUri).then(
+        (result) => succeed(res, result),
+        (error: Error) => fail(res, error.message),
+      );
     });
 
     const timeout = setTimeout(() => {
@@ -89,11 +186,13 @@ function waitForBrowserLogin(enterprise: boolean): Promise<BrowserLoginResult> {
     });
 
     server.listen(CALLBACK_PORT, '127.0.0.1', () => {
-      const redirectUri = `http://localhost:${CALLBACK_PORT}${CALLBACK_PATH}`;
-      const loginUrlBase = enterprise ? ENTERPRISE_LOGIN_URL_BASE : LOGIN_URL_BASE;
-      const loginUrl = new URL(loginUrlBase);
+      const loginUrlBase = process.env[LOGIN_URL_ENV] || (enterprise ? ENTERPRISE_LOGIN_URL_BASE : LOGIN_URL_BASE);
+      const loginUrl = validateSafeUrl(loginUrlBase, 'Login URL');
       loginUrl.searchParams.set('mode', 'cli');
       loginUrl.searchParams.set('redirect_uri', redirectUri);
+      loginUrl.searchParams.set('code_challenge', attempt.codeChallenge);
+      loginUrl.searchParams.set('code_challenge_method', 'S256');
+      loginUrl.searchParams.set('state', attempt.state);
 
       console.log('');
       console.log('  Opening browser to log in...');
@@ -132,7 +231,7 @@ export default class AuthLogin extends BaseCommand {
         { name: 'Enterprise', value: true },
       ],
     }));
-    const baseUrl = flags['base-url'] || (enterprise ? ENTERPRISE_BASE_URL : DEFAULT_BASE_URL);
+    const baseUrl = normalizeBaseUrl(flags['base-url'] || (enterprise ? ENTERPRISE_BASE_URL : DEFAULT_BASE_URL));
 
     // If --api-key passed directly, skip auth method prompt
     if (flags['api-key']) {
@@ -151,13 +250,13 @@ export default class AuthLogin extends BaseCommand {
     });
 
     if (method === 'api_key') {
-      const apiKey = await input({ message: 'Enter your Respan API key:' });
+      const apiKey = await password({ message: 'Enter your Respan API key:', mask: '*' });
       setCredential(profile, { type: 'api_key', apiKey, baseUrl });
       await printLoginSuccess(undefined, profile);
       return;
     }
 
-    const result = await waitForBrowserLogin(enterprise);
+    const result = await waitForBrowserLogin(enterprise, baseUrl);
 
     setCredential(profile, {
       type: 'jwt',

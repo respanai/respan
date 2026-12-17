@@ -5,7 +5,7 @@ import { withMcpClient } from '../../lib/mcp-client.js';
 
 export default class ToolsCall extends BaseCommand {
   static description = 'Call a Respan MCP tool with its exact tool name and JSON arguments. Writes execute immediately; inspect tools list --json before calling.';
-  static args = { name: Args.string({ description: 'MCP tool name, e.g. log_list or trace_get', required: true }) };
+  static args = { name: Args.string({ description: 'MCP tool name, e.g. span_list or trace_get', required: true }) };
   static flags = {
     ...BaseCommand.baseFlags,
     input: Flags.string({ description: 'JSON object of MCP tool arguments', exclusive: ['input-file'] }),

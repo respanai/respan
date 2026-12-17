@@ -141,7 +141,7 @@ config file never contains it.`;
           return;
         }
 
-        writeTextFile(paths.configPath, yaml);
+        writeTextFile(paths.configPath, yaml, 0o600, 0o700);
         this.log(`Wrote collector config: ${paths.configPath}`);
         if (needsVolume) {
           const init = await this.spin(`Creating volume ${VOLUME_NAME}`, () => runDocker(dockerVolumeInitArgs()));
@@ -180,9 +180,9 @@ config file never contains it.`;
       }
 
       await ensureCollectorBinary(paths, this);
-      writeTextFile(paths.configPath, yaml);
+      writeTextFile(paths.configPath, yaml, 0o600, 0o700);
       this.log(`Wrote collector config: ${paths.configPath}`);
-      ensureDir(dataDir);
+      ensureDir(dataDir, 0o700);
       const pid = spawnCollectorBinary(paths, env);
       this.log(`Started otelcol-contrib (pid ${pid}); log: ${paths.logPath}`);
 

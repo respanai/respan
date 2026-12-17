@@ -7,14 +7,14 @@
 </a>
 </p>
 <p align="center">
-  <p align="center">Observability, prompt management, and evals for LLM engineering teams.</p>
+  <p align="center">Respan SDKs for tracing, evals and prompts.</p>
 </p>
 
 <div align="center">
   <a href="https://www.ycombinator.com/companies/respan"><img src="https://img.shields.io/badge/Y%20Combinator-W24-orange" alt="Y Combinator W24"></a>
   <a href="https://www.respan.ai"><img src="https://img.shields.io/badge/Platform-green.svg?style=flat-square" alt="Platform" style="height: 20px;"></a>
   <a href="https://www.respan.ai/docs/documentation/get-started/quickstart"><img src="https://img.shields.io/badge/Documentation-blue.svg?style=flat-square" alt="Documentation" style="height: 20px;"></a>
-  <a href="https://x.com/respan/"><img src="https://img.shields.io/twitter/follow/respan?style=social" alt="Twitter" style="height: 20px;"></a>
+  <a href="https://x.com/RespanAI"><img src="https://img.shields.io/twitter/follow/RespanAI?style=social" alt="Follow @RespanAI on X" style="height: 20px;"></a>
   <a href="https://discord.com/invite/KEanfAafQQ"><img src="https://img.shields.io/badge/discord-7289da.svg?style=flat-square&logo=discord" alt="Discord" style="height: 20px;"></a>
 
 </div>

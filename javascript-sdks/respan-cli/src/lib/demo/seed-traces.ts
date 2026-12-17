@@ -33,6 +33,7 @@ import {
   ExistingResource,
 } from './types.js';
 import { randomBytes } from 'node:crypto';
+import { validateSafeUrl } from '../url-validation.js';
 
 /** Shared, filterable workflow marker stamped on every demo span. */
 const DEMO_WORKFLOW = 'demo';
@@ -75,7 +76,9 @@ function setStringAttr(attrs: OtlpAttr[], key: string, value: string): void {
 /** Resolve the OTLP ingest endpoint from the API base URL. Mirrors the hooks'
  * resolver: append `/v2/traces`, inserting `/api` when the base lacks it. */
 function resolveTracesEndpoint(baseUrl: string): string {
-  const normalized = (baseUrl || 'https://api.respan.ai').replace(/\/+$/, '');
+  const raw = baseUrl || 'https://api.respan.ai';
+  validateSafeUrl(raw, 'Base URL');
+  const normalized = raw.trim().replace(/\/+$/, '');
   return normalized.endsWith('/api')
     ? `${normalized}/v2/traces`
     : `${normalized}/api/v2/traces`;
@@ -136,6 +139,7 @@ function restamp(
  * also on an OTLP `partialSuccess` that rejected spans — so a dropped span surfaces
  * as a loud error instead of a silently span-short trace. */
 async function ingest(endpoint: string, authHeader: string, body: unknown): Promise<void> {
+  validateSafeUrl(endpoint, 'Traces endpoint');
   const res = await fetch(endpoint, {
     method: 'POST',
     headers: {
