@@ -1,0 +1,14 @@
+{
+  "packages": {
+    "@respan/instrumentation-cursor": "patch",
+    "@respan/instrumentation-langchain": "patch",
+    "@respan/instrumentation-livekit": "patch",
+    "@respan/instrumentation-llama-index": "patch",
+    "@respan/instrumentation-mastra": "patch",
+    "@respan/instrumentation-mcp": "patch",
+    "@respan/instrumentation-openai-agents": "patch",
+    "@respan/instrumentation-pi": "patch",
+    "@respan/instrumentation-strands-agents": "patch",
+    "@respan/instrumentation-superagent": "patch"
+  }
+}
