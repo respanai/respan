@@ -6,7 +6,6 @@ import {
   type Span,
 } from "@opentelemetry/api";
 import {
-  CONTEXT_KEY_ALLOW_TRACE_CONTENT,
   SpanAttributes,
 } from "@traceloop/ai-semantic-conventions";
 import {
@@ -22,6 +21,7 @@ import {
 import {
   RespanSpanAttributes,
   safeJsonStringify,
+  shouldCaptureTraceContent,
   toJsonable,
 } from "@respan/respan-sdk";
 
@@ -52,10 +52,10 @@ export function observeRequest(
 ): any {
   const params = args[0] ?? {};
   const parent = context.active();
-  const content =
-    parent.getValue(CONTEXT_KEY_ALLOW_TRACE_CONTENT) ??
-    traceContent ??
-    process.env.TRACELOOP_TRACE_CONTENT !== "false";
+  const content = shouldCaptureTraceContent({
+    traceContent,
+    context: parent,
+  });
   const span = trace.getTracer("@respan/instrumentation-openai").startSpan(
     `openai.${operation}`,
     {
@@ -114,10 +114,12 @@ export function observeRequest(
       if (error !== undefined) {
         const exception =
           error instanceof Error ? error : new Error(String(error));
-        span.recordException(exception);
+        if (content) {
+          span.recordException(exception);
+        }
         span.setStatus({
           code: SpanStatusCode.ERROR,
-          message: exception.message,
+          message: content ? exception.message : exception.name,
         });
         span.setAttribute(ATTR_ERROR_TYPE, exception.name);
         const status = (error as { status?: unknown })?.status;
@@ -325,7 +327,9 @@ function setResult(
   if (result.error || result.status === "failed") {
     span.setStatus({
       code: SpanStatusCode.ERROR,
-      message: result.error?.message ?? "OpenAI response failed",
+      message: content
+        ? (result.error?.message ?? "OpenAI response failed")
+        : "OpenAI response failed",
     });
   }
   if (!content) return;

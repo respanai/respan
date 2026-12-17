@@ -1,6 +1,7 @@
 import { context, trace } from "@opentelemetry/api";
 import { hrTime } from "@opentelemetry/core";
 import type { ReadableSpan } from "@opentelemetry/sdk-trace-base";
+import { ATTR_ERROR_TYPE } from "@opentelemetry/semantic-conventions";
 import {
   ATTR_GEN_AI_USAGE_CACHE_CREATION_INPUT_TOKENS,
   ATTR_GEN_AI_USAGE_INPUT_TOKENS,
@@ -11,6 +12,7 @@ import {
   RespanSpanAttributes,
   ToolCallSchema,
   safeJsonStringify,
+  shouldCaptureTraceContent,
   toJsonable,
 } from "@respan/respan-sdk";
 import {
@@ -45,9 +47,11 @@ export interface PendingToolState {
 export interface QueryState {
   agentName: string;
   agentSpanId: string;
+  captureContent: boolean;
   chatSpanId: string;
   completionTokens?: number;
   errorMessage?: string;
+  errorType?: string;
   finalOutput?: unknown;
   inputMessages: Record<string, unknown>[];
   model?: string;
@@ -68,6 +72,7 @@ export interface QueryState {
   toolDefinitions?: Record<string, unknown>[];
   totalCostUsd?: number;
   totalRequestTokens?: number;
+  traceContent?: boolean;
   traceId: string;
 }
 
@@ -82,34 +87,48 @@ interface StreamingContentBlockState {
   type?: string;
 }
 
+function isContentCaptureEnabled(state: QueryState): boolean {
+  return (
+    state.captureContent &&
+    shouldCaptureTraceContent({ traceContent: state.traceContent })
+  );
+}
+
 export function createQueryState({
   prompt,
   options,
   agentName,
+  traceContent,
 }: {
   prompt: unknown;
   options?: Record<string, unknown>;
   agentName?: string;
+  traceContent?: boolean;
 }): QueryState {
   const activeSpan = trace.getSpan(context.active());
   const activeSpanContext = activeSpan?.spanContext();
+  const captureContent = shouldCaptureTraceContent({ traceContent });
 
   return {
     agentName: agentName?.trim() || inferAgentName(options) || "claude-agent-sdk",
     agentSpanId: ensureSpanId(),
+    captureContent,
     chatSpanId: ensureSpanId(),
-    inputMessages: normalizeInputMessages(prompt, options),
+    inputMessages: captureContent ? normalizeInputMessages(prompt, options) : [],
     outputMessages: [],
     parentSpanId: activeSpanContext?.spanId,
     pendingTools: new Map(),
     completedTools: new Set(),
     taskTools: new Map(),
-    prompt,
+    prompt: captureContent ? prompt : undefined,
     startTime: hrTime(),
     statusCode: 200,
     streamBlocks: new Map(),
     toolCalls: [],
-    toolDefinitions: normalizeConfiguredToolDefinitions(options),
+    toolDefinitions: captureContent
+      ? normalizeConfiguredToolDefinitions(options)
+      : undefined,
+    traceContent,
     traceId: ensureTraceId(activeSpanContext?.traceId),
   };
 }
@@ -547,15 +566,17 @@ function handleSystemMessage(state: QueryState, message: Record<string, unknown>
     state.model = model;
   }
 
-  const toolDefinitions = [
-    ...normalizeToolDefinitions(message.tools),
-    ...normalizeToolDefinitions(data?.tools),
-  ];
-  if (toolDefinitions.length > 0) {
-    state.toolDefinitions = dedupeToolDefinitions([
-      ...(state.toolDefinitions ?? []),
-      ...toolDefinitions,
-    ]);
+  if (isContentCaptureEnabled(state)) {
+    const toolDefinitions = [
+      ...normalizeToolDefinitions(message.tools),
+      ...normalizeToolDefinitions(data?.tools),
+    ];
+    if (toolDefinitions.length > 0) {
+      state.toolDefinitions = dedupeToolDefinitions([
+        ...(state.toolDefinitions ?? []),
+        ...toolDefinitions,
+      ]);
+    }
   }
 }
 
@@ -577,6 +598,9 @@ function handleUserMessage(state: QueryState, message: Record<string, unknown>):
         }
       }
     }
+  }
+  if (!isContentCaptureEnabled(state)) {
+    return;
   }
   const normalizedMessages = normalizeConversationMessage(payload);
   if (normalizedMessages.length > 0) {
@@ -606,6 +630,7 @@ function handleAssistantMessage(state: QueryState, message: Record<string, unkno
   const assistantError = message.error ?? payload.error;
   if (typeof assistantError === "string" && assistantError) {
     state.statusCode = 500;
+    state.errorType = "AssistantError";
     state.errorMessage = assistantError;
   }
 
@@ -617,6 +642,10 @@ function handleAssistantMessage(state: QueryState, message: Record<string, unkno
         ? (message.usage as Record<string, unknown>)
       : undefined,
   );
+
+  if (!isContentCaptureEnabled(state)) {
+    return;
+  }
 
   const rawContent = payload.content ?? message.content;
   const content = toSerializableValue(rawContent);
@@ -656,19 +685,27 @@ function handleStreamEventMessage(
       handleStreamMessageStart(state, event);
       break;
     case "content_block_start":
-      handleStreamContentBlockStart(state, event);
+      if (isContentCaptureEnabled(state)) {
+        handleStreamContentBlockStart(state, event);
+      }
       break;
     case "content_block_delta":
-      handleStreamContentBlockDelta(state, event);
+      if (isContentCaptureEnabled(state)) {
+        handleStreamContentBlockDelta(state, event);
+      }
       break;
     case "content_block_stop":
-      handleStreamContentBlockStop(state, event);
+      if (isContentCaptureEnabled(state)) {
+        handleStreamContentBlockStop(state, event);
+      }
       break;
     case "message_delta":
       handleStreamMessageDelta(state, event);
       break;
     case "message_stop":
-      flushStreamBlocks(state);
+      if (isContentCaptureEnabled(state)) {
+        flushStreamBlocks(state);
+      }
       break;
     default:
       break;
@@ -880,10 +917,15 @@ function handleResultMessage(state: QueryState, message: Record<string, unknown>
 
   if (message.is_error || String(message.subtype ?? "").startsWith("error")) {
     state.statusCode = state.statusCode >= 400 ? state.statusCode : 500;
+    state.errorType = String(message.subtype ?? "error");
     state.errorMessage =
       firstString(message.errors) ??
       stringValue(message.error) ??
       `agent_result_error:${String(message.subtype ?? "error")}`;
+  }
+
+  if (!isContentCaptureEnabled(state)) {
+    return;
   }
 
   const outputValue =
@@ -905,6 +947,10 @@ function handleResultMessage(state: QueryState, message: Record<string, unknown>
 
 function handleErrorMessage(state: QueryState, message: Record<string, unknown>): void {
   state.statusCode = 500;
+  state.errorType =
+    stringValue(message.error_type) ??
+    stringValue(message.type) ??
+    "Error";
   state.errorMessage =
     stringValue(message.error) ??
     stringValue(message.message) ??
@@ -1243,7 +1289,8 @@ export function registerPendingTool(
   updateSessionId(state, input.session_id ?? input.sessionId);
   const resolvedToolUseId = resolveToolUseId(input, toolUseId);
   const toolName = String(input.tool_name ?? input.toolName ?? "tool");
-  const toolInput = input.tool_input ?? input.toolInput;
+  const captureContent = isContentCaptureEnabled(state);
+  const toolInput = captureContent ? (input.tool_input ?? input.toolInput) : undefined;
 
   state.pendingTools.set(resolvedToolUseId, {
     spanId: ensureSpanId(),
@@ -1252,14 +1299,16 @@ export function registerPendingTool(
     toolName,
   });
 
-  addToolCall(
-    state,
-    createToolCall({
-      id: resolvedToolUseId,
-      toolName,
-      args: toolInput ?? {},
-    }),
-  );
+  if (captureContent) {
+    addToolCall(
+      state,
+      createToolCall({
+        id: resolvedToolUseId,
+        toolName,
+        args: toolInput ?? {},
+      }),
+    );
+  }
 }
 
 export function emitCompletedTool(
@@ -1284,28 +1333,33 @@ export function emitCompletedTool(
     };
   state.pendingTools.delete(resolvedToolUseId);
 
+  const captureContent = isContentCaptureEnabled(state);
   const toolName = String(input.tool_name ?? input.toolName ?? pendingTool.toolName ?? "tool");
   const toolError =
     typeof input.error === "string" && input.error.trim().length > 0
       ? input.error
       : undefined;
-  const toolOutput =
-    input.tool_response ??
-    input.toolResponse ??
-    input.tool_result ??
-    input.toolResult ??
-    input.output ??
-    toolError ??
-    "";
   const attrs = baseAttrs(toolName, toolName, RespanLogType.TOOL);
   attrs[RespanSpanAttributes.RESPAN_LOG_METHOD] = RESPAN_LOG_METHOD_TS_TRACING;
-  attrs[SpanAttributes.TRACELOOP_ENTITY_INPUT] = safeJson(
-    {
-      name: toolName,
-      arguments: pendingTool.toolInput ?? input.tool_input ?? input.toolInput ?? {},
-    },
-  );
-  attrs[SpanAttributes.TRACELOOP_ENTITY_OUTPUT] = safeJson(toolOutput);
+  if (captureContent) {
+    const toolOutput =
+      input.tool_response ??
+      input.toolResponse ??
+      input.tool_result ??
+      input.toolResult ??
+      input.output ??
+      toolError ??
+      "";
+    attrs[SpanAttributes.TRACELOOP_ENTITY_INPUT] = safeJson(
+      {
+        name: toolName,
+        arguments: pendingTool.toolInput ?? input.tool_input ?? input.toolInput ?? {},
+      },
+    );
+    attrs[SpanAttributes.TRACELOOP_ENTITY_OUTPUT] = safeJson(toolOutput);
+  } else if (toolError) {
+    attrs[ATTR_ERROR_TYPE] = "ToolError";
+  }
 
   if (state.sessionId) {
     attrs[RespanSpanAttributes.RESPAN_SESSION_ID] = state.sessionId;
@@ -1321,7 +1375,7 @@ export function emitCompletedTool(
       endTimeHr: hrTime(),
       attributes: attrs,
       statusCode: toolError ? 500 : undefined,
-      errorMessage: toolError,
+      errorMessage: captureContent ? toolError : undefined,
     }),
   );
 }
@@ -1330,10 +1384,16 @@ export function emitAgentSpan(state: QueryState): void {
   for (const id of state.pendingTools.keys()) {
     emitCompletedTool(state, { error: "Tool did not report a terminal outcome" }, id);
   }
-  flushStreamBlocks(state);
+  const captureContent = isContentCaptureEnabled(state);
+  if (captureContent) {
+    flushStreamBlocks(state);
+  } else {
+    state.streamBlocks.clear();
+  }
   const endTime = hrTime();
-  const agentAttrs = buildAgentAttributes(state);
-  const chatAttrs = buildChatAttributes(state);
+  const agentAttrs = buildAgentAttributes(state, captureContent);
+  const chatAttrs = buildChatAttributes(state, captureContent);
+  const errorMessage = captureContent ? state.errorMessage : undefined;
 
   injectSpan(
     buildClaudeReadableSpan({
@@ -1345,7 +1405,7 @@ export function emitAgentSpan(state: QueryState): void {
       endTimeHr: endTime,
       attributes: agentAttrs,
       statusCode: state.statusCode,
-      errorMessage: state.errorMessage,
+      errorMessage,
     }),
   );
 
@@ -1359,23 +1419,30 @@ export function emitAgentSpan(state: QueryState): void {
       endTimeHr: endTime,
       attributes: chatAttrs,
       statusCode: state.statusCode,
-      errorMessage: state.errorMessage,
+      errorMessage,
     }),
   );
 }
 
-function buildAgentAttributes(state: QueryState): Record<string, unknown> {
+function buildAgentAttributes(
+  state: QueryState,
+  captureContent: boolean,
+): Record<string, unknown> {
   const attrs = baseAttrs(state.agentName, state.agentName, RespanLogType.AGENT);
   attrs[RespanSpanAttributes.RESPAN_LOG_METHOD] = RESPAN_LOG_METHOD_TS_TRACING;
   attrs[RespanSpanAttributes.RESPAN_METADATA_AGENT_NAME] = state.agentName;
   attrs[SpanAttributes.TRACELOOP_WORKFLOW_NAME] = state.agentName;
 
-  if (state.inputMessages.length > 0) {
-    attrs[SpanAttributes.TRACELOOP_ENTITY_INPUT] = safeJson(state.inputMessages);
-  }
-  const formattedOutput = formatAgentOutput(state);
-  if (formattedOutput) {
-    attrs[SpanAttributes.TRACELOOP_ENTITY_OUTPUT] = formattedOutput;
+  if (captureContent) {
+    if (state.inputMessages.length > 0) {
+      attrs[SpanAttributes.TRACELOOP_ENTITY_INPUT] = safeJson(state.inputMessages);
+    }
+    const formattedOutput = formatAgentOutput(state);
+    if (formattedOutput) {
+      attrs[SpanAttributes.TRACELOOP_ENTITY_OUTPUT] = formattedOutput;
+    }
+  } else if (state.statusCode >= 400) {
+    attrs[ATTR_ERROR_TYPE] = state.errorType ?? "Error";
   }
   if (state.sessionId) {
     attrs[RespanSpanAttributes.RESPAN_SESSION_ID] = state.sessionId;
@@ -1384,25 +1451,39 @@ function buildAgentAttributes(state: QueryState): Record<string, unknown> {
   return attrs;
 }
 
-function buildChatAttributes(state: QueryState): Record<string, unknown> {
+function buildChatAttributes(
+  state: QueryState,
+  captureContent: boolean,
+): Record<string, unknown> {
   const attrs = baseAttrs(`${state.agentName}.chat`, `${state.agentName}.chat`, RespanLogType.CHAT);
-  const dedupedToolCalls = dedupeToolCalls(state.toolCalls);
-  const formattedOutput = formatAgentOutput(state);
 
   attrs[RespanSpanAttributes.RESPAN_LOG_METHOD] = RESPAN_LOG_METHOD_TS_TRACING;
   attrs[SpanAttributes.LLM_SYSTEM] = "anthropic";
   attrs[SpanAttributes.LLM_REQUEST_TYPE] = RespanLogType.CHAT;
   attrs[SpanAttributes.TRACELOOP_WORKFLOW_NAME] = state.agentName;
 
-  if (state.inputMessages.length > 0) {
-    attrs[SpanAttributes.TRACELOOP_ENTITY_INPUT] = safeJson(state.inputMessages);
-    setPromptAttributes(attrs, state.inputMessages);
+  if (captureContent) {
+    const dedupedToolCalls = dedupeToolCalls(state.toolCalls);
+    const formattedOutput = formatAgentOutput(state);
+
+    if (state.inputMessages.length > 0) {
+      attrs[SpanAttributes.TRACELOOP_ENTITY_INPUT] = safeJson(state.inputMessages);
+      setPromptAttributes(attrs, state.inputMessages);
+    }
+    if (formattedOutput) {
+      attrs[SpanAttributes.TRACELOOP_ENTITY_OUTPUT] = formattedOutput;
+    }
+    attrs[GEN_AI_COMPLETION_ROLE] = "assistant";
+    attrs[GEN_AI_COMPLETION_CONTENT] = formattedOutput;
+    if (state.toolDefinitions && state.toolDefinitions.length > 0) {
+      attrs[SpanAttributes.LLM_REQUEST_FUNCTIONS] = safeJson(state.toolDefinitions);
+    }
+    if (dedupedToolCalls.length > 0) {
+      attrs[GEN_AI_COMPLETION_TOOL_CALLS] = safeJson(dedupedToolCalls);
+    }
+  } else if (state.statusCode >= 400) {
+    attrs[ATTR_ERROR_TYPE] = state.errorType ?? "Error";
   }
-  if (formattedOutput) {
-    attrs[SpanAttributes.TRACELOOP_ENTITY_OUTPUT] = formattedOutput;
-  }
-  attrs[GEN_AI_COMPLETION_ROLE] = "assistant";
-  attrs[GEN_AI_COMPLETION_CONTENT] = formattedOutput;
   if (state.model) {
     attrs[SpanAttributes.LLM_REQUEST_MODEL] = state.model;
   }
@@ -1414,12 +1495,6 @@ function buildChatAttributes(state: QueryState): Record<string, unknown> {
   }
   if (state.sessionId) {
     attrs[RespanSpanAttributes.RESPAN_SESSION_ID] = state.sessionId;
-  }
-  if (state.toolDefinitions && state.toolDefinitions.length > 0) {
-    attrs[SpanAttributes.LLM_REQUEST_FUNCTIONS] = safeJson(state.toolDefinitions);
-  }
-  if (dedupedToolCalls.length > 0) {
-    attrs[GEN_AI_COMPLETION_TOOL_CALLS] = safeJson(dedupedToolCalls);
   }
 
   return attrs;

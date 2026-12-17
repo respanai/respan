@@ -213,3 +213,96 @@ test("logBatchResults bounds circular refs, class instances, and credential keys
     });
   }
 });
+
+test("logBatchResults omits prompts and outputs across env, context, and traceContent opt-outs", async () => {
+  const { AsyncLocalStorage } = await import("node:async_hooks");
+  const { context, ROOT_CONTEXT, trace } = await import("@opentelemetry/api");
+  const { ALLOW_TRACE_CONTENT_CONTEXT_KEY } = await import("@respan/respan-sdk");
+  const als = new AsyncLocalStorage();
+  const contextManager = {
+    active: () => als.getStore() ?? ROOT_CONTEXT,
+    with: (ctx, fn, thisArg, ...args) => als.run(ctx, () => fn.apply(thisArg, args)),
+    bind: (_ctx, target) => target,
+    enable() { return this; },
+    disable() { als.disable(); return this; },
+  };
+  context.setGlobalContextManager(contextManager);
+
+  const injected = [];
+  const originalGetTracerProvider = trace.getTracerProvider.bind(trace);
+  Object.defineProperty(trace, "getTracerProvider", {
+    configurable: true,
+    writable: true,
+    value: () => ({
+      activeSpanProcessor: {
+        onEnd(span) {
+          injected.push(span);
+        },
+      },
+    }),
+  });
+
+  const runBatch = (traceContent) => {
+    injected.length = 0;
+    const respan = new Respan({
+      instrumentations: [],
+      ...(traceContent !== undefined ? { traceContent } : {}),
+    });
+    respan.getClient = () => ({
+      getCurrentTraceId: () => undefined,
+      getCurrentSpanId: () => undefined,
+    });
+    respan.logBatchResults(
+      [{ custom_id: "req-optout", body: { model: "gpt-4o", messages: [{ role: "user", content: "PRIVATE_INPUT" }] } }],
+      [{
+        custom_id: "req-optout",
+        response: {
+          status_code: 200,
+          body: {
+            model: "gpt-4o",
+            usage: { prompt_tokens: 11, completion_tokens: 7 },
+            choices: [{ message: { role: "assistant", content: "PRIVATE_OUTPUT" } }],
+          },
+        },
+      }],
+    );
+    const chatSpan = injected.find((s) => s.name === "batch:req-optout");
+    assert.ok(chatSpan);
+    assert.equal(chatSpan.attributes["gen_ai.request.model"], "gpt-4o");
+    assert.equal(chatSpan.attributes["gen_ai.usage.prompt_tokens"], 11);
+    assert.equal(chatSpan.attributes["gen_ai.usage.completion_tokens"], 7);
+    assert.equal(chatSpan.attributes["traceloop.entity.input"], undefined);
+    assert.equal(chatSpan.attributes["traceloop.entity.output"], undefined);
+    assert.ok(!JSON.stringify(chatSpan.attributes).includes("PRIVATE_"));
+  };
+
+  try {
+    runBatch(false);
+
+    await context.with(
+      context.active().setValue(ALLOW_TRACE_CONTENT_CONTEXT_KEY, false),
+      () => runBatch(undefined),
+    );
+
+    for (const envKey of ["RESPAN_TRACE_CONTENT", "TRACELOOP_TRACE_CONTENT"]) {
+      const previous = process.env[envKey];
+      try {
+        for (const value of ["false", "0", "no", "off", "FALSE"]) {
+          process.env[envKey] = value;
+          runBatch(undefined);
+        }
+      } finally {
+        if (previous === undefined) delete process.env[envKey];
+        else process.env[envKey] = previous;
+      }
+    }
+  } finally {
+    contextManager.disable();
+    context.disable();
+    Object.defineProperty(trace, "getTracerProvider", {
+      configurable: true,
+      writable: true,
+      value: originalGetTracerProvider,
+    });
+  }
+});

@@ -1,5 +1,6 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { OpenAIChatCompletionsModel, OpenAIResponsesModel } from "@openai/agents";
+import { shouldCaptureTraceContent } from "@respan/respan-sdk";
 
 type ModelTraceContext = { streaming: boolean; captureContent: boolean };
 const modelContext = new AsyncLocalStorage<ModelTraceContext>();
@@ -10,7 +11,10 @@ export function isStreaming(): boolean {
 }
 
 export function shouldCaptureContent(): boolean {
-  return modelContext.getStore()?.captureContent !== false;
+  if (modelContext.getStore()?.captureContent === false) {
+    return false;
+  }
+  return shouldCaptureTraceContent();
 }
 
 export function installStreamPatches(): void {

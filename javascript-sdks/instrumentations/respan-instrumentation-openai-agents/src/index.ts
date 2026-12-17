@@ -22,10 +22,12 @@ import {
   type Trace,
   type Span,
 } from "@openai/agents";
+import { shouldCaptureTraceContent } from "@respan/respan-sdk";
 import {
   clearSdkTrace,
   clearSdkTraceContexts,
   emitSdkItem,
+  markSpanContentDisabled,
   registerSdkTrace,
 } from "./_otel_emitter.js";
 
@@ -34,7 +36,12 @@ import { installStreamPatches, removeStreamPatches } from "./_streaming.js";
 class _RespanTracingProcessor implements TracingProcessor {
   enabled = true;
   async onTraceStart(traceObj: Trace): Promise<void> {
-    if (this.enabled) registerSdkTrace(traceObj);
+    if (this.enabled) {
+      registerSdkTrace(traceObj);
+      if (!shouldCaptureTraceContent()) {
+        markSpanContentDisabled(traceObj);
+      }
+    }
   }
 
   async onTraceEnd(traceObj: Trace): Promise<void> {
@@ -46,8 +53,10 @@ class _RespanTracingProcessor implements TracingProcessor {
     }
   }
 
-  async onSpanStart(_span: Span<any>): Promise<void> {
-    // no-op
+  async onSpanStart(span: Span<any>): Promise<void> {
+    if (this.enabled && !shouldCaptureTraceContent()) {
+      markSpanContentDisabled(span);
+    }
   }
 
   async onSpanEnd(span: Span<any>): Promise<void> {

@@ -927,3 +927,109 @@ test("bounded serialization redacts credentials and handles circular/class input
     instrumentor.deactivate();
   }
 });
+
+test("trace-content opt-out variants omit prompts, outputs, tool defs, and error messages", async () => {
+  const sdk = await import("openai");
+  const OpenAI = sdk.default;
+  const assertNoContent = (span) => {
+    const attrs = span.attributes;
+    assert.equal(attrs["traceloop.entity.input"], undefined);
+    assert.equal(attrs["traceloop.entity.output"], undefined);
+    assert.equal(attrs["gen_ai.prompt.0.content"], undefined);
+    assert.equal(attrs["gen_ai.completion.0.content"], undefined);
+    assert.equal(attrs["gen_ai.completion.0.tool_calls"], undefined);
+    assert.equal(attrs["llm.request.functions"], undefined);
+    assert.equal(attrs["gen_ai.request.model"], "gpt-4o-mini");
+    const serialized = JSON.stringify({ attrs, status: span.status, events: span.events });
+    assert.ok(!serialized.includes("PRIVATE_"));
+  };
+
+  const instrumentorDisabled = new OpenAIInstrumentor({
+    openAI: sdk,
+    traceContent: false,
+  });
+  await instrumentorDisabled.activate();
+  try {
+    exporter.reset();
+    await clientFor(
+      OpenAI,
+      chatResult({ role: "assistant", content: "PRIVATE_OUT", tool_calls: [toolCall] }),
+    ).chat.completions.create({
+      model: "gpt-4o-mini",
+      tools,
+      messages: [{ role: "user", content: "PRIVATE_IN" }],
+    });
+    const okSpan = onlySpan();
+    assertNoContent(okSpan);
+    assert.equal(okSpan.attributes["gen_ai.usage.input_tokens"], 10);
+
+    exporter.reset();
+    await assert.rejects(
+      clientFor(
+        OpenAI,
+        { error: { message: "PRIVATE_ERROR_PROMPT", type: "invalid_request_error" } },
+        { status: 400 },
+      ).chat.completions.create({
+        model: "gpt-4o-mini",
+        messages: [{ role: "user", content: "PRIVATE_IN" }],
+      }),
+    );
+    const errSpan = onlySpan();
+    assertNoContent(errSpan);
+    assert.equal(errSpan.status.code, SpanStatusCode.ERROR);
+    assert.equal(errSpan.events.length, 0);
+    assert.ok(errSpan.attributes["error.type"]);
+  } finally {
+    instrumentorDisabled.deactivate();
+  }
+
+  const instrumentor = new OpenAIInstrumentor({ openAI: sdk });
+  await instrumentor.activate();
+  try {
+    exporter.reset();
+    await context.with(
+      context.active().setValue(CONTEXT_KEY_ALLOW_TRACE_CONTENT, false),
+      () =>
+        assert.rejects(
+          clientFor(
+            OpenAI,
+            { error: { message: "PRIVATE_ERROR_CTX", type: "invalid_request_error" } },
+            { status: 400 },
+          ).chat.completions.create({
+            model: "gpt-4o-mini",
+            messages: [{ role: "user", content: "PRIVATE_IN" }],
+          }),
+        ),
+    );
+    const ctxErrSpan = onlySpan();
+    assertNoContent(ctxErrSpan);
+    assert.equal(ctxErrSpan.status.code, SpanStatusCode.ERROR);
+    assert.equal(ctxErrSpan.events.length, 0);
+
+    for (const envKey of ["RESPAN_TRACE_CONTENT", "TRACELOOP_TRACE_CONTENT"]) {
+      const previous = process.env[envKey];
+      try {
+        for (const value of ["false", "0", "no", "off", "FALSE"]) {
+          process.env[envKey] = value;
+          exporter.reset();
+          await clientFor(
+            OpenAI,
+            chatResult({ role: "assistant", content: "PRIVATE_OUT" }),
+          ).chat.completions.create({
+            model: "gpt-4o-mini",
+            tools,
+            messages: [{ role: "user", content: "PRIVATE_IN" }],
+          });
+          const envSpan = onlySpan();
+          assertNoContent(envSpan);
+          assert.equal(envSpan.attributes["gen_ai.usage.input_tokens"], 10);
+        }
+      } finally {
+        if (previous === undefined) delete process.env[envKey];
+        else process.env[envKey] = previous;
+      }
+    }
+  } finally {
+    instrumentor.deactivate();
+  }
+});

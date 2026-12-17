@@ -34,6 +34,7 @@ import {
 export interface ClaudeAgentSDKInstrumentorOptions {
   agentName?: string;
   sdkModule: Record<string, unknown>;
+  traceContent?: boolean;
 }
 
 type HookCallback = (
@@ -58,13 +59,15 @@ export class ClaudeAgentSDKInstrumentor {
 
   private readonly _agentName?: string;
   private readonly _sdkModule: Record<string, unknown>;
+  private readonly _traceContent?: boolean;
   private _isInstrumented = false;
   private _originalPrewarm: ((...args: unknown[]) => unknown) | null = null;
   private _originalQuery: ((...args: unknown[]) => unknown) | null = null;
 
-  constructor({ sdkModule, agentName }: ClaudeAgentSDKInstrumentorOptions) {
+  constructor({ sdkModule, agentName, traceContent }: ClaudeAgentSDKInstrumentorOptions) {
     this._sdkModule = sdkModule;
     this._agentName = agentName;
+    this._traceContent = traceContent;
   }
 
   async activate(): Promise<void> {
@@ -102,6 +105,7 @@ export class ClaudeAgentSDKInstrumentor {
         prompt: normalizedArgs.prompt,
         options,
         agentName: instrumentor._agentName,
+        traceContent: instrumentor._traceContent,
       });
 
       normalizedArgs.options = instrumentor._buildHooks(options, state);
@@ -114,6 +118,7 @@ export class ClaudeAgentSDKInstrumentor {
         );
       } catch (error) {
         state.statusCode = 500;
+        state.errorType = error instanceof Error ? error.name : "Error";
         state.errorMessage = error instanceof Error ? error.message : String(error);
         emitAgentSpan(state);
         throw error;
@@ -131,6 +136,7 @@ export class ClaudeAgentSDKInstrumentor {
       if (originalResult && typeof (originalResult as PromiseLike<unknown>).then === "function") {
         return Promise.resolve(originalResult).then(wrapResult, (error) => {
           state.statusCode = 500;
+          state.errorType = error instanceof Error ? error.name : "Error";
           state.errorMessage = error instanceof Error ? error.message : String(error);
           emitAgentSpan(state);
           throw error;
@@ -160,6 +166,7 @@ export class ClaudeAgentSDKInstrumentor {
           Promise.resolve(spare.claimed).catch((error: unknown) => {
             if (state) {
               state.statusCode = 500;
+              state.errorType = error instanceof Error ? error.name : "Error";
               state.errorMessage = error instanceof Error ? error.message : String(error);
             }
           });
@@ -176,6 +183,7 @@ export class ClaudeAgentSDKInstrumentor {
                   prompt: claimArgs?.prompt,
                   options: { ...options, ...claimArgs?.options },
                   agentName: instrumentor._agentName,
+                  traceContent: instrumentor._traceContent,
                 });
                 state = claimState;
                 let query: AsyncIterable<unknown>;
@@ -348,6 +356,7 @@ export class ClaudeAgentSDKInstrumentor {
       finished = true;
       if (error !== undefined) {
         state.statusCode = 500;
+        state.errorType = error instanceof Error ? error.name : "Error";
         state.errorMessage = error instanceof Error ? error.message : String(error);
       }
       emitAgentSpan(state);
