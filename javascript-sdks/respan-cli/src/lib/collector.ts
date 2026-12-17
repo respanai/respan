@@ -1,5 +1,6 @@
 import * as os from 'node:os';
 import * as path from 'node:path';
+import { validateSafeUrl } from './url-validation.js';
 
 // Pure helpers for `respan collector ...`. Kept free of process / network side
 // effects so they can be unit-tested directly (tests/collector.test.mjs); the
@@ -151,6 +152,25 @@ const CONFIG_ENV_VARS: Record<keyof CollectorConfigOptions, string> = {
   memoryLimitMib: 'RESPAN_COLLECTOR_MEMORY_LIMIT_MIB',
 };
 
+const STRING_CONFIG_ENV_VARS = new Set([
+  'RESPAN_COLLECTOR_EXPORT_URL',
+  'RESPAN_COLLECTOR_DATA_DIR',
+  'RESPAN_COLLECTOR_LISTEN',
+  'RESPAN_COLLECTOR_HEALTH_ENDPOINT',
+  'RESPAN_COLLECTOR_METRICS_HOST',
+]);
+
+function validateConfigScalar(name: string, raw: unknown): string {
+  const value = String(raw);
+  if (/[\x00-\x1f\x7f]/.test(value)) {
+    throw new Error(`${name} must not contain control characters.`);
+  }
+  if (value.includes('${')) {
+    throw new Error(`${name} must not contain template interpolation (\${...}).`);
+  }
+  return value;
+}
+
 /**
  * Render the collector config. Each `${env:NAME:-default}` placeholder whose
  * option is given is replaced by that value; the others keep the placeholder
@@ -160,9 +180,21 @@ const CONFIG_ENV_VARS: Record<keyof CollectorConfigOptions, string> = {
 export function buildCollectorConfig(opts: CollectorConfigOptions = {}): string {
   const values = new Map<string, string>();
   for (const [key, envVar] of Object.entries(CONFIG_ENV_VARS) as [keyof CollectorConfigOptions, string][]) {
-    const value = opts[key];
-    if (value !== undefined && value !== null && String(value) !== '') {
-      values.set(envVar, String(value));
+    const raw = opts[key];
+    if (raw === undefined || raw === null || String(raw) === '') continue;
+
+    if (STRING_CONFIG_ENV_VARS.has(envVar)) {
+      const str = validateConfigScalar(key, raw);
+      if (key === 'exportUrl') {
+        validateSafeUrl(str, 'exportUrl');
+      }
+      values.set(envVar, JSON.stringify(str));
+    } else {
+      const num = typeof raw === 'number' ? raw : Number(raw);
+      if (!Number.isInteger(num) || num <= 0) {
+        throw new Error(`${key} must be a positive integer.`);
+      }
+      values.set(envVar, String(num));
     }
   }
   return COLLECTOR_CONFIG_TEMPLATE.replace(
@@ -202,8 +234,12 @@ export function collectorPaths(home: string = os.homedir()): CollectorPaths {
  * `<origin>/api/v2/traces`.
  */
 export function exportUrlFromBaseUrl(baseUrl: string): string {
-  const origin = baseUrl.trim().replace(/\/+$/, '').replace(/\/api$/, '').replace(/\/+$/, '');
-  return `${origin}/api/v2/traces`;
+  validateSafeUrl(baseUrl, 'Base URL');
+  const trimmed = baseUrl.trim();
+  const origin = trimmed.replace(/\/+$/, '').replace(/\/api$/, '').replace(/\/+$/, '');
+  const exportUrl = `${origin}/api/v2/traces`;
+  validateSafeUrl(exportUrl, 'Export URL');
+  return exportUrl;
 }
 
 /** Base URL the SDKs / pi extension should use to reach a local collector. */
@@ -229,6 +265,9 @@ export interface DockerRunOptions {
  * never appears on the command line.
  */
 export function dockerRunArgs(opts: DockerRunOptions): string[] {
+  const exportUrl = validateConfigScalar('exportUrl', opts.exportUrl);
+  validateSafeUrl(exportUrl, 'Export URL');
+  validateConfigScalar('configPath', opts.configPath);
   return [
     'run',
     '-d',
@@ -238,7 +277,7 @@ export function dockerRunArgs(opts: DockerRunOptions): string[] {
     '-p', `127.0.0.1:${DEFAULT_HEALTH_PORT}:${DEFAULT_HEALTH_PORT}`,
     '-p', `127.0.0.1:${DEFAULT_METRICS_PORT}:${DEFAULT_METRICS_PORT}`,
     '-e', 'RESPAN_API_KEY',
-    '-e', `RESPAN_COLLECTOR_EXPORT_URL=${opts.exportUrl}`,
+    '-e', `RESPAN_COLLECTOR_EXPORT_URL=${exportUrl}`,
     '-e', `RESPAN_COLLECTOR_MAX_SIZE_BYTES=${opts.maxSizeBytes}`,
     '-e', `RESPAN_COLLECTOR_QUEUE_SIZE=${opts.queueSize}`,
     '-e', `RESPAN_COLLECTOR_LISTEN=0.0.0.0:${DEFAULT_COLLECTOR_PORT}`,
@@ -271,6 +310,34 @@ const RELEASES_BASE = 'https://github.com/open-telemetry/opentelemetry-collector
 
 const RELEASE_OS: Record<string, string> = { darwin: 'darwin', linux: 'linux' };
 const RELEASE_ARCH: Record<string, string> = { arm64: 'arm64', x64: 'amd64' };
+
+/**
+ * Pinned SHA-256 checksums for the official otelcol-contrib 0.160.0 release
+ * tarballs from open-telemetry/opentelemetry-collector-releases.
+ */
+export const COLLECTOR_SHA256: Record<string, string> = {
+  'darwin/arm64': 'ceb5309ba16f2587dbef765d54e15c803354d038b0495b0b691e1eb9876d17c9',
+  'darwin/x64': '1576c3049c1fd4e8172d9817313a0129f4d2a1004aa653987d765df048e1e959',
+  'linux/arm64': 'bff414e6a287309dfd0c51350c1e13c96c4ab807127b4320bd684f605e781326',
+  'linux/x64': '7bb60c584c241c86261c2b8697cd3725dd8c56691f5ad5d98454eaa005b47b0c',
+};
+
+export function expectedCollectorSha256(
+  version: string = COLLECTOR_VERSION,
+  platform: string = process.platform,
+  arch: string = process.arch,
+): string {
+  if (version !== COLLECTOR_VERSION) {
+    throw new Error(`No pinned SHA-256 checksum for otelcol-contrib ${version}.`);
+  }
+  const digest = COLLECTOR_SHA256[`${platform}/${arch}`];
+  if (!digest) {
+    throw new Error(
+      `No pinned SHA-256 checksum for ${platform}/${arch} (supported: darwin/linux on arm64/x64).`,
+    );
+  }
+  return digest;
+}
 
 /** Release tarball for otelcol-contrib (contains `otelcol-contrib` and README.md). */
 export function binaryDownloadUrl(

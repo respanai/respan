@@ -7,13 +7,31 @@
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import { tightenCredentialPermissions } from '../lib/config.js';
+import { randomBytes } from 'node:crypto';
+import { assertNotSymlink, tightenCredentialPermissions } from '../lib/config.js';
+import { validateSafeUrl } from '../lib/url-validation.js';
+
+export function ensureSecureDir(dir: string): void {
+  assertNotSymlink(dir);
+  fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+  if (process.platform !== 'win32') {
+    try {
+      const stat = fs.lstatSync(dir);
+      if (!stat.isSymbolicLink() && (stat.mode & 0o077)) {
+        fs.chmodSync(dir, stat.mode & 0o700);
+      }
+    } catch {
+      // Best-effort
+    }
+  }
+}
 
 // Resolve the v2/traces endpoint (OTLP JSON format)
 export function resolveTracesEndpoint(baseUrl?: string): string {
   const DEFAULT = 'https://api.respan.ai/api/v2/traces';
   if (!baseUrl) return DEFAULT;
-  const normalized = baseUrl.replace(/\/+$/, '');
+  validateSafeUrl(baseUrl, 'Base URL');
+  const normalized = baseUrl.trim().replace(/\/+$/, '');
   if (normalized.endsWith('/api')) return `${normalized}/v2/traces`;
   return `${normalized}/api/v2/traces`;
 }
@@ -75,14 +93,13 @@ let _debug = false;
 export function initLogging(logFile: string, debug: boolean): void {
   _logFile = logFile;
   _debug = debug;
-  const dir = path.dirname(logFile);
-  fs.mkdirSync(dir, { recursive: true });
+  ensureSecureDir(path.dirname(logFile));
 }
 
 export function log(level: string, message: string): void {
   if (!_logFile) return;
   const ts = new Date().toISOString().replace('T', ' ').slice(0, 19);
-  fs.appendFileSync(_logFile, `${ts} [${level}] ${message}\n`);
+  fs.appendFileSync(_logFile, `${ts} [${level}] ${message}\n`, { mode: 0o600 });
 }
 
 export function debug(message: string): void {
@@ -93,43 +110,47 @@ export function debug(message: string): void {
 
 const DEFAULT_BASE_URL = 'https://api.respan.ai/api';
 
-export function resolveCredentials(): Credentials | null {
-  let apiKey = process.env.RESPAN_API_KEY ?? '';
-  let baseUrl = process.env.RESPAN_BASE_URL ?? DEFAULT_BASE_URL;
+function normalizeHookBaseUrl(raw: string): string {
+  validateSafeUrl(raw, 'Base URL');
+  const stripped = raw.trim().replace(/\/+$/, '');
+  return stripped.endsWith('/api') ? stripped : `${stripped}/api`;
+}
 
-  if (!apiKey) {
-    const credsFile = path.join(os.homedir(), '.respan', 'credentials.json');
-    if (fs.existsSync(credsFile)) {
-      // Hook-only users may never run the CLI again after logging in
-      tightenCredentialPermissions();
-      try {
-        const creds = JSON.parse(fs.readFileSync(credsFile, 'utf-8'));
-        const configFile = path.join(os.homedir(), '.respan', 'config.json');
-        let profile = 'default';
-        if (fs.existsSync(configFile)) {
-          const cfg = JSON.parse(fs.readFileSync(configFile, 'utf-8'));
-          profile = cfg.activeProfile ?? 'default';
-        }
-        const cred = creds[profile] ?? {};
-        apiKey = cred.apiKey ?? cred.accessToken ?? '';
-        if (!baseUrl || baseUrl === DEFAULT_BASE_URL) {
-          baseUrl = cred.baseUrl ?? baseUrl;
-        }
-        // Ensure base_url ends with /api
-        if (baseUrl && !baseUrl.replace(/\/+$/, '').endsWith('/api')) {
-          baseUrl = baseUrl.replace(/\/+$/, '') + '/api';
-        }
-        if (apiKey) {
-          debug(`Using API key from credentials.json (profile: ${profile})`);
-        }
-      } catch (e) {
-        debug(`Failed to read credentials.json: ${e}`);
+export function resolveCredentials(): Credentials | null {
+  const envApiKey = process.env.RESPAN_API_KEY ?? '';
+  if (envApiKey) {
+    const rawBaseUrl = process.env.RESPAN_BASE_URL || process.env.RESPAN_API_BASE_URL || DEFAULT_BASE_URL;
+    return { apiKey: envApiKey, baseUrl: normalizeHookBaseUrl(rawBaseUrl) };
+  }
+
+  const credsFile = path.join(os.homedir(), '.respan', 'credentials.json');
+  if (fs.existsSync(credsFile)) {
+    // Hook-only users may never run the CLI again after logging in
+    tightenCredentialPermissions();
+    assertNotSymlink(credsFile);
+    try {
+      const creds = JSON.parse(fs.readFileSync(credsFile, 'utf-8'));
+      const configFile = path.join(os.homedir(), '.respan', 'config.json');
+      let profile = 'default';
+      if (fs.existsSync(configFile)) {
+        assertNotSymlink(configFile);
+        const cfg = JSON.parse(fs.readFileSync(configFile, 'utf-8'));
+        profile = cfg.activeProfile ?? 'default';
       }
+      const cred = creds[profile] ?? {};
+      const apiKey = cred.apiKey ?? cred.accessToken ?? '';
+      if (!apiKey) return null;
+      // Bind stored credentials to cred.baseUrl; never let ambient env vars
+      // redirect stored tokens to another origin.
+      const baseUrl = normalizeHookBaseUrl(cred.baseUrl ?? DEFAULT_BASE_URL);
+      debug(`Using API key from credentials.json (profile: ${profile})`);
+      return { apiKey, baseUrl };
+    } catch (e) {
+      debug(`Failed to read credentials.json: ${e}`);
     }
   }
 
-  if (!apiKey) return null;
-  return { apiKey, baseUrl };
+  return null;
 }
 
 // ── Config loading ────────────────────────────────────────────────
@@ -176,15 +197,16 @@ export function loadState(statePath: string): Record<string, unknown> {
 
 export function saveState(statePath: string, state: Record<string, unknown>): void {
   const dir = path.dirname(statePath);
-  fs.mkdirSync(dir, { recursive: true });
-  const tmpPath = statePath + '.tmp.' + process.pid;
+  ensureSecureDir(dir);
+  const tmpPath = path.join(dir, `.${path.basename(statePath)}.tmp.${process.pid}.${randomBytes(8).toString('hex')}`);
+  const serialized = JSON.stringify(state, null, 2);
   try {
-    fs.writeFileSync(tmpPath, JSON.stringify(state, null, 2));
+    fs.writeFileSync(tmpPath, serialized, { mode: 0o600, flag: 'wx' });
     fs.renameSync(tmpPath, statePath);
-  } catch (e) {
+  } catch {
     try { fs.unlinkSync(tmpPath); } catch {}
     // Fallback to direct write
-    fs.writeFileSync(statePath, JSON.stringify(state, null, 2));
+    fs.writeFileSync(statePath, serialized, { mode: 0o600 });
   }
 }
 
@@ -469,31 +491,18 @@ export function toOtlpPayload(spans: SpanData[]): Record<string, unknown> {
 
 // ── API submission ────────────────────────────────────────────────
 
-export async function sendSpans(
-  spans: SpanData[],
+export async function postOtlpPayload(
+  url: string,
+  body: string | Buffer,
   apiKey: string,
-  baseUrl: string,
   context: string,
 ): Promise<void> {
-  const url = resolveTracesEndpoint(baseUrl);
+  validateSafeUrl(url, 'Traces endpoint');
   const headers: Record<string, string> = {
     'Authorization': `Bearer ${apiKey}`,
     'Content-Type': 'application/json',
     'X-Respan-Dogfood': '1', // Anti-recursion: prevent trace loops on ingest
   };
-
-  // Convert to OTLP JSON format for v2/traces
-  const payload = toOtlpPayload(spans);
-  const body = JSON.stringify(payload);
-  const spanNames = spans.map(s => s.span_name);
-  debug(`Sending ${spans.length} spans (${body.length} bytes) to ${url} for ${context}: ${spanNames.join(', ')}`);
-
-  if (_debug) {
-    const debugDir = _logFile ? path.dirname(_logFile) : os.tmpdir();
-    const debugFile = path.join(debugDir, `respan_spans_${context.replace(/\s+/g, '_')}.json`);
-    fs.writeFileSync(debugFile, body);
-    debug(`Dumped OTLP payload to ${debugFile}`);
-  }
 
   for (let attempt = 0; attempt < 3; attempt++) {
     try {
@@ -502,14 +511,14 @@ export async function sendSpans(
       const response = await fetch(url, {
         method: 'POST',
         headers,
-        body,
+        body: typeof body === 'string' ? body : new Uint8Array(body),
         signal: controller.signal,
       });
       clearTimeout(timeout);
 
       if (response.status < 400) {
         const text = await response.text();
-        debug(`Sent ${spans.length} spans for ${context} (attempt ${attempt + 1}): ${text.slice(0, 300)}`);
+        debug(`Sent payload for ${context} (attempt ${attempt + 1}): ${text.slice(0, 300)}`);
         return;
       }
       if (response.status < 500) {
@@ -528,7 +537,33 @@ export async function sendSpans(
       }
     }
   }
-  log('ERROR', `Failed to send ${spans.length} spans for ${context} after 3 attempts`);
+  log('ERROR', `Failed to send payload for ${context} after 3 attempts`);
+}
+
+export async function sendSpans(
+  spans: SpanData[],
+  apiKey: string,
+  baseUrl: string,
+  context: string,
+): Promise<void> {
+  const url = resolveTracesEndpoint(baseUrl);
+
+  // Convert to OTLP JSON format for v2/traces
+  const payload = toOtlpPayload(spans);
+  const body = JSON.stringify(payload);
+  const spanNames = spans.map(s => s.span_name);
+  debug(`Sending ${spans.length} spans (${body.length} bytes) to ${url} for ${context}: ${spanNames.join(', ')}`);
+
+  if (_debug) {
+    const debugDir = _logFile ? path.dirname(_logFile) : path.join(os.homedir(), '.respan', 'state');
+    ensureSecureDir(debugDir);
+    const safeContext = context.replace(/[^a-zA-Z0-9_-]/g, '_');
+    const debugFile = path.join(debugDir, `respan_spans_${safeContext}_${process.pid}_${randomBytes(6).toString('hex')}.json`);
+    fs.writeFileSync(debugFile, body, { mode: 0o600, flag: 'wx' });
+    debug(`Dumped OTLP payload to ${debugFile}`);
+  }
+
+  await postOtlpPayload(url, body, apiKey, context);
 }
 
 function sleep(ms: number): Promise<void> {

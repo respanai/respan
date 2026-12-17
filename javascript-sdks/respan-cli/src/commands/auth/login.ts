@@ -1,12 +1,13 @@
 import { Flags } from '@oclif/core';
-import { select, input } from '@inquirer/prompts';
+import { select, password } from '@inquirer/prompts';
 import * as http from 'node:http';
-import * as open from 'node:child_process';
+import { execFile } from 'node:child_process';
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { BaseCommand } from '../../lib/base-command.js';
 import { setCredential, setActiveProfile } from '../../lib/config.js';
 import { printBanner, printLoginSuccess } from '../../lib/banner.js';
-import { DEFAULT_BASE_URL, ENTERPRISE_BASE_URL } from '../../lib/auth.js';
+import { DEFAULT_BASE_URL, ENTERPRISE_BASE_URL, normalizeBaseUrl } from '../../lib/auth.js';
+import { validateSafeUrl } from '../../lib/url-validation.js';
 
 const CALLBACK_PORT = 18392;
 const CALLBACK_PATH = '/callback';
@@ -48,7 +49,8 @@ function isSameState(expected: string, received: string | null): boolean {
 }
 
 async function exchangeCode(baseUrl: string, code: string, attempt: LoginAttempt, redirectUri: string): Promise<BrowserLoginResult> {
-  const origin = baseUrl.replace(/\/+$/, '').replace(/\/api$/, '');
+  const origin = normalizeBaseUrl(baseUrl).replace(/\/api$/, '');
+  validateSafeUrl(origin, 'Base URL');
   const response = await fetch(`${origin}${CODE_EXCHANGE_PATH}`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -71,8 +73,26 @@ interface BrowserLoginResult {
 }
 
 function openBrowser(url: string): void {
-  const cmd = process.platform === 'darwin' ? 'open' : process.platform === 'win32' ? 'start' : 'xdg-open';
-  open.exec(`${cmd} "${url}"`);
+  const safeUrl = validateSafeUrl(url, 'Login URL').toString();
+  const ignoreLaunchError = () => {
+    // URL is already printed to the terminal if no browser launcher is available.
+  };
+  if (process.platform === 'darwin') {
+    execFile('open', [safeUrl], { shell: false }, ignoreLaunchError);
+  } else if (process.platform === 'win32') {
+    execFile('rundll32.exe', ['url.dll,FileProtocolHandler', safeUrl], { shell: false }, ignoreLaunchError);
+  } else {
+    execFile('xdg-open', [safeUrl], { shell: false }, ignoreLaunchError);
+  }
+}
+
+function escapeHtml(text: string): string {
+  return text
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
 }
 
 function successHtml(): string {
@@ -90,7 +110,7 @@ function errorHtml(msg: string): string {
 <head><meta charset="utf-8"><title>Respan CLI</title>
 <style>body{font-family:-apple-system,system-ui,sans-serif;display:flex;align-items:center;justify-content:center;height:100vh;margin:0;background:#0a0a0f;color:#fff}
 .card{text-align:center;padding:2rem}.icon{font-size:3rem;margin-bottom:1rem;color:#f06464}p{color:#aaa;margin-top:0.5rem}</style></head>
-<body><div class="card"><div class="icon">&#10007;</div><h2>Login failed</h2><p>${msg}</p></div></body></html>`;
+<body><div class="card"><div class="icon">&#10007;</div><h2>Login failed</h2><p>${escapeHtml(msg)}</p></div></body></html>`;
 }
 
 function waitForBrowserLogin(enterprise: boolean, baseUrl: string): Promise<BrowserLoginResult> {
@@ -99,54 +119,52 @@ function waitForBrowserLogin(enterprise: boolean, baseUrl: string): Promise<Brow
   return new Promise((resolve, reject) => {
     let isSettled = false;
     const fail = (res: http.ServerResponse, message: string) => {
-      res.writeHead(400, { 'Content-Type': 'text/html' });
+      res.writeHead(400, { 'Content-Type': 'text/html', 'Cache-Control': 'no-store' });
       res.end(errorHtml(message));
       cleanup();
       reject(new Error(message));
     };
     const succeed = (res: http.ServerResponse, result: BrowserLoginResult) => {
-      res.writeHead(200, { 'Content-Type': 'text/html' });
+      res.writeHead(200, { 'Content-Type': 'text/html', 'Cache-Control': 'no-store' });
       res.end(successHtml());
       cleanup();
       resolve(result);
     };
 
     const server = http.createServer((req, res) => {
+      if (req.method !== 'GET') {
+        res.writeHead(405, { 'Cache-Control': 'no-store' });
+        res.end('Method not allowed');
+        return;
+      }
+
       const url = new URL(req.url || '/', `http://localhost:${CALLBACK_PORT}`);
       if (url.pathname !== CALLBACK_PATH || isSettled) {
-        res.writeHead(404);
+        res.writeHead(404, { 'Cache-Control': 'no-store' });
         res.end('Not found');
         return;
       }
 
-      const code = url.searchParams.get('code');
-      if (code) {
-        // A callback for another login attempt (or a crafted link) is ignored
-        // without spending this attempt.
-        if (!isSameState(attempt.state, url.searchParams.get('state'))) {
-          res.writeHead(400, { 'Content-Type': 'text/html' });
-          res.end(errorHtml('This sign-in link is not from your current login. Please try again.'));
-          return;
-        }
-        isSettled = true;
-        exchangeCode(baseUrl, code, attempt, redirectUri).then(
-          (result) => succeed(res, result),
-          (error: Error) => fail(res, error.message),
-        );
+      // A callback for another login attempt (or a crafted link) is ignored
+      // without spending this attempt.
+      if (!isSameState(attempt.state, url.searchParams.get('state'))) {
+        res.writeHead(400, { 'Content-Type': 'text/html', 'Cache-Control': 'no-store' });
+        res.end(errorHtml('This sign-in link is not from your current login. Please try again.'));
         return;
       }
 
-      // A web app that predates the code flow sends the tokens themselves.
-      const token = url.searchParams.get('token');
-      const refreshToken = url.searchParams.get('refresh_token');
-      const email = url.searchParams.get('email') || undefined;
-
-      isSettled = true;
-      if (!token || !refreshToken) {
+      const code = url.searchParams.get('code');
+      if (!code) {
+        isSettled = true;
         fail(res, 'Missing sign-in code. Please try again.');
         return;
       }
-      succeed(res, { token, refreshToken, email });
+
+      isSettled = true;
+      exchangeCode(baseUrl, code, attempt, redirectUri).then(
+        (result) => succeed(res, result),
+        (error: Error) => fail(res, error.message),
+      );
     });
 
     const timeout = setTimeout(() => {
@@ -169,7 +187,7 @@ function waitForBrowserLogin(enterprise: boolean, baseUrl: string): Promise<Brow
 
     server.listen(CALLBACK_PORT, '127.0.0.1', () => {
       const loginUrlBase = process.env[LOGIN_URL_ENV] || (enterprise ? ENTERPRISE_LOGIN_URL_BASE : LOGIN_URL_BASE);
-      const loginUrl = new URL(loginUrlBase);
+      const loginUrl = validateSafeUrl(loginUrlBase, 'Login URL');
       loginUrl.searchParams.set('mode', 'cli');
       loginUrl.searchParams.set('redirect_uri', redirectUri);
       loginUrl.searchParams.set('code_challenge', attempt.codeChallenge);
@@ -213,7 +231,7 @@ export default class AuthLogin extends BaseCommand {
         { name: 'Enterprise', value: true },
       ],
     }));
-    const baseUrl = flags['base-url'] || (enterprise ? ENTERPRISE_BASE_URL : DEFAULT_BASE_URL);
+    const baseUrl = normalizeBaseUrl(flags['base-url'] || (enterprise ? ENTERPRISE_BASE_URL : DEFAULT_BASE_URL));
 
     // If --api-key passed directly, skip auth method prompt
     if (flags['api-key']) {
@@ -232,7 +250,7 @@ export default class AuthLogin extends BaseCommand {
     });
 
     if (method === 'api_key') {
-      const apiKey = await input({ message: 'Enter your Respan API key:' });
+      const apiKey = await password({ message: 'Enter your Respan API key:', mask: '*' });
       setCredential(profile, { type: 'api_key', apiKey, baseUrl });
       await printLoginSuccess(undefined, profile);
       return;

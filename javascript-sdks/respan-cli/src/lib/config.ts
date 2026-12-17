@@ -1,6 +1,7 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import * as os from 'node:os';
+import { randomBytes } from 'node:crypto';
 
 const CONFIG_DIR = path.join(os.homedir(), '.respan');
 const CREDENTIALS_FILE = path.join(CONFIG_DIR, 'credentials.json');
@@ -29,25 +30,47 @@ export interface Config {
   defaults?: Record<string, string>;
 }
 
+export function assertNotSymlink(target: string): void {
+  try {
+    if (fs.lstatSync(target).isSymbolicLink()) {
+      throw new Error(`Refusing to follow symbolic link: ${target}`);
+    }
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === 'ENOENT') return;
+    throw err;
+  }
+}
+
 // Removes group and other access, keeping the owner's bits. Best-effort: a path
 // we can't chmod (another owner, read-only mount) must stay usable, and Windows
 // doesn't map these modes to ACLs.
 function restrictToOwner(target: string): void {
+  let stat: fs.Stats;
+  try {
+    stat = fs.lstatSync(target);
+  } catch {
+    return; // Missing
+  }
+  if (stat.isSymbolicLink()) {
+    throw new Error(`Refusing to follow symbolic link: ${target}`);
+  }
   if (process.platform === 'win32') return;
   try {
-    const mode = fs.statSync(target).mode & 0o777;
+    const mode = stat.mode & 0o777;
     if (mode & 0o077) fs.chmodSync(target, mode & 0o700);
   } catch {
-    // Missing, or not ours to change
+    // Not ours to change
   }
 }
 
 function ensureConfigDir(): void {
+  assertNotSymlink(CONFIG_DIR);
   fs.mkdirSync(CONFIG_DIR, { recursive: true, mode: CONFIG_DIR_MODE });
   restrictToOwner(CONFIG_DIR);
 }
 
 function readJson<T>(filePath: string, fallback: T): T {
+  assertNotSymlink(filePath);
   try {
     if (!fs.existsSync(filePath)) return fallback;
     const raw = fs.readFileSync(filePath, 'utf-8');
@@ -59,7 +82,24 @@ function readJson<T>(filePath: string, fallback: T): T {
 
 function writeJson(filePath: string, data: unknown, mode: number = 0o666): void {
   ensureConfigDir();
+  assertNotSymlink(filePath);
   fs.writeFileSync(filePath, JSON.stringify(data, null, 2) + '\n', { encoding: 'utf-8', mode });
+}
+
+function writeJsonAtomic(filePath: string, data: unknown, mode: number): void {
+  ensureConfigDir();
+  assertNotSymlink(filePath);
+  const dir = path.dirname(filePath);
+  const tmpPath = path.join(dir, `.${path.basename(filePath)}.tmp.${process.pid}.${randomBytes(8).toString('hex')}`);
+  const content = JSON.stringify(data, null, 2) + '\n';
+  try {
+    fs.writeFileSync(tmpPath, content, { encoding: 'utf-8', mode, flag: 'wx' });
+    restrictToOwner(tmpPath);
+    fs.renameSync(tmpPath, filePath);
+  } catch (err) {
+    try { fs.rmSync(tmpPath, { force: true }); } catch {}
+    throw err;
+  }
 }
 
 // --- Credentials ---
@@ -71,10 +111,7 @@ export function tightenCredentialPermissions(): void {
 }
 
 function writeCredentials(creds: Record<string, Credential>): void {
-  // writeFileSync's mode only applies when it creates the file, so tighten an
-  // existing one first: new secrets must not land in a world-readable file.
-  restrictToOwner(CREDENTIALS_FILE);
-  writeJson(CREDENTIALS_FILE, creds, CREDENTIALS_FILE_MODE);
+  writeJsonAtomic(CREDENTIALS_FILE, creds, CREDENTIALS_FILE_MODE);
 }
 
 export function getAllCredentials(): Record<string, Credential> {

@@ -5802,23 +5802,6 @@ __metadata:
   languageName: unknown
   linkType: soft
 
-"@respan/cli@npm:^0.5.2":
-  version: 0.5.3
-  resolution: "@respan/cli@npm:0.5.3"
-  dependencies:
-    "@inquirer/prompts": "npm:^7"
-    "@oclif/core": "npm:^4"
-    "@oclif/plugin-autocomplete": "npm:^3"
-    "@oclif/plugin-help": "npm:^6"
-    "@oclif/plugin-not-found": "npm:^3"
-    "@respan/cli": "npm:^0.5.2"
-    "@respan/respan-api": "npm:^0.0.3"
-  bin:
-    respan: bin/run.js
-  checksum: 10c0/36676772fd1a534c421ada69cdd73caf1b4de5473a539cd80ceaf64e0eb765885acfba037531ddefcc0e1a1db051a85c19c74d9326d288ea75471c10b1004889
-  languageName: node
-  linkType: hard
-
 "@respan/cli@workspace:respan-cli":
   version: 0.0.0-use.local
   resolution: "@respan/cli@workspace:respan-cli"
@@ -5829,7 +5812,6 @@ __metadata:
     "@oclif/plugin-autocomplete": "npm:^3"
     "@oclif/plugin-help": "npm:^6"
     "@oclif/plugin-not-found": "npm:^3"
-    "@respan/cli": "npm:^0.5.2"
     "@respan/respan-api": "npm:0.1.16"
     "@respan/respan-sdk": "npm:^1.1.4"
     "@types/node": "npm:^18"
@@ -6697,13 +6679,6 @@ __metadata:
   version: 0.1.16
   resolution: "@respan/respan-api@npm:0.1.16"
   checksum: 10c0/08b3512bff8b517bd250bff13aeb795e009f5ff7ac29c6680b8de4055eaeb74f5ee981a326aa2b08b6f4fe8244d506c6b4156b9f259aca2a9f034f005285e1b0
-  languageName: node
-  linkType: hard
-
-"@respan/respan-api@npm:^0.0.3":
-  version: 0.0.3
-  resolution: "@respan/respan-api@npm:0.0.3"
-  checksum: 10c0/3d7fa1b18854035f32da84246c86731cf696aa36eb071d719bdeafd032b155320b859fb56df9c1131622429301fdebaca4370ee2751c7560a5ee7e061d2a073c
   languageName: node
   linkType: hard
 

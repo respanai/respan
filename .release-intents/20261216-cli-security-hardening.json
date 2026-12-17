@@ -1,0 +1,6 @@
+{
+  "summary": "Harden Respan CLI authentication, hook execution, collector downloads, and URL validation.",
+  "packages": {
+    "@respan/cli": "patch"
+  }
+}

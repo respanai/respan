@@ -5,6 +5,7 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { resolve } from 'node:path';
 import { resolveMcpUrl } from '../dist/lib/mcp-client.js';
+import { validateHttpsUrl, validateSafeUrl } from '../dist/lib/url-validation.js';
 
 const exec = promisify(execFile);
 const cli = resolve('bin/run.js');
@@ -61,6 +62,26 @@ test('MCP endpoint selection respects Platform, Enterprise and explicit custom s
   assert.equal(resolveMcpUrl('https://endpoint.respan.ai').href, 'https://mcp.respan.ai/api/mcp/enterprise');
   assert.throws(() => resolveMcpUrl('https://private.example.com'), /--mcp-url/);
   assert.throws(() => resolveMcpUrl('https://api.respan.ai', 'http://example.com/mcp'), /HTTPS/);
+  assert.throws(() => resolveMcpUrl('https://api.respan.ai', 'https://user:pass@mcp.respan.ai/api/mcp'), /credentials/);
+  assert.throws(() => resolveMcpUrl('https://api.respan.ai', 'https://mcp.respan.ai/api/mcp\n'), /control/);
+});
+
+test('validateSafeUrl and validateHttpsUrl enforce scheme, loopback, credential, and control-char rules', () => {
+  assert.equal(validateSafeUrl('https://api.respan.ai/api').protocol, 'https:');
+  assert.equal(validateSafeUrl('http://localhost:8000').hostname, 'localhost');
+  assert.equal(validateSafeUrl('http://127.0.0.1:4318').hostname, '127.0.0.1');
+  assert.equal(validateSafeUrl('http://[::1]:4318').hostname, '[::1]');
+
+  assert.throws(() => validateSafeUrl('http://api.respan.ai'), /HTTPS/);
+  assert.throws(() => validateSafeUrl('http://127.0.0.2:4318'), /HTTPS/);
+  assert.throws(() => validateSafeUrl('file:///etc/passwd'), /HTTPS/);
+  assert.throws(() => validateSafeUrl('https://token@api.respan.ai'), /credentials/);
+  assert.throws(() => validateSafeUrl('https://user:pass@api.respan.ai'), /credentials/);
+  assert.throws(() => validateSafeUrl('https://api.respan.ai\n'), /control/);
+  assert.throws(() => validateSafeUrl('https://api.respan.ai\r\0'), /control/);
+
+  assert.equal(validateHttpsUrl('https://api.respan.ai').protocol, 'https:');
+  assert.throws(() => validateHttpsUrl('http://127.0.0.1:4318'), /HTTPS/);
 });
 
 test('removed integrate commands are unavailable', async () => {

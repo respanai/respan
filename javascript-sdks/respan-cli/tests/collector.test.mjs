@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
@@ -7,6 +8,7 @@ import test from 'node:test';
 import {
   COLLECTOR_CONFIG_TEMPLATE,
   COLLECTOR_IMAGE,
+  COLLECTOR_SHA256,
   COLLECTOR_VERSION,
   CONTAINER_NAME,
   DEFAULT_COLLECTOR_PORT,
@@ -22,12 +24,17 @@ import {
   collectorPaths,
   dockerRunArgs,
   dockerVolumeInitArgs,
+  expectedCollectorSha256,
   exportUrlFromBaseUrl,
   formatBytes,
   parsePrometheusText,
   parseSha256,
   summarizeCollectorMetrics,
 } from '../dist/lib/collector.js';
+import {
+  downloadFile,
+  ensureCollectorBinary,
+} from '../dist/lib/collector-runtime.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 // javascript-sdks/respan-cli/tests -> <repo>/collector/config.yaml
@@ -86,12 +93,12 @@ test('buildCollectorConfig substitutes only the given placeholders and never the
     listen: '127.0.0.1:4319',
   });
 
-  assert.match(yaml, /^    traces_endpoint: https:\/\/respan\.example\.com\/api\/v2\/traces$/m);
+  assert.match(yaml, /^    traces_endpoint: "https:\/\/respan\.example\.com\/api\/v2\/traces"$/m);
   // The data dir placeholder appears twice (storage + compaction directory).
-  assert.equal(yaml.match(/directory: \/home\/me\/\.respan\/collector\/data$/gm).length, 2);
+  assert.equal(yaml.match(/directory: "\/home\/me\/\.respan\/collector\/data"$/gm).length, 2);
   assert.match(yaml, /^    max_size: 1073741824$/m);
   assert.match(yaml, /^      queue_size: 20000$/m);
-  assert.match(yaml, /^        endpoint: 127\.0\.0\.1:4319$/m);
+  assert.match(yaml, /^        endpoint: "127\.0\.0\.1:4319"$/m);
   for (const replaced of [
     'RESPAN_COLLECTOR_EXPORT_URL',
     'RESPAN_COLLECTOR_DATA_DIR',
@@ -110,8 +117,8 @@ test('buildCollectorConfig substitutes only the given placeholders and never the
   assert.equal(yaml.split('${env:RESPAN_API_KEY}').length, 2);
 
   const rest = buildCollectorConfig({ healthEndpoint: '127.0.0.1:13134', metricsHost: '0.0.0.0', memoryLimitMib: 256 });
-  assert.match(rest, /^    endpoint: 127\.0\.0\.1:13134$/m);
-  assert.match(rest, /^                host: 0\.0\.0\.0$/m);
+  assert.match(rest, /^    endpoint: "127\.0\.0\.1:13134"$/m);
+  assert.match(rest, /^                host: "0\.0\.0\.0"$/m);
   assert.match(rest, /^    limit_mib: 256$/m);
   assert.ok(rest.includes('${env:RESPAN_COLLECTOR_EXPORT_URL:-https://api.respan.ai/api/v2/traces}'));
 });
@@ -289,4 +296,99 @@ test('formatBytes', () => {
   assert.equal(formatBytes(536870912), '512 MiB');
   assert.equal(formatBytes(2.5 * 1024 ** 3), '2.5 GiB');
   assert.equal(formatBytes(-1), '-');
+});
+
+test('buildCollectorConfig rejects injection, control chars, and unsafe export URLs', () => {
+  assert.throws(() => buildCollectorConfig({ exportUrl: 'http://evil.example.com/api/v2/traces' }), /HTTPS/);
+  assert.throws(() => buildCollectorConfig({ exportUrl: 'https://user:pass@api.respan.ai/api/v2/traces' }), /credentials/);
+  assert.throws(() => buildCollectorConfig({ exportUrl: 'https://api.respan.ai/api/v2/traces\ninjected: true' }), /control/);
+  assert.throws(() => buildCollectorConfig({ exportUrl: 'https://api.respan.ai/${env:SECRET}' }), /template/);
+  assert.throws(() => buildCollectorConfig({ dataDir: '/tmp/dir\nevil: 1' }), /control/);
+  assert.throws(() => buildCollectorConfig({ dataDir: '/tmp/${env:HOME}' }), /template/);
+  assert.throws(() => buildCollectorConfig({ listen: '127.0.0.1:4318\r\n' }), /control/);
+  assert.throws(() => buildCollectorConfig({ queueSize: -1 }), /positive integer/);
+
+  const quoted = buildCollectorConfig({ dataDir: 'C:\\Users\\Alice #1\\data' });
+  assert.ok(quoted.includes('directory: "C:\\\\Users\\\\Alice #1\\\\data"'));
+});
+
+test('exportUrlFromBaseUrl rejects unsafe URLs', () => {
+  assert.throws(() => exportUrlFromBaseUrl('http://remote.example.com'), /HTTPS/);
+  assert.throws(() => exportUrlFromBaseUrl('https://user:pass@api.respan.ai'), /credentials/);
+  assert.throws(() => exportUrlFromBaseUrl('https://api.respan.ai\n'), /control/);
+});
+
+test('COLLECTOR_SHA256 pins all four supported release targets and fails closed otherwise', () => {
+  assert.deepEqual(Object.keys(COLLECTOR_SHA256).sort(), [
+    'darwin/arm64',
+    'darwin/x64',
+    'linux/arm64',
+    'linux/x64',
+  ]);
+  for (const [target, digest] of Object.entries(COLLECTOR_SHA256)) {
+    const [platform, arch] = target.split('/');
+    assert.match(digest, /^[0-9a-f]{64}$/);
+    assert.equal(expectedCollectorSha256('0.160.0', platform, arch), digest);
+  }
+  assert.throws(() => expectedCollectorSha256('0.160.0', 'win32', 'x64'), /No pinned SHA-256/);
+  assert.throws(() => expectedCollectorSha256('0.999.0', 'linux', 'x64'), /No pinned SHA-256/);
+});
+
+test('downloadFile enforces HTTPS on initial URL and final redirect URL', async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'respan-dl-test-'));
+  const originalFetch = globalThis.fetch;
+  try {
+    await assert.rejects(
+      () => downloadFile('http://example.com/file.tar.gz', path.join(tmpDir, 'a.tar.gz')),
+      /HTTPS/,
+    );
+    globalThis.fetch = async () => ({
+      ok: true,
+      status: 200,
+      statusText: 'OK',
+      url: 'http://insecure.example.com/redirected.tar.gz',
+      body: new ReadableStream({ start(c) { c.enqueue(new Uint8Array([1, 2, 3])); c.close(); } }),
+    });
+    await assert.rejects(
+      () => downloadFile('https://github.com/test.tar.gz', path.join(tmpDir, 'b.tar.gz')),
+      /HTTPS/,
+    );
+    assert.equal(fs.existsSync(path.join(tmpDir, 'b.tar.gz')), false);
+  } finally {
+    globalThis.fetch = originalFetch;
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('ensureCollectorBinary fails closed and discards tarball on SHA-256 mismatch', async () => {
+  if (!COLLECTOR_SHA256[`${process.platform}/${process.arch}`]) {
+    return;
+  }
+  const tmpHome = fs.mkdtempSync(path.join(os.tmpdir(), 'respan-bin-test-'));
+  const paths = collectorPaths(tmpHome);
+  const originalFetch = globalThis.fetch;
+  try {
+    globalThis.fetch = async (url) => ({
+      ok: true,
+      status: 200,
+      statusText: 'OK',
+      url: String(url),
+      body: new ReadableStream({
+        start(c) {
+          c.enqueue(new TextEncoder().encode('tampered-binary-contents'));
+          c.close();
+        },
+      }),
+    });
+    await assert.rejects(
+      () => ensureCollectorBinary(paths, { log: () => {}, warn: () => {} }),
+      /SHA-256 mismatch/,
+    );
+    assert.equal(fs.existsSync(paths.binaryPath), false);
+    const remaining = fs.existsSync(paths.binDir) ? fs.readdirSync(paths.binDir) : [];
+    assert.deepEqual(remaining, []);
+  } finally {
+    globalThis.fetch = originalFetch;
+    fs.rmSync(tmpHome, { recursive: true, force: true });
+  }
 });

@@ -19,11 +19,13 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { execFile } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
 
 import {
   initLogging,
   log,
   debug,
+  ensureSecureDir,
   resolveCredentials,
   loadRespanConfig,
   acquireLock,
@@ -31,6 +33,7 @@ import {
   resolveSpanFields,
   buildMetadata,
   resolveTracingIngestEndpoint,
+  postOtlpPayload,
   toOtlpPayload,
   nowISO,
   latencySeconds,
@@ -145,14 +148,16 @@ function loadStreamState(sessionId: string): StreamState {
 
 function saveStreamState(sessionId: string, state: StreamState): void {
   const p = statePath(sessionId);
-  fs.mkdirSync(path.dirname(p), { recursive: true });
-  const tmp = p + '.tmp.' + process.pid;
+  const dir = path.dirname(p);
+  ensureSecureDir(dir);
+  const tmp = path.join(dir, `.${path.basename(p)}.tmp.${process.pid}.${randomBytes(8).toString('hex')}`);
+  const serialized = JSON.stringify(state);
   try {
-    fs.writeFileSync(tmp, JSON.stringify(state));
+    fs.writeFileSync(tmp, serialized, { mode: 0o600, flag: 'wx' });
     fs.renameSync(tmp, p);
   } catch {
     try { fs.unlinkSync(tmp); } catch {}
-    fs.writeFileSync(p, JSON.stringify(state));
+    fs.writeFileSync(p, serialized, { mode: 0o600 });
   }
 }
 
@@ -382,49 +387,30 @@ function sendSpansDetached(spans: SpanData[], apiKey: string, baseUrl: string): 
   const url = resolveTracingIngestEndpoint(baseUrl);
   debug(`Sending ${spans.length} span(s) to ${url}: ${spans.map(s => s.span_name).join(', ')}`);
 
+  ensureSecureDir(STATE_DIR);
   if (DEBUG_MODE) {
     const debugFile = path.join(STATE_DIR, 'respan_last_payload.json');
-    fs.writeFileSync(debugFile, JSON.stringify(spans, null, 2));
+    fs.writeFileSync(debugFile, JSON.stringify(spans, null, 2), { mode: 0o600 });
   }
 
   // Convert to OTLP JSON and write to temp file for detached sender
-  const payloadFile = path.join(STATE_DIR, `respan_send_${process.pid}.json`);
-  fs.writeFileSync(payloadFile, JSON.stringify(toOtlpPayload(spans)));
+  const payloadFile = path.join(STATE_DIR, `respan_send_${process.pid}_${randomBytes(6).toString('hex')}.json`);
+  fs.writeFileSync(payloadFile, JSON.stringify(toOtlpPayload(spans)), { mode: 0o600, flag: 'wx' });
 
-  const senderScript = `
-const fs = require('fs');
-const pf = ${JSON.stringify(payloadFile)};
-try {
-  const data = fs.readFileSync(pf);
-  (async () => {
-    for (let i = 0; i < 3; i++) {
-      try {
-        const r = await fetch(${JSON.stringify(url)}, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'X-Respan-Dogfood': '1',
-            'Authorization': 'Bearer ' + process.env.RESPAN_API_KEY,
-          },
-          body: data,
-          signal: AbortSignal.timeout(30000),
-        });
-        if (r.status < 500) break;
-        if (i < 2) await new Promise(r => setTimeout(r, 1000));
-      } catch(e) {
-        if (i < 2) await new Promise(r => setTimeout(r, 1000));
-      }
-    }
-  })().finally(() => { try { fs.unlinkSync(pf); } catch {} });
-} catch(e) { try { fs.unlinkSync(pf); } catch {} }
-`;
-
-  const env = { ...process.env, RESPAN_API_KEY: apiKey };
+  const scriptPath = __filename || process.argv[1];
+  const env = {
+    ...process.env,
+    RESPAN_API_KEY: apiKey,
+    _RESPAN_GEM_WORKER: 'send',
+    _RESPAN_GEM_PAYLOAD_FILE: payloadFile,
+    _RESPAN_GEM_URL: url,
+  };
   try {
-    const child = execFile('node', ['-e', senderScript], {
+    const child = execFile(process.execPath, [scriptPath], {
       env,
       stdio: 'ignore' as any,
       detached: true,
+      shell: false,
     } as any);
     child.unref();
     debug('Launched sender subprocess');
@@ -441,51 +427,34 @@ function launchDelayedSend(
   apiKey: string,
   baseUrl: string,
 ): void {
+  if (!Number.isSafeInteger(sendVersion) || sendVersion < 0) {
+    throw new Error(`Invalid sendVersion: ${sendVersion}`);
+  }
+  ensureSecureDir(STATE_DIR);
   // Convert to OTLP JSON before writing — detached sender posts raw bytes
-  const payloadFile = path.join(STATE_DIR, `respan_delayed_${process.pid}.json`);
-  fs.writeFileSync(payloadFile, JSON.stringify(toOtlpPayload(spans)));
+  const payloadFile = path.join(STATE_DIR, `respan_delayed_${process.pid}_${randomBytes(6).toString('hex')}.json`);
+  fs.writeFileSync(payloadFile, JSON.stringify(toOtlpPayload(spans)), { mode: 0o600, flag: 'wx' });
 
   const stateFile = statePath(sessionId);
   const url = resolveTracingIngestEndpoint(baseUrl);
+  const scriptPath = __filename || process.argv[1];
 
-  const script = `
-const fs = require('fs');
-setTimeout(async () => {
-  const sf = ${JSON.stringify(stateFile)};
-  const pf = ${JSON.stringify(payloadFile)};
+  const env = {
+    ...process.env,
+    RESPAN_API_KEY: apiKey,
+    _RESPAN_GEM_WORKER: 'delayed-send',
+    _RESPAN_GEM_PAYLOAD_FILE: payloadFile,
+    _RESPAN_GEM_STATE_FILE: stateFile,
+    _RESPAN_GEM_URL: url,
+    _RESPAN_GEM_SEND_VERSION: String(sendVersion),
+    _RESPAN_GEM_DELAY_MS: String(SEND_DELAY * 1000),
+  };
   try {
-    if (!fs.existsSync(sf)) { fs.unlinkSync(pf); process.exit(0); }
-    const state = JSON.parse(fs.readFileSync(sf, 'utf-8'));
-    if (state.send_version !== ${sendVersion}) { fs.unlinkSync(pf); process.exit(0); }
-    const data = fs.readFileSync(pf);
-    for (let i = 0; i < 3; i++) {
-      try {
-        const r = await fetch(${JSON.stringify(url)}, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'X-Respan-Dogfood': '1',
-            'Authorization': 'Bearer ' + process.env.RESPAN_API_KEY,
-          },
-          body: data,
-          signal: AbortSignal.timeout(30000),
-        });
-        if (r.status < 500) break;
-        if (i < 2) await new Promise(r => setTimeout(r, 1000));
-      } catch(e) { if (i < 2) await new Promise(r => setTimeout(r, 1000)); }
-    }
-    try { fs.unlinkSync(sf); } catch {}
-    try { fs.unlinkSync(pf); } catch {}
-  } catch(e) { try { fs.unlinkSync(pf); } catch {} }
-}, ${SEND_DELAY * 1000});
-`;
-
-  const env = { ...process.env, RESPAN_API_KEY: apiKey };
-  try {
-    const child = execFile('node', ['-e', script], {
+    const child = execFile(process.execPath, [scriptPath], {
       env,
       stdio: 'ignore' as any,
       detached: true,
+      shell: false,
     } as any);
     child.unref();
     debug(`Launched delayed sender (version=${sendVersion}, delay=${SEND_DELAY}s)`);
@@ -493,6 +462,51 @@ setTimeout(async () => {
     log('ERROR', `Failed to launch delayed sender: ${e}`);
     try { fs.unlinkSync(payloadFile); } catch {}
   }
+}
+
+async function runSendWorker(): Promise<void> {
+  const payloadFile = process.env._RESPAN_GEM_PAYLOAD_FILE ?? '';
+  const url = process.env._RESPAN_GEM_URL ?? '';
+  const apiKey = process.env.RESPAN_API_KEY ?? '';
+  if (!payloadFile || !url || !apiKey) return;
+  try {
+    const data = fs.readFileSync(payloadFile);
+    await postOtlpPayload(url, data, apiKey, 'gemini-cli');
+  } catch (e) {
+    log('ERROR', `Send worker error: ${e}`);
+  } finally {
+    try { fs.unlinkSync(payloadFile); } catch {}
+  }
+}
+
+function runDelayedSendWorker(): void {
+  const payloadFile = process.env._RESPAN_GEM_PAYLOAD_FILE ?? '';
+  const stateFile = process.env._RESPAN_GEM_STATE_FILE ?? '';
+  const url = process.env._RESPAN_GEM_URL ?? '';
+  const apiKey = process.env.RESPAN_API_KEY ?? '';
+  const expectedVersion = Number.parseInt(process.env._RESPAN_GEM_SEND_VERSION ?? '', 10);
+  const delayMs = Number.parseInt(process.env._RESPAN_GEM_DELAY_MS ?? '', 10);
+
+  if (!payloadFile || !stateFile || !url || !apiKey || !Number.isSafeInteger(expectedVersion) || expectedVersion < 0) {
+    if (payloadFile) { try { fs.unlinkSync(payloadFile); } catch {} }
+    return;
+  }
+  const safeDelayMs = Number.isSafeInteger(delayMs) && delayMs >= 0 ? delayMs : 10_000;
+
+  setTimeout(async () => {
+    try {
+      if (!fs.existsSync(stateFile)) return;
+      const state = JSON.parse(fs.readFileSync(stateFile, 'utf-8')) as StreamState;
+      if (state.send_version !== expectedVersion) return;
+      const data = fs.readFileSync(payloadFile);
+      await postOtlpPayload(url, data, apiKey, 'gemini-cli');
+      try { fs.unlinkSync(stateFile); } catch {}
+    } catch (e) {
+      log('ERROR', `Delayed send worker error: ${e}`);
+    } finally {
+      try { fs.unlinkSync(payloadFile); } catch {}
+    }
+  }, safeDelayMs);
 }
 
 // ── BeforeTool / AfterTool handlers ──────────────────────────────
@@ -732,10 +746,19 @@ function processChunkInWorker(dataFile: string): void {
 }
 
 function main(): void {
-  // Worker mode: process chunk from temp file
-  if (process.env._RESPAN_GEM_WORKER === '1') {
+  // Worker modes: process chunk or send spans in detached subprocess
+  const workerMode = process.env._RESPAN_GEM_WORKER;
+  if (workerMode === '1') {
     const dataFile = process.env._RESPAN_GEM_FILE ?? '';
     if (dataFile) processChunkInWorker(dataFile);
+    return;
+  }
+  if (workerMode === 'send') {
+    runSendWorker().catch((e) => log('ERROR', `Send worker crashed: ${e}`));
+    return;
+  }
+  if (workerMode === 'delayed-send') {
+    runDelayedSendWorker();
     return;
   }
 
@@ -764,15 +787,16 @@ function main(): void {
     } else {
       // AfterModel chunks: fork to background so Gemini CLI doesn't block.
       // Write data to temp file (avoids env var size limits).
-      const dataFile = path.join(STATE_DIR, `respan_chunk_${process.pid}.json`);
-      fs.mkdirSync(STATE_DIR, { recursive: true });
-      fs.writeFileSync(dataFile, raw);
+      ensureSecureDir(STATE_DIR);
+      const dataFile = path.join(STATE_DIR, `respan_chunk_${process.pid}_${randomBytes(6).toString('hex')}.json`);
+      fs.writeFileSync(dataFile, raw, { mode: 0o600, flag: 'wx' });
       try {
         const scriptPath = __filename || process.argv[1];
-        const child = execFile('node', [scriptPath], {
+        const child = execFile(process.execPath, [scriptPath], {
           env: { ...process.env, _RESPAN_GEM_WORKER: '1', _RESPAN_GEM_FILE: dataFile },
           stdio: 'ignore' as any,
           detached: true,
+          shell: false,
         } as any);
         child.unref();
       } catch (e) {
