@@ -266,7 +266,7 @@ class TestStartSpan:
 
 
 class TestWorkflowNameInheritance:
-    """Tests for TRACELOOP_WORKFLOW_NAME propagation — the DEV-7151 fix.
+    """Tests for TRACELOOP_WORKFLOW_NAME propagation to child spans.
 
     The root cause of 28 fragmented traces was that imperative spans didn't
     propagate TRACELOOP_ENTITY_NAME via context, so the RespanSpanProcessor
@@ -284,7 +284,7 @@ class TestWorkflowNameInheritance:
     def test_child_task_inherits_workflow_name(self):
         """Child task span gets TRACELOOP_WORKFLOW_NAME from parent workflow.
 
-        This is THE test for DEV-7151. RespanSpanProcessor.on_start reads
+        Verify RespanSpanProcessor.on_start reads
         TRACELOOP_ENTITY_NAME from context and sets TRACELOOP_WORKFLOW_NAME.
         """
         with self.client.start_span("my_workflow", kind="workflow") as _:

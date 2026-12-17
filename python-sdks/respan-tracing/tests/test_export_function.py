@@ -4,24 +4,21 @@ This helps understand exactly what data gets exported and in what format.
 """
 
 import json
-import os
 from unittest.mock import patch
 from opentelemetry.sdk.trace.export import SpanExportResult
-
-# Set up environment for testing
-os.environ["RESPAN_API_KEY"] = "test_key"
-os.environ["RESPAN_BASE_URL"] = "https://test.respan.ai/api"
 
 from respan_tracing.main import RespanTelemetry
 from respan_tracing.decorators import task, workflow
 from respan_tracing.exporters.respan import RespanSpanExporter
 
 
-def test_export_function_basic():
+def test_export_function_basic(monkeypatch):
     """
     Test the basic export function to understand what gets exported.
     This is the core export functionality that sends data to Respan.
     """
+    monkeypatch.setenv("RESPAN_API_KEY", "test_key")
+    monkeypatch.setenv("RESPAN_BASE_URL", "https://test.respan.ai/api")
     print("\n=== Testing Export Function ===")
 
     # Create a list to capture what gets exported
@@ -134,7 +131,7 @@ def test_export_function_basic():
                 for key, value in span_data['resource'].items():
                     print(f"     {key}: {value}")
 
-        return exported_data
+        assert len(exported_data) == 3
 
 
 def test_export_endpoint_configuration():

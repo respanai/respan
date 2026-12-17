@@ -1,4 +1,4 @@
-"""A Pipecat turn's voice timings on its root span (DEV-14477).
+"""A Pipecat turn's voice timings on its root span.
 
 Spans are made by the real SDK tracer in the shape OpenInference traces a
 Pipecat pipeline: each turn a root ``pipecat.conversation.turn`` span, its

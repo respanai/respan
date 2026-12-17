@@ -1,0 +1,10 @@
+{
+  "summary": "Scrub internal references from public files, remove stray artifacts, move TypeScript to devDependencies and add test script in @respan/respan-sdk, harden collector Docker config and Dependabot, repair respan-sdk and respan-tracing unit tests, and add CI hygiene and security checks.",
+  "packages": {
+    "@respan/respan-sdk": "patch",
+    "@respan/tracing": "none",
+    "respan-sdk": "patch",
+    "respan-tracing": "none",
+    "respan-instrumentation-pipecat": "none"
+  }
+}

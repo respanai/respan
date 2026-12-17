@@ -344,7 +344,7 @@ def _normalize_status(span, attrs, *, is_chat):
     span._status = Status(StatusCode.ERROR, attrs.get(ERROR_MESSAGE))
 
 
-# A voice turn (DEV-14477): OpenInference makes each Pipecat turn a trace of its
+# A voice turn: OpenInference makes each Pipecat turn a trace of its
 # own, rooted at the turn span, with one span per service under it. The turn
 # root gets ``respan.metadata.voice.*`` in milliseconds: the wait the user had
 # (``conversation.user_to_bot_latency``), each service's time to first byte
