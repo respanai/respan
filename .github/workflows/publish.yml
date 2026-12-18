@@ -333,6 +333,7 @@ jobs:
     needs: discover
     if: ${{ needs.discover.outputs.python_count != '0' }}
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
@@ -379,6 +380,7 @@ jobs:
       - build-python
     if: ${{ needs.discover.outputs.python_count != '0' }}
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     permissions:
       contents: read
       id-token: write
@@ -418,6 +420,7 @@ jobs:
 
       - name: Registry smoke test
         if: ${{ matrix.import_name != null }}
+        timeout-minutes: 15
         env:
           PACKAGE_NAME: ${{ matrix.name }}
           PACKAGE_VERSION: ${{ steps.release_version.outputs.value }}
@@ -425,10 +428,10 @@ jobs:
         run: |
           python -m venv .smoke-venv
           . .smoke-venv/bin/activate
-          python -m pip install --upgrade pip
+          python -m pip install --upgrade uv
 
           for attempt in {1..40}; do
-            if python -m pip install --no-cache-dir "${PACKAGE_NAME}==${PACKAGE_VERSION}" >/tmp/pip-install.log 2>&1; then
+            if timeout 120 uv pip install --python .smoke-venv/bin/python --no-cache --refresh-package "${PACKAGE_NAME}" "${PACKAGE_NAME}==${PACKAGE_VERSION}" >/tmp/pip-install.log 2>&1; then
               break
             fi
             if [ "${attempt}" -eq 40 ]; then
