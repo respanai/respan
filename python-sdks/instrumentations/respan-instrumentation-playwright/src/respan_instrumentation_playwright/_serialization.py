@@ -9,15 +9,63 @@ import os
 import re
 from collections.abc import Callable, Mapping, Sequence
 from functools import cache
+from itertools import islice
 from typing import Any, Optional
 
+from respan_sdk.utils.serialization import (
+    _REDACTED,
+    _SECRET_PLACEHOLDER_RE,
+    is_sensitive_key,
+)
+
 from respan_instrumentation_playwright._constants import (
+    MASKED_TEXT,
     OUTPUT_TEXT_LIMIT,
     SCREENSHOT_METHOD,
     TRUNCATED_SUFFIX,
 )
 
 _MAX_DEPTH = 8
+_MAX_ITEMS = 16_384
+
+
+def _safe_type_name(value: Any) -> str:
+    return type.__dict__["__name__"].__get__(type(value))
+
+
+def _safe_impl_obj(value: Any) -> Any:
+    """Read Playwright's ``_impl_obj`` from instance storage without running descriptors or ``__getattr__``."""
+    try:
+        instance_dict = object.__getattribute__(value, "__dict__")
+    except AttributeError:
+        return None
+    if not isinstance(instance_dict, dict):
+        return None
+    return dict.get(instance_dict, "_impl_obj")
+
+
+def _safe_callable_name(value: Any) -> str:
+    try:
+        name = object.__getattribute__(value, "__name__")
+    except AttributeError:
+        return _safe_type_name(value)
+    return name if isinstance(name, str) else _safe_type_name(value)
+
+
+def _safe_key_text(key: Any) -> str:
+    if isinstance(key, str):
+        return _text(key)
+    if key is None or isinstance(key, (bool, int)):
+        return str(key)
+    if isinstance(key, float):
+        return str(key)
+    return f"<{_safe_type_name(key)}>"
+
+
+def _is_preserved_placeholder(value: Any) -> bool:
+    return isinstance(value, str) and (
+        value == MASKED_TEXT or bool(_SECRET_PLACEHOLDER_RE.match(value))
+    )
 
 
 def _text(value: str) -> str:
@@ -28,7 +76,7 @@ def _text(value: str) -> str:
 
 def _describe(impl: Any) -> dict[str, Any]:
     """A Playwright object, from attributes it keeps locally (no browser round trip)."""
-    kind = type(impl).__name__
+    kind = _safe_type_name(impl)
     described: dict[str, Any] = {"type": kind}
     if selector := getattr(impl, "_selector", None):
         described["selector"] = selector
@@ -42,34 +90,89 @@ def _describe(impl: Any) -> dict[str, Any]:
     return described
 
 
-def jsonable(value: Any, *, depth: int = 0) -> Any:
+def jsonable(
+    value: Any,
+    *,
+    depth: int = 0,
+    seen: set[int] | None = None,
+    max_depth: int = _MAX_DEPTH,
+    max_items: int = _MAX_ITEMS,
+) -> Any:
     if value is None or isinstance(value, bool | int):
         return value
     if isinstance(value, str):
         return _text(value)
     if isinstance(value, float):
         return value if math.isfinite(value) else str(value)
-    if isinstance(value, bytes | bytearray):
+    if isinstance(value, bytes | bytearray | memoryview):
         return {"type": "bytes", "length": len(value)}
     if isinstance(value, re.Pattern):
         return value.pattern
     if isinstance(value, os.PathLike):
         return os.fspath(value)
-    if depth >= _MAX_DEPTH:
-        return {"type": type(value).__name__, "truncated": True}
-    if (impl := getattr(value, "_impl_obj", None)) is not None:
-        return _describe(impl)
-    if isinstance(value, Mapping):
-        return {str(k): jsonable(v, depth=depth + 1) for k, v in value.items()}
-    if isinstance(value, Sequence):
-        return [jsonable(v, depth=depth + 1) for v in value]
-    if callable(value):
-        return {"type": "function", "name": getattr(value, "__name__", type(value).__name__)}
-    return {"type": type(value).__name__}
+    if depth >= max(0, max_depth):
+        return {"type": _safe_type_name(value), "truncated": True}
+
+    active_seen = seen if seen is not None else set()
+    obj_id = id(value)
+    if obj_id in active_seen:
+        return {"type": _safe_type_name(value), "circular": True}
+
+    active_seen.add(obj_id)
+    try:
+        if (impl := _safe_impl_obj(value)) is not None:
+            return _describe(impl)
+        if isinstance(value, Mapping):
+            bound = max(0, max_items)
+            result: dict[str, Any] = {}
+            truncated = False
+            for index, (k, v) in enumerate(islice(value.items(), bound + 1)):
+                if index >= bound:
+                    truncated = True
+                    break
+                key_name = _safe_key_text(k)
+                if is_sensitive_key(k) and not _is_preserved_placeholder(v):
+                    result[key_name] = _REDACTED
+                else:
+                    result[key_name] = jsonable(
+                        v,
+                        depth=depth + 1,
+                        seen=active_seen,
+                        max_depth=max_depth,
+                        max_items=max_items,
+                    )
+            if truncated:
+                result["__truncated_items__"] = True
+            return result
+        if isinstance(value, Sequence):
+            bound = max(0, max_items)
+            items: list[Any] = []
+            truncated = False
+            for index, v in enumerate(islice(value, bound + 1)):
+                if index >= bound:
+                    truncated = True
+                    break
+                items.append(
+                    jsonable(
+                        v,
+                        depth=depth + 1,
+                        seen=active_seen,
+                        max_depth=max_depth,
+                        max_items=max_items,
+                    )
+                )
+            if truncated:
+                items.append({"type": "truncated", "max_items": bound})
+            return items
+        if callable(value):
+            return {"type": "function", "name": _safe_callable_name(value)}
+    finally:
+        active_seen.discard(obj_id)
+    return {"type": _safe_type_name(value)}
 
 
 def json_string(value: Any) -> str:
-    return json.dumps(jsonable(value), ensure_ascii=False, default=str)
+    return json.dumps(jsonable(value), ensure_ascii=False)
 
 
 @cache
