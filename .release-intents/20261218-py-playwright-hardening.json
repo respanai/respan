@@ -1,0 +1,6 @@
+{
+  "summary": "Harden bounded serialization and bump vulnerable dependency floors in respan-instrumentation-playwright",
+  "packages": {
+    "respan-instrumentation-playwright": "patch"
+  }
+}
