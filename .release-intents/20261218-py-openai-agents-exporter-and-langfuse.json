@@ -1,0 +1,7 @@
+{
+  "summary": "Publish pending fixes for respan-exporter-openai-agents and respan-instrumentation-langfuse",
+  "packages": {
+    "respan-exporter-openai-agents": "patch",
+    "respan-instrumentation-langfuse": "patch"
+  }
+}
