@@ -13,7 +13,6 @@ updates:
   - package-ecosystem: "npm"
     directories:
       - "/javascript-sdks"
-      - "/javascript-sdks/legacy/*"
       - "/javascript-sdks/instrumentations/respan-instrumentation-vercel/tests/latest-sdk"
     schedule:
       interval: "weekly"
@@ -44,7 +43,6 @@ updates:
       - "/python-sdks/respan-exporter-openai-agents"
       - "/python-sdks/instrumentations/*"
       - "/python-sdks/instrumentations/*/tests"
-      - "/python-sdks/legacy/*"
     schedule:
       interval: "weekly"
       day: "monday"

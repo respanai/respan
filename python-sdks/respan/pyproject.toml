@@ -42,7 +42,7 @@ respan-instrumentation-together = ">=0.1.1,<1.0.0"
 respan-instrumentation-ollama = ">=0.1.1,<1.0.0"
 
 [tool.poetry.group.dev.dependencies]
-pytest = "^8.4.1"
+pytest = "^9.0.3"
 python-dotenv = "^1.0.0"
 
 [build-system]
