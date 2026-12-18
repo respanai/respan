@@ -2,6 +2,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { RespanClient } from '@respan/respan-api';
 import { EvalFile, parseEvalFile } from './schema.js';
 import { validateSafeUrl } from '../url-validation.js';
+import { createEvaluator } from '../evaluators-api.js';
 
 export interface RunEvalResult {
   prompt_id: string;
@@ -190,18 +191,17 @@ async function ensureEvaluatorWorkflows(
   for (const ev of evaluators) {
     if (!ev.evaluator_id) {
       log(`evaluator: creating "${ev.name}" (${ev.type})`);
-      const created = (await client.evaluators.createEvaluator({
-        Authorization,
+      const created = await createEvaluator({ authHeader: Authorization, baseUrl }, {
+        kind: ev.type,
         name: ev.name,
-        type: ev.type,
         score_value_type: ev.score_value_type,
         ...(ev.description ? { description: ev.description } : {}),
-        ...(ev.score_config ? { score_config: ev.score_config as any } : {}),
+        ...(ev.score_config ? { score_config: ev.score_config } : {}),
         ...(ev.passing_conditions ? { passing_conditions: ev.passing_conditions } : {}),
-        ...(ev.llm_config ? { llm_config: ev.llm_config as any } : {}),
-        ...(ev.code_config ? { code_config: ev.code_config as any } : {}),
-      })) as unknown as Record<string, unknown>;
-      const evaluatorId = String(created.id ?? created.evaluator_id ?? '');
+        ...(ev.llm_config ? { llm_config: ev.llm_config } : {}),
+        ...(ev.code_config ? { code_config: ev.code_config } : {}),
+      });
+      const evaluatorId = String(created.id ?? '');
       if (!evaluatorId) throw new Error('createEvaluator: response missing id');
       ev.evaluator_id = evaluatorId;
       createdCount += 1;
