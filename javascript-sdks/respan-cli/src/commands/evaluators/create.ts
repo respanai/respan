@@ -1,21 +1,21 @@
 import { Flags } from '@oclif/core';
 import { BaseCommand } from '../../lib/base-command.js';
+import { createEvaluator } from '../../lib/evaluators-api.js';
 
 export default class EvaluatorsCreate extends BaseCommand {
   static description = 'Create a new evaluator';
   static flags = {
     ...BaseCommand.baseFlags,
     name: Flags.string({ description: 'Evaluator name', required: true }),
-    type: Flags.string({ description: 'Evaluator type' }),
+    kind: Flags.string({ description: 'Evaluator kind: llm, code or human', aliases: ['type'] }),
     description: Flags.string({ description: 'Evaluator description' }),
-    config: Flags.string({ description: 'Evaluator config as JSON string' }),
+    config: Flags.string({ description: 'Evaluator fields as JSON string (score_value_type, llm_config, ...)' }),
   };
 
   async run(): Promise<void> {
     const { flags } = await this.parse(EvaluatorsCreate);
     this.globalFlags = flags;
     try {
-      const client = this.getClient();
       let extra: Record<string, unknown> = {};
       if (flags.config) {
         try {
@@ -24,14 +24,16 @@ export default class EvaluatorsCreate extends BaseCommand {
           this.error('Invalid JSON for --config');
         }
       }
-      const data = await this.spin('Creating evaluator', () => client.evaluators.createEvaluator({
-        Authorization: this.getAuthHeader(),
-        ...extra,
+      // v1 named the kind `type`; v2 calls it `kind` and refuses `type`.
+      const { type: legacyType, ...fields } = extra;
+      const api = { authHeader: this.getAuthHeader(), baseUrl: this.getBaseUrl() };
+      const data = await this.spin('Creating evaluator', () => createEvaluator(api, {
+        ...fields,
         name: flags.name,
-        type: (flags.type ?? extra.type ?? 'llm') as any,
-        score_value_type: (extra.score_value_type ?? 'numerical') as any,
+        kind: flags.kind ?? fields.kind ?? legacyType ?? 'llm',
+        score_value_type: fields.score_value_type ?? 'numerical',
         ...(flags.description ? { description: flags.description } : {}),
-      } as any));
+      }));
       this.log(JSON.stringify(data, null, 2));
     } catch (error) {
       this.handleError(error);

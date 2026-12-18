@@ -1,21 +1,21 @@
 import { Args, Flags } from '@oclif/core';
 import { BaseCommand } from '../../lib/base-command.js';
+import { updateEvaluator } from '../../lib/evaluators-api.js';
 
 export default class EvaluatorsUpdate extends BaseCommand {
-  static description = 'Update an evaluator';
+  static description = 'Update an evaluator (edits its draft)';
   static args = { id: Args.string({ description: 'Evaluator ID', required: true }) };
   static flags = {
     ...BaseCommand.baseFlags,
     name: Flags.string({ description: 'Evaluator name' }),
     description: Flags.string({ description: 'Evaluator description' }),
-    config: Flags.string({ description: 'Evaluator config as JSON string' }),
+    config: Flags.string({ description: 'Evaluator fields as JSON string' }),
   };
 
   async run(): Promise<void> {
     const { args, flags } = await this.parse(EvaluatorsUpdate);
     this.globalFlags = flags;
     try {
-      const client = this.getClient();
       let extra: Record<string, unknown> = {};
       if (flags.config) {
         try {
@@ -24,13 +24,12 @@ export default class EvaluatorsUpdate extends BaseCommand {
           this.error('Invalid JSON for --config');
         }
       }
-      const data = await this.spin('Updating evaluator', () => client.evaluators.updateEvaluator({
-        Authorization: this.getAuthHeader(),
+      const api = { authHeader: this.getAuthHeader(), baseUrl: this.getBaseUrl() };
+      const data = await this.spin('Updating evaluator', () => updateEvaluator(api, args.id, {
         ...extra,
-        evaluator_id: args.id,
         ...(flags.name ? { name: flags.name } : {}),
         ...(flags.description ? { description: flags.description } : {}),
-      } as any));
+      }));
       this.log(JSON.stringify(data, null, 2));
     } catch (error) {
       this.handleError(error);
