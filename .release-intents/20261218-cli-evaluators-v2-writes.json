@@ -1,0 +1,6 @@
+{
+  "summary": "respan evaluators create, update and run call /v2/evaluators. create takes --kind (--type still works); run takes --inputs and --version and runs the evaluator through :run (its --dataset-id/--span-ids flags called a route the API never served).",
+  "packages": {
+    "@respan/cli": "minor"
+  }
+}
