@@ -21,6 +21,7 @@
 
 import { DEMO_EVALUATORS, DemoEvaluatorFixture } from './evaluator-fixtures.js';
 import { validateSafeUrl } from '../url-validation.js';
+import { createEvaluator, deleteEvaluator, listEvaluators } from '../evaluators-api.js';
 import {
   Seeder,
   SeederContext,
@@ -31,6 +32,8 @@ import {
 
 const WORKFLOW_NAMES = new Set(DEMO_EVALUATORS.map((e) => e.workflowName));
 const GRADER_NAMES = new Set(DEMO_EVALUATORS.flatMap((e) => e.graders.map((g) => g.name)));
+/** The largest page /v2/evaluators serves. */
+const GRADER_LIST_LIMIT = 200;
 
 /** Demo evaluator workflows present in the account, matched by exact name. */
 async function findExistingWorkflows(ctx: SeederContext): Promise<ExistingResource[]> {
@@ -49,9 +52,9 @@ async function findExistingWorkflows(ctx: SeederContext): Promise<ExistingResour
 
 /** Demo grader records present in the account, matched by exact name. */
 async function findExistingGraders(ctx: SeederContext): Promise<ExistingResource[]> {
-  const response = await ctx.client.evaluators.listEvaluators({ Authorization: ctx.authHeader });
+  const response = await listEvaluators(ctx, { page: 1, limit: GRADER_LIST_LIMIT });
   const found: ExistingResource[] = [];
-  for (const row of (response as { results?: Array<Record<string, unknown>> }).results ?? []) {
+  for (const row of response.data ?? []) {
     const name = typeof row.name === 'string' ? row.name : '';
     const id = String(row.id ?? '');
     if (id && GRADER_NAMES.has(name)) found.push({ name, id });
@@ -70,16 +73,18 @@ async function ensureGraders(
   for (const grader of fixture.graders) {
     let id = existingByName.get(grader.name);
     if (!id) {
-      const created = (await ctx.client.evaluators.createEvaluator({
-        Authorization: ctx.authHeader,
+      // v2 takes llm_config only on an llm evaluator. The demo graders are
+      // stored as "human"; their scoring config lives in the workflow's eval
+      // tasks, so the record's own llm_config is not sent for them.
+      const created = await createEvaluator(ctx, {
+        kind: grader.type,
         name: grader.name,
-        type: grader.type as any,
-        score_value_type: grader.score_value_type as any,
-        score_config: grader.score_config as any,
+        score_value_type: grader.score_value_type,
+        score_config: grader.score_config,
         passing_conditions: grader.passing_conditions,
-        llm_config: grader.llm_config as any,
-      })) as unknown as Record<string, unknown>;
-      id = String(created.id ?? created.evaluator_id ?? '');
+        ...(grader.type === 'llm' ? { llm_config: grader.llm_config } : {}),
+      });
+      id = String(created.id ?? '');
       if (!id) throw new Error(`createEvaluator did not return an id for grader "${grader.name}".`);
       existingByName.set(grader.name, id);
     }
@@ -200,10 +205,7 @@ export const evaluatorsSeeder: Seeder = {
       items.push({ name: match.name, status: 'deleted', id: match.id });
     }
     for (const match of await findExistingGraders(ctx)) {
-      await ctx.client.evaluators.deleteEvaluator({
-        Authorization: ctx.authHeader,
-        evaluator_id: match.id,
-      });
+      await deleteEvaluator(ctx, match.id);
       items.push({ name: match.name, status: 'deleted', id: match.id });
     }
 
