@@ -3,6 +3,7 @@ from dataclasses import fields, is_dataclass
 from datetime import date, datetime
 from decimal import Decimal
 from enum import Enum
+import importlib
 import logging
 import math
 import os
@@ -13,7 +14,6 @@ import time
 from typing import Any, Dict, List, Optional, Union
 from uuid import UUID
 
-import httpx
 from agents.tracing.processor_interface import TracingProcessor
 from agents.tracing.processors import BatchTraceProcessor, BackendSpanExporter
 from agents.tracing.span_data import (
@@ -39,6 +39,22 @@ from respan_sdk.constants.llm_logging import (
 from respan_sdk.respan_types.param_types import RespanTextLogParams
 
 logger = logging.getLogger(__name__)
+
+
+def _resolve_request_error_types() -> tuple[type[Exception], ...]:
+    error_types: list[type[Exception]] = []
+    for module_name in ("httpx2", "httpx"):
+        try:
+            module = importlib.import_module(module_name)
+        except ImportError:
+            continue
+        request_error = getattr(module, "RequestError", None)
+        if isinstance(request_error, type) and issubclass(request_error, Exception):
+            error_types.append(request_error)
+    return tuple(error_types)
+
+
+_REQUEST_ERRORS = _resolve_request_error_types()
 
 
 _MAX_SERIALIZATION_DEPTH = 32
@@ -519,7 +535,7 @@ class RespanSpanExporter(BackendSpanExporter):
 
                 # For 5xx or other unexpected codes, treat it as transient and retry
                 logger.warning(f"Server error {response.status_code}, retrying.")
-            except httpx.RequestError as exc:
+            except _REQUEST_ERRORS as exc:
                 # Network or other I/O error, we'll retry
                 logger.warning(f"Request failed: {exc}")
 

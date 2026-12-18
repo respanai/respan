@@ -134,3 +134,28 @@ def test_exporter_and_processor_never_fall_back_to_openai_env_vars(monkeypatch):
     assert explicit.api_key == "explicit-respan-key"
     assert explicit.organization == "respan-org"
     assert explicit.project == "respan-proj"
+
+
+def test_exporter_retries_on_http_request_error():
+    from respan_exporter_openai_agents.respan_openai_agents_exporter import (
+        _REQUEST_ERRORS,
+    )
+
+    assert _REQUEST_ERRORS
+
+    exporter = RespanSpanExporter(
+        api_key="test-key",
+        max_retries=2,
+        base_delay=0.0,
+        max_delay=0.0,
+    )
+    exporter._respan_export = lambda item: {"span_unique_id": "a"}  # type: ignore[method-assign]
+    mock_client = MagicMock()
+    mock_client.post.side_effect = [
+        _REQUEST_ERRORS[0]("transient network error"),
+        MagicMock(status_code=200),
+    ]
+    exporter._client = mock_client
+
+    exporter.export(items=[object()])
+    assert mock_client.post.call_count == 2
