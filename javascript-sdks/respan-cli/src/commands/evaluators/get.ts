@@ -1,5 +1,6 @@
 import { Args } from '@oclif/core';
 import { BaseCommand } from '../../lib/base-command.js';
+import { getEvaluator } from '../../lib/evaluators-api.js';
 
 export default class EvaluatorsGet extends BaseCommand {
   static description = 'Get a specific evaluator';
@@ -10,10 +11,8 @@ export default class EvaluatorsGet extends BaseCommand {
     const { args, flags } = await this.parse(EvaluatorsGet);
     this.globalFlags = flags;
     try {
-      const client = this.getClient();
-      const data = await this.spin('Fetching evaluator', () =>
-        client.evaluators.retrieveEvaluator({ Authorization: this.getAuthHeader(), evaluator_id: args.id }),
-      );
+      const api = { authHeader: this.getAuthHeader(), baseUrl: this.getBaseUrl() };
+      const data = await this.spin('Fetching evaluator', () => getEvaluator(api, args.id));
       this.log(JSON.stringify(data, null, 2));
     } catch (error) {
       this.handleError(error);

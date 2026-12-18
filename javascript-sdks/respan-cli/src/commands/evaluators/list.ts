@@ -1,6 +1,7 @@
 import { Flags } from '@oclif/core';
 import { BaseCommand } from '../../lib/base-command.js';
 import { extractPagination, formatPaginationInfo } from '../../lib/pagination.js';
+import { listEvaluators } from '../../lib/evaluators-api.js';
 
 export default class EvaluatorsList extends BaseCommand {
   static description = 'List evaluators';
@@ -14,11 +15,11 @@ export default class EvaluatorsList extends BaseCommand {
     const { flags } = await this.parse(EvaluatorsList);
     this.globalFlags = flags;
     try {
-      const client = this.getClient();
+      const api = { authHeader: this.getAuthHeader(), baseUrl: this.getBaseUrl() };
       const data = await this.spin('Fetching evaluators', () =>
-        client.evaluators.listEvaluators({ Authorization: this.getAuthHeader() }),
+        listEvaluators(api, { page: flags.page, limit: flags.limit }),
       );
-      this.outputResult(data, ['id', 'name', 'type', 'is_active', 'created_at']);
+      this.outputResult(data, ['id', 'name', 'kind', 'version', 'updated_at']);
       const pagination = extractPagination(data, flags.page);
       this.log(formatPaginationInfo(pagination));
     } catch (error) {
