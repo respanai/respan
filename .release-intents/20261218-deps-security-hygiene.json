@@ -1,0 +1,16 @@
+{
+  "summary": "Remove legacy paths from dependabot.yml, bump glob/minimatch/@opentelemetry/core, and raise vulnerable direct Python dependency floors",
+  "packages": {
+    "@respan/instrumentation-mcp": "patch",
+    "respan-sdk": "patch",
+    "respan-ai": "none",
+    "respan-instrumentation-browser-use": "patch",
+    "respan-instrumentation-elasticsearch": "none",
+    "respan-instrumentation-kernel": "none",
+    "respan-instrumentation-langfuse": "patch",
+    "respan-instrumentation-mirascope": "patch",
+    "respan-instrumentation-openlit": "patch",
+    "respan-instrumentation-pydantic-ai": "patch",
+    "respan-instrumentation-restate": "patch"
+  }
+}
