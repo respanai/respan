@@ -1,0 +1,6 @@
+{
+  "summary": "Support httpx2 alongside httpx in respan-exporter-openai-agents",
+  "packages": {
+    "respan-exporter-openai-agents": "patch"
+  }
+}
