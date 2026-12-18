@@ -36,7 +36,7 @@
     "@opentelemetry/semantic-conventions": "^1.43.0",
     "@respan/respan-sdk": "^1.2.0",
     "@respan/tracing": "^1.6.0",
-    "@traceloop/ai-semantic-conventions": "^0.13.0"
+    "@traceloop/ai-semantic-conventions": "^0.27.0"
   },
   "peerDependencies": {
     "ai": ">=7.0.26 <8.0.0",
