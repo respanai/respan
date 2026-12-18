@@ -1,6 +1,6 @@
 [tool.poetry]
 name = "respan-instrumentation-pydantic-ai"
-version = "0.1.0"
+version = "0.1.5"
 description = "Respan instrumentation plugin for PydanticAI"
 authors = ["Respan <team@respan.ai>"]
 license = "Apache 2.0"

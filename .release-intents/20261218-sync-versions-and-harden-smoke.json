@@ -1,0 +1,13 @@
+{
+  "summary": "Sync published manifest versions from #591 and harden PyPI registry smoke test with uv and timeouts",
+  "packages": {
+    "@respan/instrumentation-mcp": "none",
+    "respan-sdk": "none",
+    "respan-instrumentation-browser-use": "none",
+    "respan-instrumentation-langfuse": "none",
+    "respan-instrumentation-mirascope": "none",
+    "respan-instrumentation-openlit": "none",
+    "respan-instrumentation-pydantic-ai": "none",
+    "respan-instrumentation-restate": "none"
+  }
+}

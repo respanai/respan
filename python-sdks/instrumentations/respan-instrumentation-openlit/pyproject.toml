@@ -1,6 +1,6 @@
 [tool.poetry]
 name = "respan-instrumentation-openlit"
-version = "0.1.0"
+version = "0.1.2"
 description = "Respan instrumentation plugin for OpenLIT"
 authors = ["Respan <team@respan.ai>"]
 license = "Apache 2.0"
