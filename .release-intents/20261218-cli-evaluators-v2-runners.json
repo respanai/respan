@@ -1,0 +1,6 @@
+{
+  "summary": "respan demo and respan eval create, list and delete their evaluators through /v2/evaluators.",
+  "packages": {
+    "@respan/cli": "patch"
+  }
+}
