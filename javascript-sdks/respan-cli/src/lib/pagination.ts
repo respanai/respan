@@ -16,13 +16,17 @@ export function extractPagination(response: unknown, currentPage: number): Pagin
   }
 
   const obj = response as Record<string, unknown>;
-  const count = typeof obj.count === 'number' ? obj.count : undefined;
-  const next = obj.next != null;
+  // DRF pages carry count/next/previous; v2 page mode carries total/page_count.
+  const count = typeof obj.count === 'number' ? obj.count : typeof obj.total === 'number' ? obj.total : undefined;
+  const pageCount = typeof obj.page_count === 'number' ? obj.page_count : undefined;
+  const next = obj.next != null || (pageCount !== undefined && currentPage < pageCount);
   const previous = obj.previous != null;
   const totalPages =
     typeof obj.total_pages === 'number'
       ? obj.total_pages
-      : count && typeof obj.page_size === 'number'
+      : pageCount !== undefined
+        ? pageCount
+        : count && typeof obj.page_size === 'number'
         ? Math.ceil(count / obj.page_size)
         : undefined;
 
