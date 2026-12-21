@@ -1,0 +1,6 @@
+{
+  "summary": "respan evaluators list and get read from /v2/evaluators; list honours --page/--limit and shows kind and version.",
+  "packages": {
+    "@respan/cli": "minor"
+  }
+}
