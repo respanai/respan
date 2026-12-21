@@ -33,7 +33,7 @@
     "@opentelemetry/semantic-conventions": "^1.43.0",
     "@respan/respan-sdk": "^1.1.7",
     "@respan/tracing": "^1.1.6",
-    "@traceloop/ai-semantic-conventions": "^0.13.0"
+    "@traceloop/ai-semantic-conventions": "^0.27.0"
   },
   "peerDependencies": {
     "together-ai": ">=0.40.0"
@@ -45,7 +45,7 @@
   },
   "devDependencies": {
     "@opentelemetry/context-async-hooks": "^2.10.0",
-    "@opentelemetry/otlp-transformer": "^0.205.0",
+    "@opentelemetry/otlp-transformer": "^0.302.0",
     "@opentelemetry/sdk-trace-base": "^2.10.0",
     "@types/node": "^22.15.29",
     "together-ai": "^0.58.0",
