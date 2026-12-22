@@ -58,6 +58,16 @@ def test_anything_unreadable_is_returned_unchanged():
         assert compact_image_data_url(value) == value
 
 
+@pytest.mark.parametrize("label", ["image/tiff", "image/png"])
+def test_non_screenshot_formats_are_not_decoded(label):
+    # A TIFF (even one labelled PNG) never reaches Pillow's TIFF decoder,
+    # although re-encoding it as JPEG would have made it smaller.
+    out = io.BytesIO()
+    Image.effect_noise((400, 300), 64).convert("RGB").save(out, "TIFF")
+    tiff = f"data:{label};base64," + base64.b64encode(out.getvalue()).decode()
+    assert compact_image_data_url(tiff) == tiff
+
+
 def test_secret_replacements_cover_nested_and_url_encoded_forms():
     pairs = dict(secret_replacements({"site.com": {"pw": "a b&c"}, "token": "t0k"}))
     assert pairs["a b&c"] == "<secret>pw</secret>"
