@@ -1,0 +1,7 @@
+{
+  "summary": "Raise the dev-only pytest floor to ^9.0.3 for the LangChain and LiteLLM instrumentations (no runtime change)",
+  "packages": {
+    "respan-instrumentation-langchain": "none",
+    "respan-instrumentation-litellm": "none"
+  }
+}
