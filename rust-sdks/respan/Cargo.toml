@@ -1,12 +1,14 @@
 [package]
-name = "respan"
+name = "respanai"
 version = "0.1.0-alpha.1"
 edition = "2021"
 description = "Respan Gateway and Span-03 streaming client"
 license = "Apache-2.0"
 repository = "https://github.com/respanai/respan"
 homepage = "https://respan.ai"
-publish = false
+
+[lib]
+name = "respan"
 
 [dependencies]
 base64 = "0.22"
