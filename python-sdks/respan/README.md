@@ -4,6 +4,27 @@
 
 `respan-ai` is the unified Python entry point for Respan tracing, decorators, context propagation, and first-party instrumentation plugins. It automatically discovers eligible direct LLM SDK adapters while keeping frameworks, agents, wrappers, and observability bridges explicit to avoid duplicate spans.
 
+## Gateway and Span-03
+
+Set `RESPAN_API_KEY` on the server. The model client connects to
+`https://gateway.respan.ai` and does not activate tracing.
+
+```bash
+python -m pip install 'respan-ai[models]'
+```
+
+```python
+from respan.models import Respan
+
+with Respan() as client:
+    for frame in client.watch("wildlife.mp4", questions="Is an animal visible?"):
+        print(frame.t, frame.answers)
+```
+
+Replace the filename with a local video or a public HLS playlist URL.
+See [model clients](https://github.com/respanai/respan/blob/main/contribution/model-clients.md)
+for streaming, media options and provider formats.
+
 ## Requirements
 
 - Python 3.11, 3.12, or 3.13

@@ -1,0 +1,55 @@
+{
+  "$comment": "Canonical Span-03 v2 Question serialization and validation vectors.",
+  "valid_cases": [
+    {
+      "description": "yes_no question",
+      "question": { "id": "door", "text": "is the door open?", "type": "yes_no" }
+    },
+    {
+      "description": "count question",
+      "question": { "id": "people", "text": "how many people?", "type": "count" }
+    },
+    {
+      "description": "choice question with 2 options",
+      "question": { "id": "state", "text": "door state", "type": { "choice": ["open", "closed"] } }
+    },
+    {
+      "description": "points question with heatmap",
+      "question": { "id": "hands", "text": "where are the hands?", "type": { "points": { "heatmap": true } } }
+    },
+    {
+      "description": "boxes question without heatmap",
+      "question": { "id": "cars", "text": "where are the cars?", "type": { "boxes": { "heatmap": false } } }
+    },
+    {
+      "description": "moment question",
+      "question": { "id": "fall", "text": "did someone fall?", "type": "moment" }
+    }
+  ],
+  "invalid_cases": [
+    {
+      "description": "empty question id",
+      "question": { "id": "", "text": "valid text", "type": "yes_no" }
+    },
+    {
+      "description": "empty question text",
+      "question": { "id": "door", "text": "   ", "type": "yes_no" }
+    },
+    {
+      "description": "choice with fewer than 2 options",
+      "question": { "id": "state", "text": "door state", "type": { "choice": ["only_one"] } }
+    },
+    {
+      "description": "choice containing blank option",
+      "question": { "id": "state", "text": "door state", "type": { "choice": ["open", ""] } }
+    },
+    {
+      "description": "choice containing duplicate options",
+      "question": { "id": "state", "text": "door state", "type": { "choice": ["open", "open"] } }
+    },
+    {
+      "description": "unknown question type",
+      "question": { "id": "bad", "text": "unknown", "type": "bogus_type" }
+    }
+  ]
+}

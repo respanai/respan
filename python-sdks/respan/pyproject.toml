@@ -41,8 +41,23 @@ respan-instrumentation-google-genai = ">=0.1.1,<1.0.0" # Gemini via the Google G
 respan-instrumentation-together = ">=0.1.1,<1.0.0"
 respan-instrumentation-ollama = ">=0.1.1,<1.0.0"
 
+httpx = { version = ">=0.27,<1", optional = true }
+anyio = { version = ">=4.4", optional = true }
+m3u8 = { version = ">=6,<7", optional = true }
+python-multipart = { version = ">=0.0.20,<1", optional = true }
+pydantic = { version = ">=2.7", optional = true }
+openwatch-media = { version = "==0.1.0a10", optional = true }
+websockets = { version = ">=14", optional = true }
+
+[tool.poetry.extras]
+media = ["openwatch-media"]
+models = ["httpx", "anyio", "m3u8", "python-multipart", "pydantic", "websockets"]
+
 [tool.poetry.group.dev.dependencies]
 pytest = "^9.0.3"
+pytest-asyncio = ">=0.25,<2"
+numpy = ">=1.24"
+pillow = ">=10"
 python-dotenv = "^1.0.0"
 
 [build-system]

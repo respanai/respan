@@ -4,6 +4,28 @@
 
 `@respan/respan` is the unified TypeScript and JavaScript entry point for Respan tracing, lifecycle management, context propagation, and first-party instrumentation plugins. It automatically discovers eligible direct LLM SDK adapters while keeping frameworks, agents, wrappers, and observability bridges explicit to avoid duplicate spans.
 
+## Gateway and Span-03
+
+Set `RESPAN_API_KEY` on the server. The model client connects to
+`https://gateway.respan.ai` and does not activate tracing.
+
+```bash
+npm install @respan/respan
+```
+
+```ts
+import { Respan } from "@respan/respan/models";
+
+const client = new Respan();
+for await (const frame of client.watch("wildlife.mp4", "Is an animal visible?")) {
+  console.log(frame.t, frame.answers);
+}
+```
+
+Replace the filename with a local video or a public HLS playlist URL.
+See [model clients](https://github.com/respanai/respan/blob/main/contribution/model-clients.md)
+for streaming, media options and provider formats.
+
 ## Installation
 
 Install the facade and your provider SDK. For OpenAI:

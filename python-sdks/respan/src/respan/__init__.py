@@ -1,34 +1,38 @@
-"""Respan — unified entry point for tracing and instrumentation plugins."""
+"""Load legacy tracing exports only when requested, including for respan.models users."""
 
-from ._core import Respan
-from ._auto_instrumentation_registry import (
-    AUTO_INSTRUMENTATION_REGISTRY,
-    AutoInstrumentationSpec,
-    AutoInstrumentationStatus,
-    list_auto_instrumentation_specs,
-)
-from ._otel_instrumentor import OTELInstrumentor
-from ._types import Instrumentation
+from typing import TYPE_CHECKING
 
-# Re-export decorators and client from respan-tracing
-from respan_tracing import workflow, task, agent, tool
-from respan_tracing import RespanClient, get_client, respan_span_attributes
-from respan_tracing.exporters import propagate_attributes
+if TYPE_CHECKING:
+    from ._tracing_exports import *
 
 __all__ = [
-    "Respan",
     "AUTO_INSTRUMENTATION_REGISTRY",
     "AutoInstrumentationSpec",
     "AutoInstrumentationStatus",
-    "list_auto_instrumentation_specs",
-    "OTELInstrumentor",
     "Instrumentation",
-    "workflow",
-    "task",
-    "agent",
-    "tool",
+    "OTELInstrumentor",
+    "Respan",
     "RespanClient",
+    "agent",
     "get_client",
-    "respan_span_attributes",
+    "list_auto_instrumentation_specs",
     "propagate_attributes",
+    "respan_span_attributes",
+    "task",
+    "tool",
+    "workflow",
 ]
+
+
+def __getattr__(name: str):
+    if name not in __all__:
+        raise AttributeError(name)
+    from . import _tracing_exports
+
+    value = getattr(_tracing_exports, name)
+    globals()[name] = value
+    return value
+
+
+def __dir__():
+    return sorted(set(globals()) | set(__all__))

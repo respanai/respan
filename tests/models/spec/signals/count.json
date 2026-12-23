@@ -1,0 +1,550 @@
+{
+  "$comment": "Shared signal conformance cases. The Python and TypeScript SDKs run these files; expected events come from the Python SDK, the reference. Times and durations are seconds.",
+  "cases": [
+    {
+      "description": "the median over the window moves past the deadband",
+      "signal": "count",
+      "watch": {
+        "type": "number",
+        "text": "people in the room",
+        "name": "people"
+      },
+      "options": {
+        "window": 0.5,
+        "deadband": 0.6
+      },
+      "defaults": {
+        "conf": 0.9
+      },
+      "observations": [
+        {
+          "t": 0.0,
+          "value": 1.1
+        },
+        {
+          "t": 0.2,
+          "value": 0.9
+        },
+        {
+          "t": 0.4,
+          "value": 1.4
+        },
+        {
+          "t": 0.6,
+          "value": 1.5
+        },
+        {
+          "t": 0.8,
+          "value": 2.2
+        },
+        {
+          "t": 1.0,
+          "value": 2.3
+        },
+        {
+          "t": 1.2,
+          "value": 2.1
+        },
+        {
+          "t": 1.4,
+          "value": 2.4
+        },
+        {
+          "t": 1.6,
+          "value": 1.6
+        },
+        {
+          "t": 1.8,
+          "value": 2.0
+        }
+      ],
+      "expected": {
+        "events": [
+          {
+            "type": "count_changed",
+            "t": 0.0,
+            "name": "people",
+            "source": "span-03-v14",
+            "value": 1.0,
+            "previous": null
+          },
+          {
+            "type": "count_changed",
+            "t": 1.0,
+            "name": "people",
+            "source": "span-03-v14",
+            "value": 2.0,
+            "previous": 1.0
+          }
+        ],
+        "final": {
+          "value": 2.0
+        }
+      }
+    },
+    {
+      "description": "integer levels round half to even",
+      "signal": "count",
+      "watch": {
+        "type": "number",
+        "text": "people in the room",
+        "name": "people"
+      },
+      "options": {
+        "window": 0,
+        "deadband": 0
+      },
+      "defaults": {
+        "conf": 0.9
+      },
+      "observations": [
+        {
+          "t": 0.0,
+          "value": 2.5
+        },
+        {
+          "t": 0.2,
+          "value": 3.5
+        },
+        {
+          "t": 0.4,
+          "value": 0.5
+        },
+        {
+          "t": 0.6,
+          "value": 1.5
+        },
+        {
+          "t": 0.8,
+          "value": 4.5000001
+        }
+      ],
+      "expected": {
+        "events": [
+          {
+            "type": "count_changed",
+            "t": 0.0,
+            "name": "people",
+            "source": "span-03-v14",
+            "value": 2.0,
+            "previous": null
+          },
+          {
+            "type": "count_changed",
+            "t": 0.2,
+            "name": "people",
+            "source": "span-03-v14",
+            "value": 4.0,
+            "previous": 2.0
+          },
+          {
+            "type": "count_changed",
+            "t": 0.4,
+            "name": "people",
+            "source": "span-03-v14",
+            "value": 0.0,
+            "previous": 4.0
+          },
+          {
+            "type": "count_changed",
+            "t": 0.6,
+            "name": "people",
+            "source": "span-03-v14",
+            "value": 2.0,
+            "previous": 0.0
+          },
+          {
+            "type": "count_changed",
+            "t": 0.8,
+            "name": "people",
+            "source": "span-03-v14",
+            "value": 5.0,
+            "previous": 2.0
+          }
+        ],
+        "final": {
+          "value": 5.0
+        }
+      }
+    },
+    {
+      "description": "an even number of samples takes the mean of the middle two",
+      "signal": "count",
+      "watch": {
+        "type": "number",
+        "text": "people in the room",
+        "name": "people"
+      },
+      "options": {
+        "window": 1.0,
+        "deadband": 0,
+        "integer": false
+      },
+      "defaults": {
+        "conf": 0.9
+      },
+      "observations": [
+        {
+          "t": 0.0,
+          "value": 1.0
+        },
+        {
+          "t": 0.2,
+          "value": 3.0
+        },
+        {
+          "t": 0.4,
+          "value": 4.0
+        },
+        {
+          "t": 0.6,
+          "value": 10.0
+        }
+      ],
+      "expected": {
+        "events": [
+          {
+            "type": "count_changed",
+            "t": 0.0,
+            "name": "people",
+            "source": "span-03-v14",
+            "value": 1.0,
+            "previous": null
+          },
+          {
+            "type": "count_changed",
+            "t": 0.2,
+            "name": "people",
+            "source": "span-03-v14",
+            "value": 2.0,
+            "previous": 1.0
+          },
+          {
+            "type": "count_changed",
+            "t": 0.4,
+            "name": "people",
+            "source": "span-03-v14",
+            "value": 3.0,
+            "previous": 2.0
+          },
+          {
+            "type": "count_changed",
+            "t": 0.6,
+            "name": "people",
+            "source": "span-03-v14",
+            "value": 3.5,
+            "previous": 3.0
+          }
+        ],
+        "final": {
+          "value": 3.5
+        }
+      }
+    },
+    {
+      "description": "answers that are not numbers are skipped; numeric strings and booleans count",
+      "signal": "count",
+      "watch": {
+        "type": "number",
+        "text": "people in the room",
+        "name": "people"
+      },
+      "options": {
+        "window": 0,
+        "deadband": 0.5
+      },
+      "defaults": {
+        "conf": 0.9
+      },
+      "observations": [
+        {
+          "t": 0.0,
+          "value": null
+        },
+        {
+          "t": 0.2,
+          "value": "abc"
+        },
+        {
+          "t": 0.4,
+          "value": ""
+        },
+        {
+          "t": 0.6,
+          "value": [
+            2
+          ]
+        },
+        {
+          "t": 0.8,
+          "value": "3"
+        },
+        {
+          "t": 1.0,
+          "value": true
+        },
+        {
+          "t": 1.2,
+          "value": 2
+        }
+      ],
+      "expected": {
+        "events": [
+          {
+            "type": "count_changed",
+            "t": 0.8,
+            "name": "people",
+            "source": "span-03-v14",
+            "value": 3.0,
+            "previous": null
+          },
+          {
+            "type": "count_changed",
+            "t": 1.0,
+            "name": "people",
+            "source": "span-03-v14",
+            "value": 1.0,
+            "previous": 3.0
+          },
+          {
+            "type": "count_changed",
+            "t": 1.2,
+            "name": "people",
+            "source": "span-03-v14",
+            "value": 2.0,
+            "previous": 1.0
+          }
+        ],
+        "final": {
+          "value": 2.0
+        }
+      }
+    },
+    {
+      "description": "answers below min_conf are skipped",
+      "signal": "count",
+      "watch": {
+        "type": "number",
+        "text": "people in the room",
+        "name": "people"
+      },
+      "options": {
+        "window": 0,
+        "min_conf": 0.5
+      },
+      "observations": [
+        {
+          "t": 0.0,
+          "value": 4,
+          "conf": 0.2
+        },
+        {
+          "t": 0.2,
+          "value": 2,
+          "conf": 0.9
+        }
+      ],
+      "expected": {
+        "events": [
+          {
+            "type": "count_changed",
+            "t": 0.2,
+            "name": "people",
+            "source": "span-03-v14",
+            "value": 2.0,
+            "previous": null
+          }
+        ],
+        "final": {
+          "value": 2.0
+        }
+      }
+    },
+    {
+      "description": "a change smaller than the deadband is not reported",
+      "signal": "count",
+      "watch": {
+        "type": "number",
+        "text": "people in the room",
+        "name": "people"
+      },
+      "options": {
+        "window": 0,
+        "deadband": 1.0,
+        "integer": false
+      },
+      "defaults": {
+        "conf": 0.9
+      },
+      "observations": [
+        {
+          "t": 0.0,
+          "value": 1.0
+        },
+        {
+          "t": 0.2,
+          "value": 1.9
+        },
+        {
+          "t": 0.4,
+          "value": 2.1
+        },
+        {
+          "t": 0.6,
+          "value": 1.2
+        }
+      ],
+      "expected": {
+        "events": [
+          {
+            "type": "count_changed",
+            "t": 0.0,
+            "name": "people",
+            "source": "span-03-v14",
+            "value": 1.0,
+            "previous": null
+          },
+          {
+            "type": "count_changed",
+            "t": 0.4,
+            "name": "people",
+            "source": "span-03-v14",
+            "value": 2.1,
+            "previous": 1.0
+          }
+        ],
+        "final": {
+          "value": 2.1
+        }
+      }
+    },
+    {
+      "description": "the default window is 1 s with a 0.6 deadband",
+      "signal": "count",
+      "watch": {
+        "type": "number",
+        "text": "people in the room",
+        "name": "people"
+      },
+      "defaults": {
+        "conf": 0.9
+      },
+      "observations": [
+        {
+          "t": 0.0,
+          "value": 0
+        },
+        {
+          "t": 0.2,
+          "value": 0
+        },
+        {
+          "t": 0.4,
+          "value": 1
+        },
+        {
+          "t": 0.6,
+          "value": 1
+        },
+        {
+          "t": 0.8,
+          "value": 1
+        },
+        {
+          "t": 1.0,
+          "value": 1
+        },
+        {
+          "t": 1.2,
+          "value": 1
+        },
+        {
+          "t": 1.4,
+          "value": 3
+        },
+        {
+          "t": 1.6,
+          "value": 3
+        },
+        {
+          "t": 1.8,
+          "value": 3
+        },
+        {
+          "t": 2.0,
+          "value": 3
+        },
+        {
+          "t": 2.2,
+          "value": 3
+        },
+        {
+          "t": 2.4,
+          "value": 3
+        }
+      ],
+      "expected": {
+        "events": [
+          {
+            "type": "count_changed",
+            "t": 0.0,
+            "name": "people",
+            "source": "span-03-v14",
+            "value": 0.0,
+            "previous": null
+          },
+          {
+            "type": "count_changed",
+            "t": 0.8,
+            "name": "people",
+            "source": "span-03-v14",
+            "value": 1.0,
+            "previous": 0.0
+          },
+          {
+            "type": "count_changed",
+            "t": 1.8,
+            "name": "people",
+            "source": "span-03-v14",
+            "value": 2.0,
+            "previous": 1.0
+          },
+          {
+            "type": "count_changed",
+            "t": 2.0,
+            "name": "people",
+            "source": "span-03-v14",
+            "value": 3.0,
+            "previous": 2.0
+          }
+        ],
+        "final": {
+          "value": 3.0
+        }
+      }
+    },
+    {
+      "description": "a count signal needs a count watch",
+      "signal": "count",
+      "watch": {
+        "type": "yes_no",
+        "text": "is someone on the floor",
+        "name": "w"
+      },
+      "raises": true
+    },
+    {
+      "description": "window must be >= 0",
+      "signal": "count",
+      "watch": {
+        "type": "number",
+        "text": "people in the room",
+        "name": "people"
+      },
+      "options": {
+        "window": -1
+      },
+      "raises": true
+    }
+  ]
+}

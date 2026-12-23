@@ -1,0 +1,83 @@
+{
+  "$comment": "Shared image resend conformance cases. Every SDK keeps the images it sent and has no answer for yet, up to max_images and max_bytes, oldest evicted first. A result naming client_seq k answers every image up to k: results come in input order, so an earlier image without one was dropped. A reattach sends image_base = the oldest kept image (or the count sent, if none is kept), then resends the kept images in order before any new one. A result whose client_seq is below one already answered is a duplicate: acknowledge it, never deliver it.",
+  "limits": { "max_images": 256, "max_bytes": 33554432 },
+  "cases": [
+    {
+      "description": "nothing sent: a reattach has no image_base and resends nothing",
+      "steps": [
+        { "op": "reattach", "expect_image_base": null, "expect_resend": [] }
+      ]
+    },
+    {
+      "description": "an image with no result is resent from its own index",
+      "steps": [
+        { "op": "send", "size": 10 },
+        { "op": "reattach", "expect_image_base": 0, "expect_resend": [0] }
+      ]
+    },
+    {
+      "description": "a result answers its image and every earlier one; the rest are resent",
+      "steps": [
+        { "op": "send", "size": 10 },
+        { "op": "send", "size": 10 },
+        { "op": "send", "size": 10 },
+        { "op": "send", "size": 10 },
+        { "op": "result", "client_seq": 1, "expect_delivered": true },
+        { "op": "reattach", "expect_image_base": 2, "expect_resend": [2, 3] }
+      ]
+    },
+    {
+      "description": "every image answered: image_base is the count sent and nothing is resent",
+      "steps": [
+        { "op": "send", "size": 10 },
+        { "op": "send", "size": 10 },
+        { "op": "result", "client_seq": 1, "expect_delivered": true },
+        { "op": "reattach", "expect_image_base": 2, "expect_resend": [] }
+      ]
+    },
+    {
+      "description": "a result for an image already answered is a duplicate",
+      "steps": [
+        { "op": "send", "size": 10 },
+        { "op": "send", "size": 10 },
+        { "op": "result", "client_seq": 0, "expect_delivered": true },
+        { "op": "result", "client_seq": 1, "expect_delivered": true },
+        { "op": "result", "client_seq": 0, "expect_delivered": false },
+        { "op": "result", "client_seq": 1, "expect_delivered": false }
+      ]
+    },
+    {
+      "description": "past max_images the oldest image is evicted and no longer resent",
+      "max_images": 2,
+      "steps": [
+        { "op": "send", "size": 10 },
+        { "op": "send", "size": 10 },
+        { "op": "send", "size": 10 },
+        { "op": "reattach", "expect_image_base": 1, "expect_resend": [1, 2] }
+      ]
+    },
+    {
+      "description": "past max_bytes the oldest images are evicted, the newest always kept",
+      "max_bytes": 25,
+      "steps": [
+        { "op": "send", "size": 10 },
+        { "op": "send", "size": 10 },
+        { "op": "send", "size": 10 },
+        { "op": "reattach", "expect_image_base": 1, "expect_resend": [1, 2] },
+        { "op": "send", "size": 40 },
+        { "op": "reattach", "expect_image_base": 3, "expect_resend": [3] }
+      ]
+    },
+    {
+      "description": "a reattach keeps the images: a second reattach resends them again",
+      "steps": [
+        { "op": "send", "size": 10 },
+        { "op": "send", "size": 10 },
+        { "op": "reattach", "expect_image_base": 0, "expect_resend": [0, 1] },
+        { "op": "reattach", "expect_image_base": 0, "expect_resend": [0, 1] },
+        { "op": "result", "client_seq": 0, "expect_delivered": true },
+        { "op": "reattach", "expect_image_base": 1, "expect_resend": [1] }
+      ]
+    }
+  ]
+}

@@ -2,7 +2,7 @@
   "name": "@respan/respan",
   "type": "module",
   "version": "2.5.2",
-  "description": "Respan unified SDK \u2014 entry point with plugin system for OTEL & OpenInference instrumentors",
+  "description": "Respan unified SDK — entry point with plugin system for OTEL & OpenInference instrumentors",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
   "author": "Respan <team@respan.ai>",
@@ -45,5 +45,29 @@
   "devDependencies": {
     "@types/node": "^24.2.1",
     "typescript": "^5.7.3"
+  },
+  "exports": {
+    ".": "./dist/index.js",
+    "./models": "./dist/models.js",
+    "./package.json": "./package.json",
+    "./dist/*": "./dist/*",
+    "./span03": "./dist/span03/index.js",
+    "./node": "./dist/span03/node.js",
+    "./next": "./dist/span03/next.js"
+  },
+  "imports": {
+    "#respan-capture": {
+      "types": "./src/span03/watch-node.ts",
+      "node": "./dist/span03/watch-node.js",
+      "default": "./dist/span03/watch-browser.js"
+    }
+  },
+  "peerDependencies": {
+    "openwatch-media": "0.1.0-alpha.10"
+  },
+  "peerDependenciesMeta": {
+    "openwatch-media": {
+      "optional": true
+    }
   }
 }

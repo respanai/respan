@@ -1,0 +1,18 @@
+{
+  "$comment": "Canonical Span-03 v2 HTTP status and error code mapping shared across all six Span SDKs.",
+  "cases": [
+    { "status": 400, "body_code": "invalid_request", "error_type": "invalid_request", "retryable": false },
+    { "status": 401, "body_code": "unauthorized", "error_type": "auth", "retryable": false },
+    { "status": 402, "body_code": "out_of_credits", "error_type": "out_of_credits", "retryable": false },
+    { "status": 403, "body_code": "forbidden", "error_type": "auth", "retryable": false },
+    { "status": 404, "body_code": "not_found", "error_type": "not_found", "retryable": false },
+    { "status": 409, "body_code": "already_attached", "error_type": "conflict", "retryable": false },
+    { "status": 422, "body_code": "validation_error", "error_type": "invalid_request", "retryable": false },
+    { "status": 429, "body_code": "capacity_exceeded", "error_type": "rate_limited", "retryable": true },
+    { "status": 500, "body_code": "internal_error", "error_type": "server_error", "retryable": true },
+    { "status": 502, "body_code": "bad_gateway", "error_type": "server_error", "retryable": true },
+    { "status": 503, "body_code": "service_unavailable", "error_type": "server_error", "retryable": true },
+    { "status": 520, "body_code": "server_error", "error_type": "server_error", "retryable": false },
+    { "status": 504, "body_code": "gateway_timeout", "error_type": "server_error", "retryable": true }
+  ]
+}

@@ -1,0 +1,116 @@
+{
+  "$comment": "Shared Span-03 protocol v2 VP9 header inspection and binary framing conformance vectors. Run by all six SDKs (Python, TypeScript, Go, Java, Rust, C++).",
+  "parse_cases": [
+    {
+      "description": "valid profile 0 keyframe 640x480",
+      "hex": "824983420027f01df0aabb",
+      "ok": true,
+      "profile": 0,
+      "is_keyframe": true,
+      "show_frame": true,
+      "width": 640,
+      "height": 480
+    },
+    {
+      "description": "valid profile 0 keyframe 1280x720",
+      "hex": "82498342004ff02cf001",
+      "ok": true,
+      "profile": 0,
+      "is_keyframe": true,
+      "show_frame": true,
+      "width": 1280,
+      "height": 720
+    },
+    {
+      "description": "valid profile 0 inter (delta) frame",
+      "hex": "860000dead",
+      "ok": true,
+      "profile": 0,
+      "is_keyframe": false,
+      "show_frame": true,
+      "width": null,
+      "height": null
+    },
+    {
+      "description": "valid show_existing_frame=1 frame",
+      "hex": "8800",
+      "ok": true,
+      "profile": 0,
+      "is_keyframe": false,
+      "show_frame": true,
+      "width": null,
+      "height": null
+    },
+    {
+      "description": "rejects empty frame",
+      "hex": "",
+      "ok": false
+    },
+    {
+      "description": "rejects invalid frame_marker != 2",
+      "hex": "00498342",
+      "ok": false
+    },
+    {
+      "description": "rejects keyframe with wrong sync code",
+      "hex": "8200000000000000",
+      "ok": false
+    },
+    {
+      "description": "rejects truncated keyframe header",
+      "hex": "8249",
+      "ok": false
+    },
+    {
+      "description": "rejects keyframe truncated right after sync code",
+      "hex": "82498342",
+      "ok": false
+    },
+    {
+      "description": "rejects profile 3 with non-zero reserved bit",
+      "hex": "bc00",
+      "ok": false
+    }
+  ],
+  "framing_cases": [
+    {
+      "description": "frames seq=0 keyframe with 16-byte big-endian header",
+      "seq": 0,
+      "vp9_hex": "824983420027f01df0aabb",
+      "wire_hex": "00000000000000000000000000000000824983420027f01df0aabb",
+      "t_ms": 0
+    },
+    {
+      "description": "frames seq=42 delta with 16-byte big-endian header",
+      "seq": 42,
+      "vp9_hex": "860000dead",
+      "wire_hex": "000000000000002a00000000000002db860000dead",
+      "t_ms": 731
+    },
+    {
+      "description": "frames large seq=1099511627775 (0x000000ffffffffff)",
+      "seq": 1099511627775,
+      "vp9_hex": "860000dead",
+      "wire_hex": "000000ffffffffff000001000000038f860000dead",
+      "t_ms": 1099511628687
+    }
+  ],
+  "invalid_wire_cases": [
+    {
+      "description": "rejects 16-byte header with empty VP9 body",
+      "wire_hex": "00000000000000000000000000000000"
+    },
+    {
+      "description": "rejects a truncated timestamp",
+      "wire_hex": "000000000000000100000000000000"
+    },
+    {
+      "description": "rejects payload with invalid VP9 body",
+      "wire_hex": "0000000000000001000000000000000000498342"
+    },
+    {
+      "description": "rejects legacy header with a short VP9 delta",
+      "wire_hex": "0000000000000000860000dead"
+    }
+  ]
+}

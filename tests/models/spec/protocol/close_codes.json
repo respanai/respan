@@ -1,0 +1,22 @@
+{
+  "$comment": "Canonical Span-03 v2 WebSocket close code policy shared across all six Span SDKs. A code not listed here (4999 stands for one) reconnects within the hold window, so a newer server can add codes. 4408: the client sent no ack for 60 s; final, surface the close reason.",
+  "cases": [
+    { "code": 1000, "action": "clean_end", "retryable": false },
+    { "code": 1001, "action": "reconnect", "retryable": true },
+    { "code": 1005, "action": "reconnect", "retryable": true },
+    { "code": 1006, "action": "reconnect", "retryable": true },
+    { "code": 1011, "action": "reconnect", "retryable": true },
+    { "code": 1012, "action": "reconnect", "retryable": true },
+    { "code": 1013, "action": "reconnect", "retryable": true },
+    { "code": 4001, "action": "fatal_auth", "retryable": false },
+    { "code": 4004, "action": "fatal_not_found", "retryable": false },
+    { "code": 4009, "action": "fatal_conflict", "retryable": false },
+    { "code": 4029, "action": "fatal_protocol", "retryable": false },
+    { "code": 4400, "action": "fatal_protocol", "retryable": false },
+    { "code": 4402, "action": "fatal_credits", "retryable": false },
+    { "code": 4408, "action": "fatal_protocol", "retryable": false },
+    { "code": 4413, "action": "fatal_protocol", "retryable": false },
+    { "code": 4503, "action": "fatal_protocol", "retryable": false },
+    { "code": 4999, "action": "reconnect", "retryable": true }
+  ]
+}
