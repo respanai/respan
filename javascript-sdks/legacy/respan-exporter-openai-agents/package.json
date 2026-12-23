@@ -37,7 +37,7 @@
     "typescript": "^5.0.0"
   },
   "resolutions": {
-    "hono": "4.13.19"
+    "hono": "4.13.26"
   },
   "packageManager": "yarn@4.9.2"
 }
