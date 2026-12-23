@@ -1,0 +1,1828 @@
+{
+  "$comment": "Shared signal conformance cases. The Python and TypeScript SDKs run these files; expected events come from the Python SDK, the reference. Times and durations are seconds.",
+  "cases": [
+    {
+      "description": "a yes state starts and ends after the on/off debounce; start is backdated",
+      "signal": "state",
+      "watch": {
+        "type": "yes_no",
+        "text": "is someone on the floor",
+        "name": "w"
+      },
+      "options": {
+        "debounce": [
+          0.6,
+          1.0
+        ]
+      },
+      "defaults": {
+        "conf": 0.9
+      },
+      "observations": [
+        {
+          "t": 0.0,
+          "value": false
+        },
+        {
+          "t": 0.2,
+          "value": false
+        },
+        {
+          "t": 0.4,
+          "value": true
+        },
+        {
+          "t": 0.6,
+          "value": true
+        },
+        {
+          "t": 0.8,
+          "value": true
+        },
+        {
+          "t": 1.0,
+          "value": true
+        },
+        {
+          "t": 1.2,
+          "value": true
+        },
+        {
+          "t": 1.4,
+          "value": true
+        },
+        {
+          "t": 1.6,
+          "value": false
+        },
+        {
+          "t": 1.8,
+          "value": false
+        },
+        {
+          "t": 2.0,
+          "value": false
+        },
+        {
+          "t": 2.2,
+          "value": false
+        },
+        {
+          "t": 2.4,
+          "value": false
+        },
+        {
+          "t": 2.6,
+          "value": false
+        },
+        {
+          "t": 2.8,
+          "value": false
+        }
+      ],
+      "expected": {
+        "events": [
+          {
+            "type": "state_started",
+            "t": 0.4,
+            "name": "w",
+            "source": "span-03-v14",
+            "id": "w-1",
+            "value": true,
+            "previous": false,
+            "confirmed_t": 1.0,
+            "conf": 0.9
+          },
+          {
+            "type": "state_ended",
+            "t": 1.6,
+            "name": "w",
+            "source": "span-03-v14",
+            "id": "w-1",
+            "value": true,
+            "start_t": 0.4,
+            "peak_conf": 0.9,
+            "reason": "changed",
+            "duration": 1.2
+          }
+        ],
+        "final": {
+          "value": false,
+          "active": false,
+          "since": null
+        }
+      }
+    },
+    {
+      "description": "flicker shorter than the debounce is ignored",
+      "signal": "state",
+      "watch": {
+        "type": "yes_no",
+        "text": "is someone on the floor",
+        "name": "w"
+      },
+      "options": {
+        "debounce": [
+          0.6,
+          1.0
+        ]
+      },
+      "defaults": {
+        "conf": 0.9
+      },
+      "observations": [
+        {
+          "t": 0.0,
+          "value": false
+        },
+        {
+          "t": 0.2,
+          "value": false
+        },
+        {
+          "t": 0.4,
+          "value": true
+        },
+        {
+          "t": 0.6,
+          "value": false
+        },
+        {
+          "t": 0.8,
+          "value": true
+        },
+        {
+          "t": 1.0,
+          "value": false
+        },
+        {
+          "t": 1.2,
+          "value": false
+        },
+        {
+          "t": 1.4,
+          "value": true
+        },
+        {
+          "t": 1.6,
+          "value": false
+        }
+      ],
+      "expected": {
+        "events": [],
+        "final": {
+          "value": false,
+          "active": false,
+          "since": null
+        }
+      }
+    },
+    {
+      "description": "a brief no inside a yes state does not end it",
+      "signal": "state",
+      "watch": {
+        "type": "yes_no",
+        "text": "is someone on the floor",
+        "name": "w"
+      },
+      "options": {
+        "debounce": [
+          0.4,
+          1.0
+        ]
+      },
+      "defaults": {
+        "conf": 0.9
+      },
+      "observations": [
+        {
+          "t": 0.0,
+          "value": true
+        },
+        {
+          "t": 0.2,
+          "value": true
+        },
+        {
+          "t": 0.4,
+          "value": true
+        },
+        {
+          "t": 0.6,
+          "value": true
+        },
+        {
+          "t": 0.8,
+          "value": true
+        },
+        {
+          "t": 1.0,
+          "value": false
+        },
+        {
+          "t": 1.2,
+          "value": false
+        },
+        {
+          "t": 1.4,
+          "value": true
+        },
+        {
+          "t": 1.6,
+          "value": true
+        },
+        {
+          "t": 1.8,
+          "value": true
+        },
+        {
+          "t": 2.0,
+          "value": true
+        }
+      ],
+      "expected": {
+        "events": [
+          {
+            "type": "state_started",
+            "t": 0.0,
+            "name": "w",
+            "source": "span-03-v14",
+            "id": "w-1",
+            "value": true,
+            "previous": null,
+            "confirmed_t": 0.4,
+            "conf": 0.9
+          }
+        ],
+        "final": {
+          "value": true,
+          "active": true,
+          "since": 0.0
+        }
+      }
+    },
+    {
+      "description": "an initial no is accepted at once, so a later yes has previous false",
+      "signal": "state",
+      "watch": {
+        "type": "yes_no",
+        "text": "is someone on the floor",
+        "name": "w"
+      },
+      "options": {
+        "debounce": [
+          0.6,
+          1.0
+        ]
+      },
+      "defaults": {
+        "conf": 0.9
+      },
+      "observations": [
+        {
+          "t": 0.0,
+          "value": false
+        },
+        {
+          "t": 0.2,
+          "value": true
+        },
+        {
+          "t": 0.4,
+          "value": true
+        },
+        {
+          "t": 0.6,
+          "value": true
+        },
+        {
+          "t": 0.8,
+          "value": true
+        }
+      ],
+      "expected": {
+        "events": [
+          {
+            "type": "state_started",
+            "t": 0.2,
+            "name": "w",
+            "source": "span-03-v14",
+            "id": "w-1",
+            "value": true,
+            "previous": false,
+            "confirmed_t": 0.8,
+            "conf": 0.9
+          }
+        ],
+        "final": {
+          "value": true,
+          "active": true,
+          "since": 0.2
+        }
+      }
+    },
+    {
+      "description": "a yes from the first frame has previous null",
+      "signal": "state",
+      "watch": {
+        "type": "yes_no",
+        "text": "is someone on the floor",
+        "name": "w"
+      },
+      "options": {
+        "debounce": [
+          0.6,
+          1.0
+        ]
+      },
+      "defaults": {
+        "conf": 0.9
+      },
+      "observations": [
+        {
+          "t": 0.0,
+          "value": true
+        },
+        {
+          "t": 0.2,
+          "value": true
+        },
+        {
+          "t": 0.4,
+          "value": true
+        },
+        {
+          "t": 0.6,
+          "value": true
+        }
+      ],
+      "expected": {
+        "events": [
+          {
+            "type": "state_started",
+            "t": 0.0,
+            "name": "w",
+            "source": "span-03-v14",
+            "id": "w-1",
+            "value": true,
+            "previous": null,
+            "confirmed_t": 0.6,
+            "conf": 0.9
+          }
+        ],
+        "final": {
+          "value": true,
+          "active": true,
+          "since": 0.0
+        }
+      }
+    },
+    {
+      "description": "the default debounce is 0.6 s on and 1.0 s off",
+      "signal": "state",
+      "watch": {
+        "type": "yes_no",
+        "text": "is someone on the floor",
+        "name": "w"
+      },
+      "defaults": {
+        "conf": 0.9
+      },
+      "observations": [
+        {
+          "t": 0.0,
+          "value": false
+        },
+        {
+          "t": 0.2,
+          "value": true
+        },
+        {
+          "t": 0.4,
+          "value": true
+        },
+        {
+          "t": 0.6,
+          "value": true
+        },
+        {
+          "t": 0.8,
+          "value": true
+        },
+        {
+          "t": 1.0,
+          "value": true
+        },
+        {
+          "t": 1.2,
+          "value": true
+        },
+        {
+          "t": 1.4,
+          "value": false
+        },
+        {
+          "t": 1.6,
+          "value": false
+        },
+        {
+          "t": 1.8,
+          "value": false
+        },
+        {
+          "t": 2.0,
+          "value": false
+        },
+        {
+          "t": 2.2,
+          "value": false
+        },
+        {
+          "t": 2.4,
+          "value": false
+        },
+        {
+          "t": 2.6,
+          "value": false
+        },
+        {
+          "t": 2.8,
+          "value": false
+        }
+      ],
+      "expected": {
+        "events": [
+          {
+            "type": "state_started",
+            "t": 0.2,
+            "name": "w",
+            "source": "span-03-v14",
+            "id": "w-1",
+            "value": true,
+            "previous": false,
+            "confirmed_t": 0.8,
+            "conf": 0.9
+          },
+          {
+            "type": "state_ended",
+            "t": 1.4,
+            "name": "w",
+            "source": "span-03-v14",
+            "id": "w-1",
+            "value": true,
+            "start_t": 0.2,
+            "peak_conf": 0.9,
+            "reason": "changed",
+            "duration": 1.2
+          }
+        ],
+        "final": {
+          "value": false,
+          "active": false,
+          "since": null
+        }
+      }
+    },
+    {
+      "description": "a pending no that flips back to yes restarts the off timer",
+      "signal": "state",
+      "watch": {
+        "type": "yes_no",
+        "text": "is someone on the floor",
+        "name": "w"
+      },
+      "options": {
+        "debounce": [
+          0.0,
+          0.6
+        ]
+      },
+      "defaults": {
+        "conf": 0.9
+      },
+      "observations": [
+        {
+          "t": 0.0,
+          "value": true
+        },
+        {
+          "t": 0.2,
+          "value": true
+        },
+        {
+          "t": 0.4,
+          "value": false
+        },
+        {
+          "t": 0.6,
+          "value": false
+        },
+        {
+          "t": 0.8,
+          "value": true
+        },
+        {
+          "t": 1.0,
+          "value": false
+        },
+        {
+          "t": 1.2,
+          "value": false
+        },
+        {
+          "t": 1.4,
+          "value": false
+        },
+        {
+          "t": 1.6,
+          "value": false
+        },
+        {
+          "t": 1.8,
+          "value": false
+        }
+      ],
+      "expected": {
+        "events": [
+          {
+            "type": "state_started",
+            "t": 0.0,
+            "name": "w",
+            "source": "span-03-v14",
+            "id": "w-1",
+            "value": true,
+            "previous": null,
+            "confirmed_t": 0.0,
+            "conf": 0.9
+          },
+          {
+            "type": "state_ended",
+            "t": 1.0,
+            "name": "w",
+            "source": "span-03-v14",
+            "id": "w-1",
+            "value": true,
+            "start_t": 0.0,
+            "peak_conf": 0.9,
+            "reason": "changed",
+            "duration": 1.0
+          }
+        ],
+        "final": {
+          "value": false,
+          "active": false,
+          "since": null
+        }
+      }
+    },
+    {
+      "description": "a scalar debounce of 0 switches on the first differing answer",
+      "signal": "state",
+      "watch": {
+        "type": "yes_no",
+        "text": "is someone on the floor",
+        "name": "w"
+      },
+      "options": {
+        "debounce": 0
+      },
+      "defaults": {
+        "conf": 0.9
+      },
+      "observations": [
+        {
+          "t": 0.0,
+          "value": false
+        },
+        {
+          "t": 0.2,
+          "value": true
+        },
+        {
+          "t": 0.4,
+          "value": false
+        },
+        {
+          "t": 0.6,
+          "value": true
+        },
+        {
+          "t": 0.8,
+          "value": false
+        }
+      ],
+      "expected": {
+        "events": [
+          {
+            "type": "state_started",
+            "t": 0.2,
+            "name": "w",
+            "source": "span-03-v14",
+            "id": "w-1",
+            "value": true,
+            "previous": false,
+            "confirmed_t": 0.2,
+            "conf": 0.9
+          },
+          {
+            "type": "state_ended",
+            "t": 0.4,
+            "name": "w",
+            "source": "span-03-v14",
+            "id": "w-1",
+            "value": true,
+            "start_t": 0.2,
+            "peak_conf": 0.9,
+            "reason": "changed",
+            "duration": 0.2
+          },
+          {
+            "type": "state_started",
+            "t": 0.6,
+            "name": "w",
+            "source": "span-03-v14",
+            "id": "w-2",
+            "value": true,
+            "previous": false,
+            "confirmed_t": 0.6,
+            "conf": 0.9
+          },
+          {
+            "type": "state_ended",
+            "t": 0.8,
+            "name": "w",
+            "source": "span-03-v14",
+            "id": "w-2",
+            "value": true,
+            "start_t": 0.6,
+            "peak_conf": 0.9,
+            "reason": "changed",
+            "duration": 0.2
+          }
+        ],
+        "final": {
+          "value": false,
+          "active": false,
+          "since": null
+        }
+      }
+    },
+    {
+      "description": "peak confidence and start confidence are tracked",
+      "signal": "state",
+      "watch": {
+        "type": "yes_no",
+        "text": "is someone on the floor",
+        "name": "w"
+      },
+      "options": {
+        "debounce": [
+          0.2,
+          0.2
+        ]
+      },
+      "observations": [
+        {
+          "t": 0.0,
+          "value": true,
+          "conf": 0.5
+        },
+        {
+          "t": 0.2,
+          "value": true,
+          "conf": 0.7
+        },
+        {
+          "t": 0.4,
+          "value": true,
+          "conf": 0.95
+        },
+        {
+          "t": 0.6,
+          "value": true,
+          "conf": 0.6
+        },
+        {
+          "t": 0.8,
+          "value": false,
+          "conf": 0.8
+        },
+        {
+          "t": 1.0,
+          "value": false,
+          "conf": 0.8
+        }
+      ],
+      "expected": {
+        "events": [
+          {
+            "type": "state_started",
+            "t": 0.0,
+            "name": "w",
+            "source": "span-03-v14",
+            "id": "w-1",
+            "value": true,
+            "previous": null,
+            "confirmed_t": 0.2,
+            "conf": 0.7
+          },
+          {
+            "type": "state_ended",
+            "t": 0.8,
+            "name": "w",
+            "source": "span-03-v14",
+            "id": "w-1",
+            "value": true,
+            "start_t": 0.0,
+            "peak_conf": 0.95,
+            "reason": "changed",
+            "duration": 0.8
+          }
+        ],
+        "final": {
+          "value": false,
+          "active": false,
+          "since": null
+        }
+      }
+    },
+    {
+      "description": "hysteresis holds the current value inside the band",
+      "signal": "state",
+      "watch": {
+        "type": "yes_no",
+        "text": "is someone on the floor",
+        "name": "w"
+      },
+      "options": {
+        "debounce": 0,
+        "hysteresis": [
+          0.7,
+          0.3
+        ]
+      },
+      "defaults": {
+        "conf": 0.9
+      },
+      "observations": [
+        {
+          "t": 0.0,
+          "value": false,
+          "probs": {
+            "yes": 0.5,
+            "no": 0.5
+          }
+        },
+        {
+          "t": 0.2,
+          "value": true,
+          "probs": {
+            "yes": 0.75,
+            "no": 0.25
+          }
+        },
+        {
+          "t": 0.4,
+          "value": false,
+          "probs": {
+            "yes": 0.5,
+            "no": 0.5
+          }
+        },
+        {
+          "t": 0.6,
+          "value": false,
+          "probs": {
+            "yes": 0.35,
+            "no": 0.65
+          }
+        },
+        {
+          "t": 0.8,
+          "value": false,
+          "probs": {
+            "yes": 0.29,
+            "no": 0.71
+          }
+        },
+        {
+          "t": 1.0,
+          "value": false,
+          "probs": {
+            "yes": 0.5,
+            "no": 0.5
+          }
+        },
+        {
+          "t": 1.2,
+          "value": true,
+          "probs": {
+            "yes": 0.69,
+            "no": 0.31
+          }
+        },
+        {
+          "t": 1.4,
+          "value": true,
+          "probs": {
+            "yes": 0.7,
+            "no": 0.3
+          }
+        }
+      ],
+      "expected": {
+        "events": [
+          {
+            "type": "state_started",
+            "t": 0.2,
+            "name": "w",
+            "source": "span-03-v14",
+            "id": "w-1",
+            "value": true,
+            "previous": false,
+            "confirmed_t": 0.2,
+            "conf": 0.9
+          },
+          {
+            "type": "state_ended",
+            "t": 0.8,
+            "name": "w",
+            "source": "span-03-v14",
+            "id": "w-1",
+            "value": true,
+            "start_t": 0.2,
+            "peak_conf": 0.9,
+            "reason": "changed",
+            "duration": 0.6
+          },
+          {
+            "type": "state_started",
+            "t": 1.4,
+            "name": "w",
+            "source": "span-03-v14",
+            "id": "w-2",
+            "value": true,
+            "previous": false,
+            "confirmed_t": 1.4,
+            "conf": 0.9
+          }
+        ],
+        "final": {
+          "value": true,
+          "active": true,
+          "since": 1.4
+        }
+      }
+    },
+    {
+      "description": "hysteresis without probs derives P(yes) from the answer and its confidence",
+      "signal": "state",
+      "watch": {
+        "type": "yes_no",
+        "text": "is someone on the floor",
+        "name": "w"
+      },
+      "options": {
+        "debounce": 0,
+        "hysteresis": [
+          0.7,
+          0.4
+        ]
+      },
+      "observations": [
+        {
+          "t": 0.0,
+          "value": true,
+          "conf": 0.6
+        },
+        {
+          "t": 0.2,
+          "value": true,
+          "conf": 0.8
+        },
+        {
+          "t": 0.4,
+          "value": false,
+          "conf": 0.55
+        },
+        {
+          "t": 0.6,
+          "value": false,
+          "conf": 0.65
+        },
+        {
+          "t": 0.8,
+          "value": true,
+          "conf": 0.69
+        }
+      ],
+      "expected": {
+        "events": [
+          {
+            "type": "state_started",
+            "t": 0.2,
+            "name": "w",
+            "source": "span-03-v14",
+            "id": "w-1",
+            "value": true,
+            "previous": false,
+            "confirmed_t": 0.2,
+            "conf": 0.8
+          },
+          {
+            "type": "state_ended",
+            "t": 0.6,
+            "name": "w",
+            "source": "span-03-v14",
+            "id": "w-1",
+            "value": true,
+            "start_t": 0.2,
+            "peak_conf": 0.8,
+            "reason": "changed",
+            "duration": 0.4
+          }
+        ],
+        "final": {
+          "value": false,
+          "active": false,
+          "since": null
+        }
+      }
+    },
+    {
+      "description": "a gap longer than timeout ends the state as stale and starts over",
+      "signal": "state",
+      "watch": {
+        "type": "yes_no",
+        "text": "is someone on the floor",
+        "name": "w"
+      },
+      "options": {
+        "debounce": 0,
+        "timeout": 3.0
+      },
+      "defaults": {
+        "conf": 0.9
+      },
+      "observations": [
+        {
+          "t": 0.0,
+          "value": true
+        },
+        {
+          "t": 1.0,
+          "value": true
+        },
+        {
+          "t": 5.0,
+          "value": true
+        }
+      ],
+      "expected": {
+        "events": [
+          {
+            "type": "state_started",
+            "t": 0.0,
+            "name": "w",
+            "source": "span-03-v14",
+            "id": "w-1",
+            "value": true,
+            "previous": null,
+            "confirmed_t": 0.0,
+            "conf": 0.9
+          },
+          {
+            "type": "state_ended",
+            "t": 1.0,
+            "name": "w",
+            "source": "span-03-v14",
+            "id": "w-1",
+            "value": true,
+            "start_t": 0.0,
+            "peak_conf": 0.9,
+            "reason": "stale",
+            "duration": 1.0
+          },
+          {
+            "type": "state_started",
+            "t": 5.0,
+            "name": "w",
+            "source": "span-03-v14",
+            "id": "w-2",
+            "value": true,
+            "previous": null,
+            "confirmed_t": 5.0,
+            "conf": 0.9
+          }
+        ],
+        "final": {
+          "value": true,
+          "active": true,
+          "since": 5.0
+        }
+      }
+    },
+    {
+      "description": "a stale gap also forgets a pending candidate",
+      "signal": "state",
+      "watch": {
+        "type": "yes_no",
+        "text": "is someone on the floor",
+        "name": "w"
+      },
+      "options": {
+        "debounce": [
+          0.4,
+          0.4
+        ],
+        "timeout": 1.0
+      },
+      "defaults": {
+        "conf": 0.9
+      },
+      "observations": [
+        {
+          "t": 0.0,
+          "value": false
+        },
+        {
+          "t": 0.2,
+          "value": true
+        },
+        {
+          "t": 2.0,
+          "value": true
+        },
+        {
+          "t": 2.2,
+          "value": true
+        },
+        {
+          "t": 2.4,
+          "value": true
+        }
+      ],
+      "expected": {
+        "events": [
+          {
+            "type": "state_started",
+            "t": 2.0,
+            "name": "w",
+            "source": "span-03-v14",
+            "id": "w-1",
+            "value": true,
+            "previous": null,
+            "confirmed_t": 2.4,
+            "conf": 0.9
+          }
+        ],
+        "final": {
+          "value": true,
+          "active": true,
+          "since": 2.0
+        }
+      }
+    },
+    {
+      "description": "finish closes an open state once",
+      "signal": "state",
+      "watch": {
+        "type": "yes_no",
+        "text": "is someone on the floor",
+        "name": "w"
+      },
+      "options": {
+        "debounce": 0
+      },
+      "defaults": {
+        "conf": 0.9
+      },
+      "observations": [
+        {
+          "t": 0.0,
+          "value": true
+        },
+        {
+          "t": 0.5,
+          "value": true
+        }
+      ],
+      "finish": [
+        "session_ended",
+        "session_ended"
+      ],
+      "expected": {
+        "events": [
+          {
+            "type": "state_started",
+            "t": 0.0,
+            "name": "w",
+            "source": "span-03-v14",
+            "id": "w-1",
+            "value": true,
+            "previous": null,
+            "confirmed_t": 0.0,
+            "conf": 0.9
+          },
+          {
+            "type": "state_ended",
+            "t": 0.5,
+            "name": "w",
+            "source": "span-03-v14",
+            "id": "w-1",
+            "value": true,
+            "start_t": 0.0,
+            "peak_conf": 0.9,
+            "reason": "session_ended",
+            "duration": 0.5
+          }
+        ],
+        "final": {
+          "value": null,
+          "active": false,
+          "since": null
+        }
+      }
+    },
+    {
+      "description": "finish without an open state emits nothing",
+      "signal": "state",
+      "watch": {
+        "type": "yes_no",
+        "text": "is someone on the floor",
+        "name": "w"
+      },
+      "options": {
+        "debounce": 0
+      },
+      "defaults": {
+        "conf": 0.9
+      },
+      "observations": [
+        {
+          "t": 0.0,
+          "value": false
+        },
+        {
+          "t": 0.2,
+          "value": false
+        },
+        {
+          "t": 0.4,
+          "value": false
+        }
+      ],
+      "finish": [
+        "session_ended"
+      ],
+      "expected": {
+        "events": [],
+        "final": {
+          "value": null,
+          "active": false,
+          "since": null
+        }
+      }
+    },
+    {
+      "description": "answers below min_conf are ignored",
+      "signal": "state",
+      "watch": {
+        "type": "yes_no",
+        "text": "is someone on the floor",
+        "name": "w"
+      },
+      "options": {
+        "debounce": 0,
+        "min_conf": 0.8
+      },
+      "observations": [
+        {
+          "t": 0.0,
+          "value": true,
+          "conf": 0.5
+        },
+        {
+          "t": 0.2,
+          "value": true,
+          "conf": 0.9
+        }
+      ],
+      "expected": {
+        "events": [
+          {
+            "type": "state_started",
+            "t": 0.2,
+            "name": "w",
+            "source": "span-03-v14",
+            "id": "w-1",
+            "value": true,
+            "previous": null,
+            "confirmed_t": 0.2,
+            "conf": 0.9
+          }
+        ],
+        "final": {
+          "value": true,
+          "active": true,
+          "since": 0.2
+        }
+      }
+    },
+    {
+      "description": "answers below min_conf still count as answers for timeout",
+      "signal": "state",
+      "watch": {
+        "type": "yes_no",
+        "text": "is someone on the floor",
+        "name": "w"
+      },
+      "options": {
+        "debounce": 0,
+        "min_conf": 0.8,
+        "timeout": 1.0
+      },
+      "observations": [
+        {
+          "t": 0.0,
+          "value": true,
+          "conf": 0.9
+        },
+        {
+          "t": 0.8,
+          "value": false,
+          "conf": 0.5
+        },
+        {
+          "t": 1.6,
+          "value": false,
+          "conf": 0.5
+        },
+        {
+          "t": 2.4,
+          "value": true,
+          "conf": 0.9
+        }
+      ],
+      "expected": {
+        "events": [
+          {
+            "type": "state_started",
+            "t": 0.0,
+            "name": "w",
+            "source": "span-03-v14",
+            "id": "w-1",
+            "value": true,
+            "previous": null,
+            "confirmed_t": 0.0,
+            "conf": 0.9
+          }
+        ],
+        "final": {
+          "value": true,
+          "active": true,
+          "since": 0.0
+        }
+      }
+    },
+    {
+      "description": "a missing confidence counts as 0 for min_conf",
+      "signal": "state",
+      "watch": {
+        "type": "yes_no",
+        "text": "is someone on the floor",
+        "name": "w"
+      },
+      "options": {
+        "debounce": 0,
+        "min_conf": 0.1
+      },
+      "observations": [
+        {
+          "t": 0.0,
+          "value": true
+        },
+        {
+          "t": 0.2,
+          "value": true,
+          "conf": 0.2
+        }
+      ],
+      "expected": {
+        "events": [
+          {
+            "type": "state_started",
+            "t": 0.2,
+            "name": "w",
+            "source": "span-03-v14",
+            "id": "w-1",
+            "value": true,
+            "previous": null,
+            "confirmed_t": 0.2,
+            "conf": 0.2
+          }
+        ],
+        "final": {
+          "value": true,
+          "active": true,
+          "since": 0.2
+        }
+      }
+    },
+    {
+      "description": "a null yes/no value counts as no",
+      "signal": "state",
+      "watch": {
+        "type": "yes_no",
+        "text": "is someone on the floor",
+        "name": "w"
+      },
+      "options": {
+        "debounce": 0
+      },
+      "defaults": {
+        "conf": 0.9
+      },
+      "observations": [
+        {
+          "t": 0.0,
+          "value": true
+        },
+        {
+          "t": 0.2,
+          "value": null
+        }
+      ],
+      "expected": {
+        "events": [
+          {
+            "type": "state_started",
+            "t": 0.0,
+            "name": "w",
+            "source": "span-03-v14",
+            "id": "w-1",
+            "value": true,
+            "previous": null,
+            "confirmed_t": 0.0,
+            "conf": 0.9
+          },
+          {
+            "type": "state_ended",
+            "t": 0.2,
+            "name": "w",
+            "source": "span-03-v14",
+            "id": "w-1",
+            "value": true,
+            "start_t": 0.0,
+            "peak_conf": 0.9,
+            "reason": "changed",
+            "duration": 0.2
+          }
+        ],
+        "final": {
+          "value": false,
+          "active": false,
+          "since": null
+        }
+      }
+    },
+    {
+      "description": "a category change ends one state and starts the next",
+      "signal": "state",
+      "watch": {
+        "type": "choice",
+        "text": "traffic light",
+        "name": "light",
+        "options": [
+          "red",
+          "yellow",
+          "green"
+        ]
+      },
+      "options": {
+        "debounce": 0.4
+      },
+      "defaults": {
+        "conf": 0.9
+      },
+      "observations": [
+        {
+          "t": 0.0,
+          "value": "red"
+        },
+        {
+          "t": 0.2,
+          "value": "red"
+        },
+        {
+          "t": 0.4,
+          "value": "red"
+        },
+        {
+          "t": 0.6,
+          "value": "green"
+        },
+        {
+          "t": 0.8,
+          "value": "green"
+        },
+        {
+          "t": 1.0,
+          "value": "green"
+        },
+        {
+          "t": 1.2,
+          "value": "green"
+        }
+      ],
+      "expected": {
+        "events": [
+          {
+            "type": "state_started",
+            "t": 0.0,
+            "name": "light",
+            "source": "span-03-v14",
+            "id": "light-1",
+            "value": "red",
+            "previous": null,
+            "confirmed_t": 0.4,
+            "conf": 0.9
+          },
+          {
+            "type": "state_ended",
+            "t": 0.6,
+            "name": "light",
+            "source": "span-03-v14",
+            "id": "light-1",
+            "value": "red",
+            "start_t": 0.0,
+            "peak_conf": 0.9,
+            "reason": "changed",
+            "duration": 0.6
+          },
+          {
+            "type": "state_started",
+            "t": 0.6,
+            "name": "light",
+            "source": "span-03-v14",
+            "id": "light-2",
+            "value": "green",
+            "previous": "red",
+            "confirmed_t": 1.0,
+            "conf": 0.9
+          }
+        ],
+        "final": {
+          "value": "green",
+          "active": true,
+          "since": 0.6
+        }
+      }
+    },
+    {
+      "description": "category flicker shorter than the debounce is ignored",
+      "signal": "state",
+      "watch": {
+        "type": "choice",
+        "text": "traffic light",
+        "name": "light",
+        "options": [
+          "red",
+          "yellow",
+          "green"
+        ]
+      },
+      "options": {
+        "debounce": 0.6
+      },
+      "defaults": {
+        "conf": 0.9
+      },
+      "observations": [
+        {
+          "t": 0.0,
+          "value": "red"
+        },
+        {
+          "t": 0.2,
+          "value": "red"
+        },
+        {
+          "t": 0.4,
+          "value": "red"
+        },
+        {
+          "t": 0.6,
+          "value": "red"
+        },
+        {
+          "t": 0.8,
+          "value": "red"
+        },
+        {
+          "t": 1.0,
+          "value": "yellow"
+        },
+        {
+          "t": 1.2,
+          "value": "red"
+        },
+        {
+          "t": 1.4,
+          "value": "green"
+        },
+        {
+          "t": 1.6,
+          "value": "red"
+        },
+        {
+          "t": 1.8,
+          "value": "red"
+        }
+      ],
+      "expected": {
+        "events": [
+          {
+            "type": "state_started",
+            "t": 0.0,
+            "name": "light",
+            "source": "span-03-v14",
+            "id": "light-1",
+            "value": "red",
+            "previous": null,
+            "confirmed_t": 0.6,
+            "conf": 0.9
+          }
+        ],
+        "final": {
+          "value": "red",
+          "active": true,
+          "since": 0.0
+        }
+      }
+    },
+    {
+      "description": "a category ends with the session",
+      "signal": "state",
+      "watch": {
+        "type": "choice",
+        "text": "traffic light",
+        "name": "light",
+        "options": [
+          "red",
+          "yellow",
+          "green"
+        ]
+      },
+      "options": {
+        "debounce": 0
+      },
+      "defaults": {
+        "conf": 0.8
+      },
+      "observations": [
+        {
+          "t": 0.0,
+          "value": "green"
+        },
+        {
+          "t": 0.2,
+          "value": "green"
+        },
+        {
+          "t": 0.4,
+          "value": "red"
+        }
+      ],
+      "finish": [
+        "session_ended"
+      ],
+      "expected": {
+        "events": [
+          {
+            "type": "state_started",
+            "t": 0.0,
+            "name": "light",
+            "source": "span-03-v14",
+            "id": "light-1",
+            "value": "green",
+            "previous": null,
+            "confirmed_t": 0.0,
+            "conf": 0.8
+          },
+          {
+            "type": "state_ended",
+            "t": 0.4,
+            "name": "light",
+            "source": "span-03-v14",
+            "id": "light-1",
+            "value": "green",
+            "start_t": 0.0,
+            "peak_conf": 0.8,
+            "reason": "changed",
+            "duration": 0.4
+          },
+          {
+            "type": "state_started",
+            "t": 0.4,
+            "name": "light",
+            "source": "span-03-v14",
+            "id": "light-2",
+            "value": "red",
+            "previous": "green",
+            "confirmed_t": 0.4,
+            "conf": 0.8
+          },
+          {
+            "type": "state_ended",
+            "t": 0.4,
+            "name": "light",
+            "source": "span-03-v14",
+            "id": "light-2",
+            "value": "red",
+            "start_t": 0.4,
+            "peak_conf": 0.8,
+            "reason": "session_ended",
+            "duration": 0.0
+          }
+        ],
+        "final": {
+          "value": null,
+          "active": false,
+          "since": null
+        }
+      }
+    },
+    {
+      "description": "category answers below min_conf are ignored",
+      "signal": "state",
+      "watch": {
+        "type": "choice",
+        "text": "traffic light",
+        "name": "light",
+        "options": [
+          "red",
+          "yellow",
+          "green"
+        ]
+      },
+      "options": {
+        "debounce": 0,
+        "min_conf": 0.5
+      },
+      "observations": [
+        {
+          "t": 0.0,
+          "value": "red",
+          "conf": 0.9
+        },
+        {
+          "t": 0.2,
+          "value": "green",
+          "conf": 0.3
+        },
+        {
+          "t": 0.4,
+          "value": "green",
+          "conf": 0.6
+        }
+      ],
+      "expected": {
+        "events": [
+          {
+            "type": "state_started",
+            "t": 0.0,
+            "name": "light",
+            "source": "span-03-v14",
+            "id": "light-1",
+            "value": "red",
+            "previous": null,
+            "confirmed_t": 0.0,
+            "conf": 0.9
+          },
+          {
+            "type": "state_ended",
+            "t": 0.4,
+            "name": "light",
+            "source": "span-03-v14",
+            "id": "light-1",
+            "value": "red",
+            "start_t": 0.0,
+            "peak_conf": 0.9,
+            "reason": "changed",
+            "duration": 0.4
+          },
+          {
+            "type": "state_started",
+            "t": 0.4,
+            "name": "light",
+            "source": "span-03-v14",
+            "id": "light-2",
+            "value": "green",
+            "previous": "red",
+            "confirmed_t": 0.4,
+            "conf": 0.6
+          }
+        ],
+        "final": {
+          "value": "green",
+          "active": true,
+          "since": 0.4
+        }
+      }
+    },
+    {
+      "description": "a state signal needs a condition or category",
+      "signal": "state",
+      "watch": {
+        "type": "moment",
+        "text": "a person falls",
+        "name": "fall"
+      },
+      "raises": true
+    },
+    {
+      "description": "hysteresis needs two values",
+      "signal": "state",
+      "watch": {
+        "type": "yes_no",
+        "text": "is someone on the floor",
+        "name": "w"
+      },
+      "options": {
+        "hysteresis": 0.7
+      },
+      "raises": true
+    },
+    {
+      "description": "hysteresis needs lower <= upper",
+      "signal": "state",
+      "watch": {
+        "type": "yes_no",
+        "text": "is someone on the floor",
+        "name": "w"
+      },
+      "options": {
+        "hysteresis": [
+          0.3,
+          0.7
+        ]
+      },
+      "raises": true
+    },
+    {
+      "description": "hysteresis applies to yes/no only",
+      "signal": "state",
+      "watch": {
+        "type": "choice",
+        "text": "traffic light",
+        "name": "light",
+        "options": [
+          "red",
+          "yellow",
+          "green"
+        ]
+      },
+      "options": {
+        "hysteresis": [
+          0.7,
+          0.3
+        ]
+      },
+      "raises": true
+    },
+    {
+      "description": "debounce times must be >= 0",
+      "signal": "state",
+      "watch": {
+        "type": "yes_no",
+        "text": "is someone on the floor",
+        "name": "w"
+      },
+      "options": {
+        "debounce": [
+          -1,
+          1
+        ]
+      },
+      "raises": true
+    },
+    {
+      "description": "debounce takes one or two values",
+      "signal": "state",
+      "watch": {
+        "type": "yes_no",
+        "text": "is someone on the floor",
+        "name": "w"
+      },
+      "options": {
+        "debounce": [
+          1,
+          2,
+          3
+        ]
+      },
+      "raises": true
+    }
+  ]
+}

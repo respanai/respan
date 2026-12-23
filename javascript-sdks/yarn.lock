@@ -6720,6 +6720,8 @@ __metadata:
     "@respan/tracing": "npm:^1.0.0"
     "@types/node": "npm:^24.2.1"
     typescript: "npm:^5.7.3"
+  peerDependencies:
+    openwatch-media: 0.1.0-alpha.10
   dependenciesMeta:
     "@respan/instrumentation-anthropic":
       optional: true
@@ -6738,6 +6740,9 @@ __metadata:
     "@respan/instrumentation-vertexai":
       optional: true
     "@respan/instrumentation-writer":
+      optional: true
+  peerDependenciesMeta:
+    openwatch-media:
       optional: true
   languageName: unknown
   linkType: soft

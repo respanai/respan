@@ -1,0 +1,102 @@
+{
+  "$comment": "Shared Span-03 v2 ReplayBuffer conformance cases: keyframe-first invariant, mid-GOP ack snapping, replay snapping, monotonic client_ack, and GOP-aligned capacity eviction.",
+  "cases": [
+    {
+      "description": "resume refuses to skip an evicted prefix until the server confirms it",
+      "max_bytes": 1048576,
+      "max_frames": 1,
+      "steps": [
+        { "op": "push_keyframe", "expect_seq": 0 },
+        { "op": "push_keyframe", "expect_seq": 1 },
+        { "op": "resume", "seq": 0, "expect_error": true },
+        { "op": "resume", "seq": 1, "expect_seqs": [1] },
+        { "op": "resume", "seq": 2, "expect_seqs": [] }
+      ]
+    },
+    {
+      "description": "resume detects a missing tail even when the whole GOP was evicted",
+      "max_bytes": 1048576,
+      "max_frames": 1,
+      "steps": [
+        { "op": "push_keyframe", "expect_seq": 0 },
+        { "op": "push_delta", "expect_seq": 1 },
+        { "op": "record_result", "seq": 0, "expect_client_ack": 1 },
+        { "op": "resume", "seq": 1, "expect_error": true },
+        { "op": "resume", "seq": 2, "expect_seqs": [] }
+      ]
+    },
+    {
+      "description": "resume replays a retained GOP from its keyframe on a mid-GOP ack",
+      "max_bytes": 1048576,
+      "max_frames": 3,
+      "steps": [
+        { "op": "push_keyframe", "expect_seq": 0 },
+        { "op": "push_delta", "expect_seq": 1 },
+        { "op": "push_delta", "expect_seq": 2 },
+        { "op": "resume", "seq": 2, "expect_seqs": [0, 1, 2] }
+      ]
+    },
+    {
+      "description": "caught-up ack keeps subsequent deltas until the next ack",
+      "max_bytes": 1048576,
+      "max_frames": 100,
+      "steps": [
+        { "op": "push_keyframe", "expect_seq": 0 },
+        { "op": "apply_server_ack", "seq": 1, "expect_seqs": [] },
+        { "op": "push_delta", "expect_seq": 1 },
+        { "op": "frames_from", "seq": 1, "expect_seqs": [1] },
+        { "op": "push_keyframe", "expect_seq": 2 },
+        { "op": "frames_from", "seq": 1, "expect_seqs": [1, 2] },
+        { "op": "apply_server_ack", "seq": 2, "expect_seqs": [2] }
+      ]
+    },
+    {
+      "description": "rejects delta as seq=0 (first frame must be a keyframe)",
+      "max_bytes": 1048576,
+      "max_frames": 100,
+      "steps": [
+        { "op": "push_delta", "expect_error": true }
+      ]
+    },
+    {
+      "description": "mid-GOP server ack snaps trim back to preceding keyframe; next keyframe ack trims full GOP",
+      "max_bytes": 1048576,
+      "max_frames": 100,
+      "steps": [
+        { "op": "push_keyframe", "expect_seq": 0 },
+        { "op": "push_delta", "expect_seq": 1 },
+        { "op": "push_delta", "expect_seq": 2 },
+        { "op": "push_keyframe", "expect_seq": 3 },
+        { "op": "push_delta", "expect_seq": 4 },
+        { "op": "apply_server_ack", "seq": 2, "expect_seqs": [0, 1, 2, 3, 4] },
+        { "op": "frames_from", "seq": 2, "expect_seqs": [0, 1, 2, 3, 4] },
+        { "op": "frames_from", "seq": 4, "expect_seqs": [3, 4] },
+        { "op": "apply_server_ack", "seq": 3, "expect_seqs": [3, 4] },
+        { "op": "apply_server_ack", "seq": 5, "expect_seqs": [] }
+      ]
+    },
+    {
+      "description": "client_ack advances monotonically to max(client_ack, seq + 1)",
+      "max_bytes": 1048576,
+      "max_frames": 100,
+      "steps": [
+        { "op": "record_result", "seq": 0, "expect_client_ack": 1 },
+        { "op": "record_result", "seq": 4, "expect_client_ack": 5 },
+        { "op": "record_result", "seq": 2, "expect_client_ack": 5 }
+      ]
+    },
+    {
+      "description": "max_frames cap drops oldest whole GOP to keep buffer head decodable",
+      "max_bytes": 1048576,
+      "max_frames": 4,
+      "steps": [
+        { "op": "push_keyframe", "expect_seq": 0 },
+        { "op": "push_delta", "expect_seq": 1 },
+        { "op": "push_keyframe", "expect_seq": 2 },
+        { "op": "push_delta", "expect_seq": 3 },
+        { "op": "push_delta", "expect_seq": 4 },
+        { "op": "frames_from", "seq": 0, "expect_seqs": [2, 3, 4] }
+      ]
+    }
+  ]
+}

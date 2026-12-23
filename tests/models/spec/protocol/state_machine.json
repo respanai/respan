@@ -1,0 +1,52 @@
+{
+  "$comment": "Explicit Span-03 v2 client connection state machine specification. Prevents zombie streams (P1), malformed-message crashes (P2), infinite reconnect loops (P3), duplicate results (P4), and early connect return (P5).",
+  "states": ["connecting", "open", "reconnecting", "closing", "closed", "failed"],
+  "timeouts_s": {
+    "http_request": 30,
+    "ws_connect": 15,
+    "end_drain": 5,
+    "ack_interval": 1,
+    "default_hold_seconds": 60
+  },
+  "limits": {
+    "max_result_queue": 1024,
+    "max_event_queue": 1024,
+    "max_outbound_queue": 1024,
+    "ack_every_results": 32
+  },
+  "http_retry_statuses": [429, 500, 502, 503, 504],
+  "transitions": [
+    { "from": "connecting", "event": "ws_initial_ack", "to": "open" },
+    { "from": "connecting", "event": "http_or_ws_fatal", "to": "failed" },
+    { "from": "open", "event": "server_ended", "to": "closed" },
+    { "from": "open", "event": "ws_close_1000", "to": "closed" },
+    { "from": "open", "event": "ws_close_retryable", "to": "reconnecting" },
+    { "from": "open", "event": "ws_close_fatal", "to": "failed" },
+    { "from": "open", "event": "malformed_server_message", "to": "failed" },
+    { "from": "open", "event": "client_close", "to": "closing" },
+    { "from": "reconnecting", "event": "ws_reattach_ack", "to": "open" },
+    { "from": "reconnecting", "event": "ws_close_fatal", "to": "failed" },
+    { "from": "reconnecting", "event": "hold_deadline_expired", "to": "failed" },
+    { "from": "reconnecting", "event": "client_close", "to": "closing" },
+    { "from": "closing", "event": "server_ended", "to": "closed" },
+    { "from": "closing", "event": "drain_timeout", "to": "failed" },
+    { "from": "closing", "event": "undelivered_frames", "to": "failed" },
+    { "from": "closing", "event": "terminal_error", "to": "failed" }
+  ],
+  "invariants": [
+    "Once in 'closed' or 'failed', send_vp9() and send_image() MUST fail immediately (never silently succeed).",
+    "Once in 'closed' or 'failed', receive() and events() MUST terminate cleanly without hanging, and a state/error accessor MUST distinguish clean end from failure.",
+    "A malformed server message MUST transition the stream to 'failed' with a protocol error (never crash the process, never silently drop while advancing client_ack, never look like a clean end); unknown server message types (e.g. future 'stats' or 'status' frames) MUST be ignored cleanly for forward compatibility.",
+    "An explicit server error message terminates the session even before attach ack. Retryable HTTP responses and temporary socket closes have separate policies.",
+    "During 'reconnecting', a single persistent deadline (first_drop_time + hold_seconds) governs retries; it MUST NOT reset on immediate ack-then-drop flaps, and resets once forward progress is made or the connection stays healthy for at least hold_seconds.",
+    "Span-03 v2 delivers frame results strictly in order; results with seq < client_ack MUST be dropped before delivery and before filter evaluation (zero duplicate results or backward time after replay).",
+    "Server ack is exclusive (frames strictly below server_ack may be deleted); emptying a caught-up replay buffer MUST NOT stop buffering subsequent delta frames (only capacity eviction sets awaiting_keyframe).",
+    "connect() MUST NOT return until ws_initial_ack is received; if the attach fails before initial ack, connect() MUST fail and DELETE the created stream.",
+    "POST /v1/streams sends an Idempotency-Key and retries only explicit non-creation responses (HTTP 429 and 503); DELETE /v1/streams/{id} during close() is single-attempt best-effort with a short timeout (<= 5s).",
+    "If VP9 history needed at server_ack was evicted, fail instead of silently skipping the gap. client_ack does not substitute for decoder history.",
+    "On 'ws_reattach_ack', replay retained VP9 frames from the keyframe at or before server_ack, then send pending frames in sequence order. Pending frames MUST NOT displace replay history or be sent twice on the new socket.",
+    "A permanent close code (4001, 4004, 4009, 4029, 4400, 4402, 4408, 4413, 4503) during 'reconnecting' MUST transition immediately to 'failed'; a close code not in close_codes.json MUST reconnect.",
+    "The client acks results with {\"type\":\"ack\",\"seq\":N}, N = last delivered result seq + 1 (every result below N), every ack_interval seconds or every ack_every_results results, whichever comes first; it keeps acking while draining, sends a final ack before {\"type\":\"end\"}, and reattaches with ?ack=N.",
+    "A {\"type\":\"warning\"} message (e.g. reason 'ack_window_full') never ends the stream."
+  ]
+}

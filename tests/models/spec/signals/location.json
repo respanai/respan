@@ -1,0 +1,159 @@
+{
+  "$comment": "Shared signal conformance cases. The Python and TypeScript SDKs run these files; expected events come from the Python SDK, the reference. Times and durations are seconds.",
+  "cases": [
+    {
+      "description": "the latest confident box is kept",
+      "signal": "location",
+      "watch": {
+        "type": "box",
+        "text": "the cup",
+        "name": "cup"
+      },
+      "options": {
+        "min_conf": 0.5
+      },
+      "observations": [
+        {
+          "t": 0.0,
+          "value": [
+            0.1,
+            0.1,
+            0.2,
+            0.2
+          ],
+          "conf": 0.9,
+          "where": {
+            "point": [
+              0.15,
+              0.15
+            ],
+            "box": [
+              0.1,
+              0.1,
+              0.2,
+              0.2
+            ]
+          }
+        },
+        {
+          "t": 0.2,
+          "value": [
+            0.9,
+            0.9,
+            1.0,
+            1.0
+          ],
+          "conf": 0.1,
+          "where": {
+            "point": [
+              0.95,
+              0.95
+            ],
+            "box": [
+              0.9,
+              0.9,
+              1.0,
+              1.0
+            ]
+          }
+        }
+      ],
+      "expected": {
+        "events": [],
+        "final": {
+          "box": [
+            0.1,
+            0.1,
+            0.2,
+            0.2
+          ],
+          "point": [
+            0.15,
+            0.15
+          ]
+        }
+      }
+    },
+    {
+      "description": "a point location has no box",
+      "signal": "location",
+      "watch": {
+        "type": "point",
+        "text": "the pen tip",
+        "name": "tip"
+      },
+      "observations": [
+        {
+          "t": 0.0,
+          "value": [
+            0.5,
+            0.5
+          ],
+          "conf": 0.4,
+          "where": {
+            "point": [
+              0.5,
+              0.5
+            ]
+          }
+        }
+      ],
+      "expected": {
+        "events": [],
+        "final": {
+          "box": null,
+          "point": [
+            0.5,
+            0.5
+          ]
+        }
+      }
+    },
+    {
+      "description": "an answer without a location clears it",
+      "signal": "location",
+      "watch": {
+        "type": "box",
+        "text": "the cup",
+        "name": "cup"
+      },
+      "observations": [
+        {
+          "t": 0.0,
+          "value": null,
+          "conf": 0.4,
+          "where": {
+            "box": [
+              0.1,
+              0.1,
+              0.2,
+              0.2
+            ]
+          }
+        },
+        {
+          "t": 0.2,
+          "value": null,
+          "conf": 0.4
+        }
+      ],
+      "expected": {
+        "events": [],
+        "final": {
+          "box": null,
+          "point": null
+        }
+      }
+    },
+    {
+      "description": "a location signal needs a location watch",
+      "signal": "location",
+      "watch": {
+        "type": "number",
+        "text": "people in the room",
+        "name": "people"
+      },
+      "raises": true
+    }
+  ]
+}

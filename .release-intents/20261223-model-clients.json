@@ -1,0 +1,4 @@
+{
+  "summary": "Add opt-in model clients for Gateway and Span-03 without activating tracing.",
+  "packages": {"respan-ai": "minor", "@respan/respan": "minor"}
+}

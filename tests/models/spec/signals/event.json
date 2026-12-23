@@ -1,0 +1,374 @@
+{
+  "$comment": "Shared signal conformance cases. The Python and TypeScript SDKs run these files; expected events come from the Python SDK, the reference. Times and durations are seconds.",
+  "cases": [
+    {
+      "description": "every reported occurrence fires at its onset; throttle waits for delivery",
+      "signal": "event",
+      "watch": {
+        "type": "moment",
+        "text": "a person falls",
+        "name": "fall"
+      },
+      "options": {
+        "throttle": 2.0
+      },
+      "observations": [
+        {
+          "t": 0.0,
+          "value": false,
+          "fired": false,
+          "conf": 0.9,
+          "onset": -0.1
+        },
+        {
+          "t": 1.0,
+          "value": true,
+          "fired": true,
+          "conf": 0.9,
+          "onset": 0.9
+        },
+        {
+          "t": 1.2,
+          "value": true,
+          "fired": true,
+          "conf": 0.9,
+          "onset": 1.1
+        },
+        {
+          "t": 3.5,
+          "value": true,
+          "fired": true,
+          "conf": 0.9,
+          "onset": 3.4
+        }
+      ],
+      "expected": {
+        "events": [
+          {
+            "type": "event_fired",
+            "t": 0.9,
+            "name": "fall",
+            "source": "span-03-v14",
+            "conf": 0.9,
+            "where": null
+          },
+          {
+            "type": "event_fired",
+            "t": 1.1,
+            "name": "fall",
+            "source": "span-03-v14",
+            "conf": 0.9,
+            "where": null
+          },
+          {
+            "type": "event_fired",
+            "t": 3.4,
+            "name": "fall",
+            "source": "span-03-v14",
+            "conf": 0.9,
+            "where": null
+          }
+        ],
+        "final": {
+          "count": 3,
+          "last_fired": 3.4
+        }
+      }
+    },
+    {
+      "description": "the throttle gate delivers at most one fire per interval",
+      "signal": "event",
+      "watch": {
+        "type": "moment",
+        "text": "a person falls",
+        "name": "fall"
+      },
+      "options": {
+        "throttle": 2.0
+      },
+      "observations": [
+        {
+          "t": 1.0,
+          "value": true,
+          "fired": true,
+          "conf": 0.9,
+          "onset": 0.9
+        },
+        {
+          "t": 1.2,
+          "value": true,
+          "fired": true,
+          "conf": 0.9,
+          "onset": 1.1
+        },
+        {
+          "t": 2.9,
+          "value": true,
+          "fired": true,
+          "conf": 0.9,
+          "onset": 2.8
+        },
+        {
+          "t": 3.5,
+          "value": true,
+          "fired": true,
+          "conf": 0.9,
+          "onset": 3.4
+        }
+      ],
+      "gate": true,
+      "expected": {
+        "events": [
+          {
+            "type": "event_fired",
+            "t": 0.9,
+            "name": "fall",
+            "source": "span-03-v14",
+            "conf": 0.9,
+            "where": null
+          },
+          {
+            "type": "event_fired",
+            "t": 3.4,
+            "name": "fall",
+            "source": "span-03-v14",
+            "conf": 0.9,
+            "where": null
+          }
+        ],
+        "final": {
+          "count": 4,
+          "last_fired": 3.4
+        }
+      }
+    },
+    {
+      "description": "the throttle is off by default",
+      "signal": "event",
+      "watch": {
+        "type": "moment",
+        "text": "a person falls",
+        "name": "fall"
+      },
+      "observations": [
+        {
+          "t": 0.0,
+          "value": true,
+          "fired": true,
+          "conf": 0.9,
+          "onset": 0.0
+        },
+        {
+          "t": 0.2,
+          "value": true,
+          "fired": true,
+          "conf": 0.9,
+          "onset": 0.2
+        },
+        {
+          "t": 0.4,
+          "value": true,
+          "fired": true,
+          "conf": 0.9,
+          "onset": 0.4
+        }
+      ],
+      "gate": true,
+      "expected": {
+        "events": [
+          {
+            "type": "event_fired",
+            "t": 0.0,
+            "name": "fall",
+            "source": "span-03-v14",
+            "conf": 0.9,
+            "where": null
+          },
+          {
+            "type": "event_fired",
+            "t": 0.2,
+            "name": "fall",
+            "source": "span-03-v14",
+            "conf": 0.9,
+            "where": null
+          },
+          {
+            "type": "event_fired",
+            "t": 0.4,
+            "name": "fall",
+            "source": "span-03-v14",
+            "conf": 0.9,
+            "where": null
+          }
+        ],
+        "final": {
+          "count": 3,
+          "last_fired": 0.4
+        }
+      }
+    },
+    {
+      "description": "without an onset the frame time is used",
+      "signal": "event",
+      "watch": {
+        "type": "moment",
+        "text": "a person falls",
+        "name": "fall"
+      },
+      "observations": [
+        {
+          "t": 0.4,
+          "value": true,
+          "fired": true,
+          "conf": 0.9
+        },
+        {
+          "t": 0.6,
+          "value": null,
+          "fired": null,
+          "conf": 0.9
+        }
+      ],
+      "expected": {
+        "events": [
+          {
+            "type": "event_fired",
+            "t": 0.4,
+            "name": "fall",
+            "source": "span-03-v14",
+            "conf": 0.9,
+            "where": null
+          }
+        ],
+        "final": {
+          "count": 1,
+          "last_fired": 0.4
+        }
+      }
+    },
+    {
+      "description": "fires below min_conf are dropped",
+      "signal": "event",
+      "watch": {
+        "type": "moment",
+        "text": "a person falls",
+        "name": "fall"
+      },
+      "options": {
+        "min_conf": 0.5
+      },
+      "observations": [
+        {
+          "t": 0.0,
+          "value": true,
+          "fired": true,
+          "conf": 0.2,
+          "onset": 0.0
+        },
+        {
+          "t": 0.2,
+          "value": true,
+          "fired": true,
+          "conf": 0.7,
+          "onset": 0.15
+        }
+      ],
+      "expected": {
+        "events": [
+          {
+            "type": "event_fired",
+            "t": 0.15,
+            "name": "fall",
+            "source": "span-03-v14",
+            "conf": 0.7,
+            "where": null
+          }
+        ],
+        "final": {
+          "count": 1,
+          "last_fired": 0.15
+        }
+      }
+    },
+    {
+      "description": "a fire keeps its location",
+      "signal": "event",
+      "watch": {
+        "type": "moment",
+        "text": "a person falls",
+        "name": "fall"
+      },
+      "observations": [
+        {
+          "t": 0.2,
+          "value": true,
+          "fired": true,
+          "conf": 0.9,
+          "where": {
+            "point": [
+              0.5,
+              0.25
+            ],
+            "box": [
+              0.1,
+              0.2,
+              0.3,
+              0.4
+            ]
+          },
+          "onset": 0.1
+        }
+      ],
+      "expected": {
+        "events": [
+          {
+            "type": "event_fired",
+            "t": 0.1,
+            "name": "fall",
+            "source": "span-03-v14",
+            "conf": 0.9,
+            "where": {
+              "point": [
+                0.5,
+                0.25
+              ],
+              "box": [
+                0.1,
+                0.2,
+                0.3,
+                0.4
+              ]
+            }
+          }
+        ],
+        "final": {
+          "count": 1,
+          "last_fired": 0.1
+        }
+      }
+    },
+    {
+      "description": "an event signal needs an event watch",
+      "signal": "event",
+      "watch": {
+        "type": "yes_no",
+        "text": "is someone on the floor",
+        "name": "w"
+      },
+      "raises": true
+    },
+    {
+      "description": "throttle must be >= 0",
+      "signal": "event",
+      "watch": {
+        "type": "moment",
+        "text": "a person falls",
+        "name": "fall"
+      },
+      "options": {
+        "throttle": -1
+      },
+      "raises": true
+    }
+  ]
+}
