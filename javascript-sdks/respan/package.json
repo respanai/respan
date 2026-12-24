@@ -1,7 +1,7 @@
 {
   "name": "@respan/respan",
   "type": "module",
-  "version": "2.6.0",
+  "version": "2.6.1",
   "description": "Respan unified SDK \u2014 entry point with plugin system for OTEL & OpenInference instrumentors",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
