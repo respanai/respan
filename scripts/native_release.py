@@ -26,6 +26,17 @@ def changed(sdk, paths):
     return False
 
 
+def published(prefix):
+    tags = git("tag", "--list", prefix + "*").splitlines()
+    versions = {}
+    for tag in tags:
+        suffix = tag.removeprefix(prefix + ALPHA)
+        if not suffix.isdecimal():
+            raise ValueError(f"Review new native release series before publishing: {tag}")
+        versions[int(suffix)] = tag
+    return versions
+
+
 def plan(base, head, preview=False):
     paths = git("diff", "--name-only", "--no-renames", base, head).splitlines()
     infra = any(p.startswith(("scripts/native_", "tests/models/spec/",
@@ -37,13 +48,7 @@ def plan(base, head, preview=False):
         if not changed(sdk, paths) and not (preview and (infra or any(
                 p.startswith(prefix[:-1]) for p in paths))):
             continue
-        tags = git("tag", "--list", prefix + "*").splitlines()
-        versions = {}
-        for tag in tags:
-            suffix = tag.removeprefix(prefix + ALPHA)
-            if not suffix.isdecimal():
-                raise ValueError(f"Review new native release series before publishing: {tag}")
-            versions[int(suffix)] = tag
+        versions = published(prefix)
         last = max(versions, default=1)
         previous = versions.get(last, FIRST)
         if not preview:
@@ -86,6 +91,7 @@ def stamp(sdk, version):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(required=True, dest="command")
+    commands.add_parser("sync")
     p = commands.add_parser("plan")
     p.add_argument("base")
     p.add_argument("head")
@@ -96,5 +102,10 @@ if __name__ == "__main__":
     args = parser.parse_args()
     if args.command == "plan":
         print(json.dumps(plan(args.base, args.head, args.preview)))
+    elif args.command == "sync":
+        for sdk in ("rust", "java", "cpp"):
+            versions = published(f"{sdk}-sdks/respan/v")
+            if versions:
+                stamp(sdk, ALPHA + str(max(versions)))
     else:
         stamp(args.sdk, args.version)

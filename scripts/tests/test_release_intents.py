@@ -169,11 +169,14 @@ class PublishedVersionArtifactTests(unittest.TestCase):
 class PublishWorkflowTests(unittest.TestCase):
     def test_javascript_publication_is_preflighted_and_dependency_ordered(self) -> None:
         workflow = (REPO_ROOT / ".github" / "workflows" / "publish.yml").read_text()
-        self.assertIn(
-            "ref: ${{ github.event_name == 'workflow_run' && "
-            "github.event.workflow_run.head_sha || inputs.head_ref || github.sha }}",
-            workflow,
-        )
+        dispatch, publisher = workflow.split("  discover:\n", 1)
+        self.assertIn("github.event.workflow_run.conclusion == 'success'", dispatch)
+        self.assertIn("TESTED_SHA: ${{ github.event.workflow_run.head_sha }}", dispatch)
+        self.assertIn("inputs[head_ref]=$TESTED_SHA", dispatch)
+        self.assertNotIn("actions/checkout@", dispatch)
+        self.assertIn("github.event_name == 'workflow_dispatch'", publisher)
+        self.assertIn("ref: ${{ inputs.head_ref || github.sha }}", publisher)
+        self.assertIn('git merge-base --is-ancestor "${HEAD_SHA}" refs/remotes/origin/main', publisher)
         javascript_job = workflow.split("  publish-javascript:\n", 1)[1].split(
             "  build-python:\n",
             1,

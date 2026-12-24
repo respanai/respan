@@ -156,8 +156,9 @@ job writes the published versions back to main. The media dependency stays pinne
 
 PR CI tests and packages changed native clients without registry secrets.
 Tests, examples and Markdown alone do not publish a native version. Python
-and JavaScript still use release intents. After successful main CI, Publish
-runs each affected client in a main-only GitHub environment.
+and JavaScript still use release intents. After successful main CI, Publish dispatches itself once for the tested
+commit. The first run only dispatches. The second runs the affected clients
+in main-only environments. This keeps crates.io OIDC on workflow_dispatch.
 
 - Go publishes a module tag and builds the downloaded module.
 - C++ publishes a prerelease archive and checks its downloaded SHA-256.
@@ -174,4 +175,5 @@ with the SDK and version from the plan. This modifies the checkout.
 If a registry accepted an upload before a failure, inspect its public artifacts
 and the Central deployment or crates.io version before retrying. Never overwrite
 a release tag. For missed merges, dispatch Publish from main with the full
-comparison range. Already tagged source commits are skipped.
+comparison range. Use the native-only option when PyPI and npm have already
+published. Already tagged native source commits are skipped.
