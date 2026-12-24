@@ -23,6 +23,7 @@ public final class SpanStream implements AutoCloseable {
     static final int MAX_RESULT_QUEUE = 1024;
     static final int MAX_EVENT_QUEUE = 1024;
     static final int MAX_OUTBOUND_QUEUE = 1024;
+    private static final int WATCH_READ_AHEAD = 8;
     static final long ACK_INTERVAL_SECONDS = 1L;
     static final int ACK_EVERY_RESULTS = 32;
     static final long END_DRAIN_TIMEOUT_SECONDS = 5L;
@@ -227,6 +228,21 @@ public final class SpanStream implements AutoCloseable {
             outboundQueued++;
             loopQueue.offer(new SendImage(copy));
             return OptionalLong.of(seq);
+        }
+    }
+
+    // A single watch producer may read ahead, but must not fill the low-level
+    // queue with hundreds of potentially multi-megabyte images.
+    void awaitWatchCapacity(java.util.function.BooleanSupplier stopped) throws java.io.InterruptedIOException {
+        synchronized (stateLock) {
+            while (outboundQueued >= WATCH_READ_AHEAD && !stopped.getAsBoolean()) {
+                ensureSendableLocked();
+                try { stateLock.wait(100); }
+                catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    throw new java.io.InterruptedIOException("watch interrupted");
+                }
+            }
         }
     }
 
@@ -641,6 +657,7 @@ public final class SpanStream implements AutoCloseable {
             if (ev instanceof SendFrame sf) {
                 synchronized (stateLock) {
                     outboundQueued = Math.max(0, outboundQueued - 1);
+                    if (outboundQueued == WATCH_READ_AHEAD - 1) stateLock.notifyAll();
                     if (endingLatch != null) return true;
                     if (sf instanceof SendVp9 vp9) log.replay.retain(vp9.frame());
                 }
@@ -775,6 +792,7 @@ public final class SpanStream implements AutoCloseable {
                 List<FilterEngine.StreamEvent> finalEvents;
                 synchronized (stateLock) {
                     outboundQueued = 0;
+                    stateLock.notifyAll();
                     log.finish();
                 }
                 synchronized (engine) {

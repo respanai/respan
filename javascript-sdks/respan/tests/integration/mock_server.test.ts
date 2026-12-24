@@ -19,6 +19,7 @@ import {
   Span,
   Question,
 } from "../../src/span03/index.js";
+import { Vp9Source } from "../../src/span03/node.js";
 import { JPEG, PNG } from "../fakes/images.js";
 import { SpanError } from "../../src/span03/error.js";
 import { LIMITS } from "../../src/span03/protocol.js";
@@ -215,22 +216,58 @@ describe("Shared mock-server scenario conformance (spec/mock-server/server.mjs)"
     }
   });
 
-  it("stops a live capture immediately on break, without waiting for another frame", async () => {
+  it("stops a live capture on break even when the next read is pending", async () => {
     const client = new Span({ apiKey: "test", baseUrl });
-    let closed = false;
-    async function* capture() {
-      try {
-        yield JPEG;
-        throw new Error("camera read ahead");
-      } finally {
-        closed = true;
-      }
-    }
-    for await (const result of client.watch(capture(), { questions })) {
+    const close = vi.fn(async () => ({ value: undefined, done: true as const }));
+    let reads = 0;
+    const source = {
+      [Symbol.asyncIterator]() {
+        return {
+          next: async () => {
+            if (++reads === 1) return { value: JPEG, done: false as const };
+            return new Promise<IteratorResult<Uint8Array>>(() => {});
+          },
+          return: close,
+        };
+      },
+    };
+    for await (const result of client.watch(source, { questions })) {
       expect(result.seq).toBe(0);
       break;
     }
-    expect(closed).toBe(true);
+    expect(reads).toBe(2);
+    expect(close).toHaveBeenCalledOnce();
+  });
+
+  it.each(["sparse-watch", "silent-watch"])("sends all images before results (%s)", async (mode) => {
+    const client = new Span({ apiKey: "test", baseUrl });
+    const out = [];
+    for await (const row of client.watch([JPEG, PNG, JPEG], mode)) out.push(row.client_seq);
+    expect(out).toEqual(mode === "silent-watch" ? [] : [2]);
+  });
+
+  it("sends local VP9 frames without waiting for a result and drains at EOF", async () => {
+    const client = new Span({ apiKey: "test", baseUrl });
+    const frames = vi.spyOn(Vp9Source.prototype, "frames").mockImplementation(async function* () {
+      for (let i = 0; i < 3; i++) yield syntheticVp9Keyframe(640, 480);
+    });
+    try {
+      const out = [];
+      for await (const row of client.watch("clip.mp4", "sparse-watch", { encodeLocally: true }))
+        out.push(row.seq);
+      expect(out).toEqual([0]);
+    } finally {
+      frames.mockRestore();
+    }
+  });
+
+  it("surfaces a camera error while waiting for a result", async () => {
+    const client = new Span({ apiKey: "test", baseUrl });
+    async function* capture() {
+      yield JPEG;
+      throw new Error("camera stopped");
+    }
+    await expect(client.watch(capture(), "silent-watch").next()).rejects.toThrow("camera stopped");
   });
 
   it.each([

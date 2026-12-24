@@ -145,3 +145,33 @@ If your PR changes a release-managed package:
 3. do not manually guess the final version just to satisfy CI
 
 If your PR only touches legacy packages under `*/legacy/`, it should not affect the main release flow.
+
+## Native model SDKs
+
+Go, C++, Rust and Java advance independently within the 0.1.0 alpha series.
+Each SDK uses its own `<language>-sdks/respan/v0.1.0-alpha.N` tags, with
+`model-sdks/v0.1.0-alpha.1` as the initial baseline. Tags point to the tested
+source commit. The build stamps the version into the package, and the sync
+job writes the published versions back to main. The media dependency stays pinned.
+
+PR CI tests and packages changed native clients without registry secrets.
+Tests, examples and Markdown alone do not publish a native version. Python
+and JavaScript still use release intents. After successful main CI, Publish
+runs each affected client in a main-only GitHub environment.
+
+- Go publishes a module tag and builds the downloaded module.
+- C++ publishes a prerelease archive and checks its downloaded SHA-256.
+- Rust uses crates.io Trusted Publishing for `respanai`, workflow `publish.yml`,
+  environment `respan-rust`. The job compares the downloaded crate sources.
+- Java uses `GPG_PRIVATE_KEY`, `GPG_PASSPHRASE`, `MAVEN_CENTRAL_USERNAME` and
+  `MAVEN_CENTRAL_PASSWORD` in `respan-java`. Rotate both Central token fields
+  together before expiration. The job checks the public JAR and POM.
+
+Preview from a disposable checkout with `python3 scripts/native_release.py plan
+origin/main HEAD --preview`, then run `bash scripts/native_build.sh rust 0.1.0-alpha.2`
+with the SDK and version from the plan. This modifies the checkout.
+
+If a registry accepted an upload before a failure, inspect its public artifacts
+and the Central deployment or crates.io version before retrying. Never overwrite
+a release tag. For missed merges, dispatch Publish from main with the full
+comparison range. Already tagged source commits are skipped.

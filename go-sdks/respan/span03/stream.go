@@ -32,14 +32,15 @@ type Stream struct {
 	closed        bool
 	endReqClosed  bool
 
-	outbound   chan outboundCmd
-	results    *boundedQueue[FrameResult]
-	events     *boundedQueue[StreamEvent]
-	endReqCh   chan struct{}
-	workerDone chan struct{}
-	closeOnce  sync.Once
-	closeDone  chan struct{}
-	closeErr   error
+	outbound      chan outboundCmd
+	writeProgress chan struct{}
+	results       *boundedQueue[FrameResult]
+	events        *boundedQueue[StreamEvent]
+	endReqCh      chan struct{}
+	workerDone    chan struct{}
+	closeOnce     sync.Once
+	closeDone     chan struct{}
+	closeErr      error
 }
 
 // Only the immutable ID is safe to read while the worker is running.

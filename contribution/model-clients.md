@@ -34,6 +34,8 @@ with Respan() as client:
         print(frame.t, frame.answers)
 ```
 
+`watch()` keeps sending frames while it waits for results. A stream can produce fewer results than input frames, including none. Keep reading through the end of the stream to receive any remaining results. If you manage the WebSocket yourself, send frames and read results in separate tasks.
+
 For async applications use `async with AsyncRespan() as client`. Await ordinary
 requests. Use `async for` directly on a streaming call or on `client.watch(...)`.
 Low-level WebSocket connections are available via `await client.streams.connect(...)`

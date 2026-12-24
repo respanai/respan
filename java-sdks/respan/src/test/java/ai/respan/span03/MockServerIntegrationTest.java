@@ -135,6 +135,34 @@ class MockServerIntegrationTest {
     }
 
     @Test
+    @Timeout(8)
+    void watchStopsOnHandlerReturnOrFailure() throws IOException {
+        try (var client = new SpanClient("test-key", baseUrl)) {
+            var images = java.util.Collections.nCopies(32, new byte[]{-1, -40, -1});
+            var rows = new ArrayList<Protocol.FrameResult>();
+            client.watch(images, "Here?", row -> { rows.add(row); return false; });
+            assertEquals(1, rows.size());
+            var failure = new IllegalStateException("handler failed");
+            assertEquals(failure, assertThrows(IllegalStateException.class, () ->
+                    client.watch(images, "Here?", row -> { throw failure; })));
+        }
+    }
+
+    @Test
+    @Timeout(8)
+    void imageWatchSendsAllFramesBeforeSparseOrSilentDrain() throws IOException {
+        try (var client = new SpanClient("test-key", baseUrl)) {
+            var images = java.util.Collections.nCopies(3, new byte[]{-1, -40, -1});
+            var rows = new ArrayList<Protocol.FrameResult>();
+            client.watch(images, "sparse-watch", rows::add);
+            assertEquals(1, rows.size());
+            assertEquals(2L, rows.get(0).clientSeq());
+            client.watch(images, "silent-watch", rows::add);
+            assertEquals(1, rows.size());
+        }
+    }
+
+    @Test
     @org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable(named = "RESPAN_WATCH_VIDEO", matches = ".+")
     void watchVideo() throws Exception {
         try (var client = new SpanClient("test-key", baseUrl)) {

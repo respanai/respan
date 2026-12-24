@@ -1,0 +1,4 @@
+{
+  "summary": "Keep sending Span-03 frames independently of model decisions and drain results at EOF.",
+  "packages": {"respan-ai": "patch", "@respan/respan": "patch"}
+}

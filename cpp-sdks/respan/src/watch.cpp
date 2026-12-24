@@ -5,6 +5,7 @@
 
 #include <curl/curl.h>
 #include <ixwebsocket/IXWebSocket.h>
+#include <atomic>
 #include <chrono>
 #include <cctype>
 #include <condition_variable>
@@ -91,26 +92,6 @@ public:
         return true;
     }
 };
-
-bool send_image(LiveStream& stream, const std::vector<uint8_t>& bytes, const Handler& handler) {
-    require(!bytes.empty() && bytes.size() <= limit &&
-            image({reinterpret_cast<const char*>(bytes.data()), bytes.size()}), "invalid image");
-    auto before = stream.dropped_frames();
-    require(stream.send_image(bytes).has_value(), "image not accepted");
-    auto deadline = std::chrono::steady_clock::now() + 30s;
-    for (;;) {
-        std::optional<FrameResult> result;
-        try {
-            result = stream.receive_result(250);
-        } catch (const SpanError& e) {
-            if (e.code() != ErrorCode::Timeout || std::chrono::steady_clock::now() >= deadline) throw;
-            require(before == stream.dropped_frames(), "image dropped");
-            continue;
-        }
-        require(result.has_value(), "missing image result");
-        return handler(*result);
-    }
-}
 
 // Keep callbacks synchronous. Exceptions and early returns must not cross the C ABI.
 class Request {
@@ -579,6 +560,58 @@ std::string question_or_config(const std::string& value) {
 
 } // namespace
 
+// Start the reader before writing frames and keep it active while close()
+// sends end and drains any final decisions. Only the reader calls the handler.
+class LiveStream::WatchFrames {
+    LiveStream stream;
+    std::atomic<bool> stopped{false};
+    std::exception_ptr failure;
+    std::thread receiver;
+public:
+    WatchFrames(LiveStream channel, const Handler& handler)
+        : stream(std::move(channel)), receiver([this, &handler] {
+            try {
+                while (auto result = stream.receive_result(-1)) {
+                    if (stopped || !handler(*result)) break;
+                }
+            } catch (...) {
+                failure = std::current_exception();
+            }
+            stopped = true;
+        }) {}
+
+    ~WatchFrames() {
+        if (!receiver.joinable()) return;
+        stopped = true;
+        stream.close();
+        receiver.join();
+    }
+
+    bool done() const { return stopped; }
+
+    bool send_image(const std::vector<uint8_t>& bytes) {
+        if (!stream.await_watch_capacity([this] { return done(); })) return false;
+        require(!bytes.empty() && bytes.size() <= limit &&
+                image({reinterpret_cast<const char*>(bytes.data()), bytes.size()}), "invalid image");
+        require(stream.dropped_frames().empty(), "image dropped");
+        require(stream.send_image(bytes).has_value(), "image not accepted");
+        return !done();
+    }
+
+    bool send_vp9(const std::vector<uint8_t>& bytes, std::optional<uint64_t> pts) {
+        if (!stream.await_watch_capacity([this] { return done(); })) return false;
+        stream.send_vp9(bytes, pts);
+        return !done();
+    }
+
+    void finish() {
+        stream.close();
+        receiver.join();
+        if (failure) std::rethrow_exception(failure);
+        require(stream.dropped_frames().empty(), "image dropped");
+    }
+};
+
 void SpanClient::watch_images(const ImageSource& next, const Question& question, const Handler& handler) const {
     watch_images(next, std::vector<Question>{question}, handler);
 }
@@ -594,11 +627,9 @@ void SpanClient::watch_images(const ImageSource& next, const std::string& value,
     validate_config(cfg);
     auto image = next();
     if (!image) return;
-    auto stream = connect(cfg);
-    do {
-        if (!send_image(stream, *image, handler)) return;
-        image = next();
-    } while (image);
+    LiveStream::WatchFrames frames(connect(cfg), handler);
+    while (image && frames.send_image(*image)) image = next();
+    frames.finish();
 }
 
 void SpanClient::watch(const std::string& input, const Question& question,
@@ -623,17 +654,14 @@ void SpanClient::watch(const std::string& input, const std::string& value,
         Vp9SourceOptions options;
         options.res = cfg.value("res", options.res);
         Vp9Source source(input, options);
-        auto stream = connect(config_json);
+        LiveStream::WatchFrames frames(connect(config_json), handler);
         uint64_t pts = 0;
-        while (auto frame = source.next_frame()) {
-            if (live) stream.send_vp9(*frame);
-            else stream.send_vp9(*frame, pts);
-            auto result = stream.receive_result(30000);
-            require(result.has_value(), "missing VP9 result");
-            if (!handler(*result)) return;
+        while (!frames.done()) {
+            auto frame = source.next_frame();
+            if (!frame || !frames.send_vp9(*frame, live ? std::nullopt : std::optional<uint64_t>{pts})) break;
             pts += 200;
         }
-        return;
+        return frames.finish();
     }
     if (live) {
         auto source = Vp9Source::copy(input);
@@ -653,7 +681,7 @@ void SpanClient::watch(const std::string& input, const std::string& value,
     File file(nullptr, std::fclose);
     uint64_t length = 0;
     if (input.rfind("http://", 0) == 0 || input.rfind("https://", 0) == 0) {
-        std::optional<LiveStream> stream;
+        std::optional<LiveStream::WatchFrames> stream;
         MjpegReader mjpeg;
         bool stopped = false, sent = false;
         std::string manifest, packets;
@@ -665,7 +693,7 @@ void SpanClient::watch(const std::string& input, const std::string& value,
             packets.erase(0, count);
             return !stopped;
         };
-        Request([&] { return ts && ts->done(); }).run(input, {}, "GET", [&](std::string_view data, std::string_view mime) {
+        Request([&] { return (ts && ts->done()) || (stream && stream->done()); }).run(input, {}, "GET", [&](std::string_view data, std::string_view mime) {
             if (mime.find("mpegurl") != std::string::npos || input.substr(0,input.find('?')).find(".m3u8") != std::string::npos) {
                 require(manifest.size() + data.size() <= (1 << 20), "oversized HLS playlist");
                 manifest.append(data);
@@ -676,10 +704,10 @@ void SpanClient::watch(const std::string& input, const std::string& value,
                     if (!send_packets(188 * 64)) return false;
             } else if (mime.find("multipart/x-mixed-replace") != std::string::npos ||
                        mime.find("video/x-motion-jpeg") != std::string::npos) {
-                if (!stream) stream.emplace(connect(config_json));
+                if (!stream) stream.emplace(connect(config_json), handler);
                 return mjpeg.feed(data, [&](const auto& frame) {
                     sent = true;
-                    stopped = !send_image(*stream, frame, handler);
+                    stopped = !stream->send_image(frame);
                     return !stopped;
                 });
             } else {
@@ -695,8 +723,8 @@ void SpanClient::watch(const std::string& input, const std::string& value,
             return;
         }
         if (stream) {
-            require(stopped || (sent && !mjpeg.partial()), "truncated MJPEG");
-            return;
+            require(stopped || stream->done() || (sent && !mjpeg.partial()), "truncated MJPEG");
+            return stream->finish();
         }
         if (!manifest.empty()) return hls(*this, cfg, handler, input, manifest);
         require(file && !std::fflush(file.get()), "empty or unreadable HTTP source");
@@ -721,9 +749,9 @@ void SpanClient::watch(const std::string& input, const std::string& value,
         require(length <= limit, "oversized image");
         std::vector<uint8_t> bytes(length);
         require(fread(bytes.data(),1,length,file.get()) == length, "image read failed");
-        auto stream = connect(config_json);
-        send_image(stream, bytes, handler);
-        return;
+        LiveStream::WatchFrames frames(connect(config_json), handler);
+        frames.send_image(bytes);
+        return frames.finish();
     }
     Upload(base_url_, api_key_, handler).run(file.get(), length, cfg);
 }

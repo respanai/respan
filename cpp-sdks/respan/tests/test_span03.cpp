@@ -1306,7 +1306,7 @@ void test_shared_mock_server_scenarios() {
 
         bool sent = false;
         client.watch_images([&]() -> std::optional<std::vector<uint8_t>> {
-            OW_CHECK(!sent);
+            if (sent) return std::nullopt;
             sent = true;
             return std::vector<uint8_t>{0xff, 0xd8, 0xff};
         }, Question::yes_no("Here?"), first);
@@ -1364,12 +1364,43 @@ void test_shared_mock_server_scenarios() {
         });
         OW_CHECK(count == expected);
     }
+    for (bool fail : {false, true}) {
+        size_t sent = 0, received = 0;
+        bool failed = false;
+        try {
+            client.watch_images([&]() -> std::optional<std::vector<uint8_t>> {
+                if (sent++ == 32) return std::nullopt;
+                return std::vector<uint8_t>{0xff, 0xd8, 0xff};
+            }, "Here?", [&](const auto&) {
+                ++received;
+                if (fail) throw std::logic_error("handler failed");
+                return false;
+            });
+        } catch (const std::logic_error& error) {
+            OW_CHECK(std::string(error.what()) == "handler failed");
+            failed = true;
+        }
+        OW_CHECK(received == 1 && failed == fail);
+    }
+    for (const std::string mode : {"sparse-watch", "silent-watch"}) {
+        size_t sent = 0, received = 0;
+        client.watch_images([&]() -> std::optional<std::vector<uint8_t>> {
+            if (sent == 3) return std::nullopt;
+            ++sent;
+            return std::vector<uint8_t>{0xff, 0xd8, 0xff};
+        }, mode, [&](const auto& row) {
+            OW_CHECK(row.client_seq == 2);
+            ++received;
+            return true;
+        });
+        OW_CHECK(sent == 3);
+        OW_CHECK(received == (mode == "sparse-watch" ? 1u : 0u));
+    }
     {
         const std::vector<std::string> signatures = {"\xff\xd8\xff", "\x89PNG\r\n\x1a\n",
             "RIFF0000WEBP", "GIF89a", "BM", std::string("II*\0",4), "0000ftypavif", "0000ftypheic", "0000ftypmif1"};
         size_t sent = 0, received = 0;
         client.watch_images([&]() -> std::optional<std::vector<uint8_t>> {
-            OW_CHECK(sent == received);
             if (sent == signatures.size()) return std::nullopt;
             const auto& bytes = signatures[sent++];
             return std::vector<uint8_t>(bytes.begin(), bytes.end());

@@ -20,6 +20,7 @@ jobs:
   discover:
     runs-on: ubuntu-latest
     outputs:
+      native: ${{ steps.native.outputs.value }}
       base_ref: ${{ steps.refs.outputs.base_ref }}
       head_ref: ${{ steps.refs.outputs.head_ref }}
       javascript_matrix: ${{ steps.javascript_matrix.outputs.value }}
@@ -66,6 +67,15 @@ jobs:
 
           echo "base_ref=${BASE_REF}" >> "$GITHUB_OUTPUT"
           echo "head_ref=${HEAD_REF}" >> "$GITHUB_OUTPUT"
+
+      - id: native
+        name: Plan native SDK packages
+        env:
+          BASE_REF: ${{ steps.refs.outputs.base_ref }}
+          HEAD_REF: ${{ steps.refs.outputs.head_ref }}
+        run: |
+          plan=$(python3 scripts/native_release.py plan "$BASE_REF" "$HEAD_REF" --preview)
+          echo "value=$plan" >> "$GITHUB_OUTPUT"
 
       - name: Validate release intents
         env:
@@ -510,3 +520,36 @@ jobs:
 
       - name: Run claude-tracing-plugin tests
         run: node --test claude-tracing-plugin/tests/*.test.mjs
+
+  native:
+    needs: discover
+    if: needs.discover.outputs.native != '[]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.discover.outputs.native) }}
+    env:
+      SDK: ${{ matrix.sdk }}
+      VERSION: ${{ matrix.version }}
+      RELEASE_SHA: ${{ needs.discover.outputs.head_ref }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+      - name: Install C++ development libraries
+        if: matrix.sdk == 'cpp'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends libcurl4-openssl-dev libssl-dev
+      - name: Select Java 17
+        if: matrix.sdk == 'java'
+        run: |
+          echo "JAVA_HOME=$JAVA_HOME_17_X64" >> "$GITHUB_ENV"
+          echo "$JAVA_HOME_17_X64/bin" >> "$GITHUB_PATH"
+      - name: Test and package without publishing
+        run: bash scripts/native_build.sh "$SDK" "$VERSION"

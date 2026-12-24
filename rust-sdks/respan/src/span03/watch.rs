@@ -100,7 +100,7 @@ impl SpanClient {
         input: &str,
         config: impl Into<StreamConfig>,
         options: WatchOptions,
-        mut on_result: impl FnMut(FrameResult) -> bool,
+        on_result: impl FnMut(FrameResult) -> bool,
     ) -> Result<()> {
         if !options.encode_locally {
             return self.watch(input, config, on_result).await;
@@ -123,28 +123,20 @@ impl SpanClient {
         .await
         .map_err(|e| transport(&format!("VP9 capture failed: {e}")))?;
         let stream = self.connect(config, Default::default()).await?;
-        let outcome = async {
+        let send = async {
             let mut t = 0;
             while let Some(frame) = source.next_frame().await.map_err(io_err)? {
+                stream.watch_capacity().await?;
                 if live {
                     stream.send_vp9(frame)?;
                 } else {
                     stream.send_vp9_at(frame, t)?;
                     t += 200;
                 }
-                let result = stream
-                    .receive_result(Some(Duration::from_secs(30)))
-                    .await?
-                    .ok_or_else(|| transport("missing VP9 result"))?;
-                if !on_result(result) {
-                    break;
-                }
             }
             Ok(())
-        }
-        .await;
-        drop(source);
-        outcome.and(stream.close().await)
+        };
+        stream.drive_watch(send, on_result).await
     }
 
     /// Read a local image/video, HTTP(S) source or RTSP camera without a local
@@ -315,7 +307,7 @@ impl SpanClient {
         self.images(images, config, on_result).await
     }
 
-    /// Consume encoded images lazily with one outstanding result at a time.
+    /// Forward images independently of model results, with bounded read-ahead.
     pub async fn watch_images(
         &self,
         images: impl IntoIterator<Item = Vec<u8>>,
@@ -333,37 +325,75 @@ impl SpanClient {
         &self,
         images: impl futures_util::Stream<Item = Result<Vec<u8>>>,
         config: StreamConfig,
-        mut cb: impl FnMut(FrameResult) -> bool,
+        cb: impl FnMut(FrameResult) -> bool,
     ) -> Result<()> {
         config.validate()?;
         futures_util::pin_mut!(images);
-        let mut stream: Option<LiveStream> = None;
-        let outcome = async {
+        let Some(first) = images.try_next().await? else {
+            return Ok(());
+        };
+        validate_image(&first)?;
+        let stream = self.connect(config, Default::default()).await?;
+        let send = async {
+            stream.send_image(first)?;
             while let Some(data) = images.try_next().await? {
-                if data.len() > MAX_IMAGE || !image(&data) {
-                    return Err(invalid("unsupported or oversized image"));
-                }
-                if stream.is_none() {
-                    stream = Some(self.connect(config.clone(), Default::default()).await?)
-                }
-                let s = stream.as_ref().unwrap();
-                s.send_image(data)?;
-                let result = s
-                    .receive_result(Some(Duration::from_secs(30)))
-                    .await?
-                    .ok_or_else(|| transport("missing image result"))?;
+                validate_image(&data)?;
+                stream.watch_capacity().await?;
+                stream.send_image(data)?;
+            }
+            Ok(())
+        };
+        stream.drive_watch(send, cb).await
+    }
+}
+
+fn validate_image(data: &[u8]) -> Result<()> {
+    if data.len() > MAX_IMAGE || !image(data) {
+        return Err(invalid("unsupported or oversized image"));
+    }
+    Ok(())
+}
+
+impl LiveStream {
+    // This watch owns the sole sender. Wait until fewer than eight commands
+    // are queued, then release the permits for send_image or send_vp9.
+    async fn watch_capacity(&self) -> Result<()> {
+        const WINDOW: usize = 8;
+        let _capacity = self
+            .cmd_tx
+            .reserve_many(MAX_OUTBOUND_QUEUE - WINDOW + 1)
+            .await
+            .map_err(|_| self.last_error().unwrap_or(SpanError::Closed))?;
+        Ok(())
+    }
+
+    async fn drive_watch(
+        &self,
+        send: impl std::future::Future<Output = Result<()>>,
+        mut cb: impl FnMut(FrameResult) -> bool,
+    ) -> Result<()> {
+        let receive = async {
+            while let Some(result) = self.receive_result(None).await? {
                 if !cb(result) {
                     break;
                 }
             }
             Ok(())
-        }
-        .await;
-        if let Some(s) = stream {
-            outcome.and(s.close().await)
-        } else {
-            outcome
-        }
+        };
+        tokio::pin!(receive);
+        // A callback stop or receive error cancels even a pending source read.
+        // At EOF close flushes queued frames while results continue to drain.
+        let outcome = tokio::select! {
+            received = &mut receive => received,
+            sent = send => match sent {
+                Ok(()) => {
+                    let (closed, received) = tokio::join!(self.close(), receive);
+                    return received.and(closed);
+                }
+                Err(err) => Err(err),
+            }
+        };
+        outcome.and(self.close().await)
     }
 }
 

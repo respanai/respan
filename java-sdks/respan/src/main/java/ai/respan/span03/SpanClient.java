@@ -191,7 +191,7 @@ public final class SpanClient implements AutoCloseable {
         watch(images, Protocol.StreamConfig.of(questions), onResult);
     }
 
-    /** Send one image at a time, stopping when the handler returns false. */
+    /** Read images independently of results. The receiver calls the handler serially on a separate thread. */
     public void watch(Iterable<byte[]> images, Protocol.StreamConfig config,
                       Predicate<Protocol.FrameResult> onResult) throws IOException {
         new Watch(this, http, config, onResult).images(images);
