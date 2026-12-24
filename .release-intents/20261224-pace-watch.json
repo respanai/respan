@@ -1,0 +1,4 @@
+{
+  "summary": "Pace locally encoded Span-03 files without blocking on decisions so pending answers fit the end-of-stream drain.",
+  "packages": {"respan-ai": "patch", "@respan/respan": "patch"}
+}

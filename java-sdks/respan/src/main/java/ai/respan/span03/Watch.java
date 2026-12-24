@@ -357,10 +357,21 @@ final class Watch {
         try (var worker = new Vp9Source(source, Vp9Source.Backend.AUTO, 5, config.res(), 10)) {
             pump(worker::close, frames -> {
                 long ms = 0;
+                long nextSend = System.nanoTime();
                 for (byte[] bytes; !frames.stopped && (bytes = worker.nextFrame()) != null;) {
                     if (!frames.ready()) return;
                     if (live) frames.stream.sendVp9(bytes);
-                    else frames.stream.sendVp9(bytes, ms);
+                    else {
+                        try {
+                            java.util.concurrent.TimeUnit.NANOSECONDS.sleep(nextSend - System.nanoTime());
+                        } catch (InterruptedException e) {
+                            Thread.currentThread().interrupt();
+                            throw new java.io.InterruptedIOException("VP9 playback interrupted");
+                        }
+                        if (frames.stopped) return;
+                        nextSend = System.nanoTime() + 200_000_000L;
+                        frames.stream.sendVp9(bytes, ms);
+                    }
                     ms += 200;
                 }
             });

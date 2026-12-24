@@ -245,8 +245,11 @@ async def test_watch_independent_delivery(mock_server_url: str, mode: str, local
     async with Span(api_key="test", base_url=mock_server_url) as client:
         with patch("respan.span03._watch.Vp9Source.frames", return_value=video()):
             async with asyncio.timeout(5):
+                started = asyncio.get_running_loop().time()
                 rows = client.watch("clip.mp4" if local else images, mode, encode_locally=local)
                 assert [row.seq async for row in rows] == ([0] if mode == "sparse-watch" else [])
+                if local:
+                    assert asyncio.get_running_loop().time() - started >= 0.38
 
 
 @pytest.mark.asyncio

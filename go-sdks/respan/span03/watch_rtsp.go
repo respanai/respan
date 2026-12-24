@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os/exec"
 	"strings"
+	"time"
 )
 
 // WatchOptions controls where a source is encoded.
@@ -37,11 +38,20 @@ func (c *Client) WatchWithOptions(ctx context.Context, input string, questions a
 		return err
 	}
 	defer source.Close()
+	var nextSend time.Time
 	return c.watchFrames(ctx, cfg, source.Next, func(stream *Stream, frame []byte, i uint64) error {
 		var err error
 		if live {
 			_, err = stream.SendVP9(frame)
 		} else {
+			if wait := time.Until(nextSend); wait > 0 {
+				select {
+				case <-sourceCtx.Done():
+					return sourceCtx.Err()
+				case <-time.After(wait):
+				}
+			}
+			nextSend = time.Now().Add(200 * time.Millisecond)
 			_, err = stream.SendVP9At(frame, i*200)
 		}
 		return err

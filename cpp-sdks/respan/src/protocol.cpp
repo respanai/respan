@@ -537,6 +537,8 @@ nlohmann::json detail::parse_config(const std::string& raw) {
     try {
         auto config = nlohmann::json::parse(raw);
         validate_fields(config);
+        if (!config.contains("model")) config["model"] = DEFAULT_MODEL;
+        if (!config.contains("res")) config["res"] = 640;
         config.erase("fps");
         return config;
     } catch (const nlohmann::json::exception& e) {
