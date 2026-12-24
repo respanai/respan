@@ -226,12 +226,18 @@ async def _send(
             nonlocal exhausted
             frame: bytes | Unit | Path | None = first
             index = 0
+            clock = asyncio.get_running_loop().time
+            next_send = 0.0
             while frame is not None:
                 if not isinstance(frame, bytes):
                     raise bad("input changed format")
                 # Bound queued camera data by socket progress, even for fast files.
                 await stream._wait_for_capacity(limit=8)  # pyright: ignore[reportPrivateUsage]
                 if video_fps is not None:
+                    # File encoders can outrun inference and exhaust the final drain window.
+                    if not live:
+                        await asyncio.sleep(max(0.0, next_send - clock()))
+                        next_send = clock() + 1 / video_fps
                     await stream.send_vp9(frame, t_ms=None if live else index * 1000 // video_fps)
                 else:
                     if len(frame) > MAX_IMAGE:

@@ -656,9 +656,15 @@ void SpanClient::watch(const std::string& input, const std::string& value,
         Vp9Source source(input, options);
         LiveStream::WatchFrames frames(connect(config_json), handler);
         uint64_t pts = 0;
+        auto next_send = std::chrono::steady_clock::now();
         while (!frames.done()) {
             auto frame = source.next_frame();
-            if (!frame || !frames.send_vp9(*frame, live ? std::nullopt : std::optional<uint64_t>{pts})) break;
+            if (!frame) break;
+            if (!live) {
+                std::this_thread::sleep_until(next_send);
+                next_send = std::chrono::steady_clock::now() + 200ms;
+            }
+            if (!frames.send_vp9(*frame, live ? std::nullopt : std::optional<uint64_t>{pts})) break;
             pts += 200;
         }
         return frames.finish();

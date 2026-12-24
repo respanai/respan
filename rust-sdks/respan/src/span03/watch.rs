@@ -125,11 +125,14 @@ impl SpanClient {
         let stream = self.connect(config, Default::default()).await?;
         let send = async {
             let mut t = 0;
+            let mut next_send = tokio::time::Instant::now();
             while let Some(frame) = source.next_frame().await.map_err(io_err)? {
                 stream.watch_capacity().await?;
                 if live {
                     stream.send_vp9(frame)?;
                 } else {
+                    tokio::time::sleep_until(next_send).await;
+                    next_send = tokio::time::Instant::now() + std::time::Duration::from_millis(200);
                     stream.send_vp9_at(frame, t)?;
                     t += 200;
                 }

@@ -89,15 +89,19 @@ async function* sendFrames(
     );
     let sent = 0;
     let eof = false;
-    // Inputs and results are independent. Only transport capacity limits writes.
+    // Pace encoded files by media time, independently of model decisions.
     async function produce(bytes: Uint8Array) {
       let blockedSince: number | undefined;
+      let nextSend = 0;
       for (;;) {
         signal.throwIfAborted();
         try {
-          if (encodeLocally)
+          if (encodeLocally) {
+            const delay = nextSend - performance.now();
+            if (fileClock && delay > 0) await pause(delay, signal);
             stream.sendVp9(bytes, fileClock ? Math.floor((sent * 1000) / fps) : undefined);
-          else stream.sendImage(bytes);
+            if (fileClock) nextSend = performance.now() + 1000 / fps;
+          } else stream.sendImage(bytes);
         } catch (error) {
           if (!(error instanceof SpanError && error.code === "backpressure")) throw error;
           blockedSince ??= performance.now();

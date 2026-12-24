@@ -1252,6 +1252,8 @@ void test_watch_questions() {
         Question::boxes("People", true), Question::moment("Arrival").with_id("q3"), points
     }));
     const auto& qs = cfg.at("questions");
+    const auto minimal = respan::span03::detail::parse_config(json{{"questions", qs}}.dump());
+    OW_CHECK(minimal.at("model") == "span-03" && minimal.at("res") == 640);
     OW_CHECK(!points.id && qs[0]["id"] == "q2" && qs[1]["id"] == "q1" && qs[2]["id"] == "q4");
     OW_CHECK(qs[3]["id"] == "q5" && qs[4]["id"] == "q3" && qs[5]["id"] == "q6");
     OW_CHECK(qs[0]["type"]["points"]["heatmap"] == false && qs[1]["type"]["boxes"]["heatmap"] == false);
