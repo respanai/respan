@@ -1,6 +1,6 @@
 [package]
 name = "respanai"
-version = "0.1.0-alpha.1"
+version = "0.1.0-alpha.2"
 edition = "2021"
 description = "Respan Gateway and Span-03 streaming client"
 license = "Apache-2.0"
