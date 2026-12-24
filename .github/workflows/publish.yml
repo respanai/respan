@@ -10,6 +10,10 @@ on:
       - main
   workflow_dispatch:
     inputs:
+      native_only:
+        description: Retry native SDKs without publishing Python or npm again
+        type: boolean
+        default: false
       base_ref:
         description: Optional git ref or SHA to compare from
         required: false
@@ -28,67 +32,79 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # crates.io rejects OIDC credentials minted on workflow_run. Dispatch
+  # the exact CI-tested commit on main without checking out or running code.
+  dispatch:
+    if: >-
+      github.event_name == 'workflow_run' &&
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.head_repository.full_name == github.repository &&
+      github.event.workflow_run.head_branch == 'main' &&
+      github.repository == 'respanai/respan'
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+    steps:
+      - name: Dispatch publishing for the tested main commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TESTED_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/actions/workflows/publish.yml/dispatches" \
+            -f ref=main -f "inputs[head_ref]=$TESTED_SHA"
+
   discover:
-    if: ${{ github.event_name == 'workflow_dispatch' || (github.event_name == 'workflow_run' && github.event.workflow_run.event == 'push' && github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_repository.full_name == github.repository && github.event.workflow_run.head_branch == 'main') }}
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     outputs:
       native: ${{ steps.native.outputs.value }}
       base_ref: ${{ steps.refs.outputs.base_ref }}
       head_ref: ${{ steps.refs.outputs.head_ref }}
       javascript_plan: ${{ steps.javascript_plan.outputs.value }}
-      javascript_count: ${{ steps.javascript_count.outputs.value }}
+      javascript_count: ${{ inputs.native_only && '0' || steps.javascript_count.outputs.value }}
       javascript_versions: ${{ steps.javascript_versions.outputs.value }}
       python_matrix: ${{ steps.python_matrix.outputs.value }}
-      python_count: ${{ steps.python_count.outputs.value }}
+      python_count: ${{ inputs.native_only && '0' || steps.python_count.outputs.value }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
-          ref: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || inputs.head_ref || github.sha }}
+          ref: ${{ inputs.head_ref || github.sha }}
 
       - id: refs
         name: Resolve comparison refs
         env:
           DISPATCH_BASE_REF: ${{ inputs.base_ref }}
           DISPATCH_HEAD_REF: ${{ inputs.head_ref }}
-          WORKFLOW_RUN_HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
           DEFAULT_HEAD_SHA: ${{ github.sha }}
         run: |
-          if [ "${GITHUB_EVENT_NAME}" = "workflow_run" ]; then
-            HEAD_REF="${WORKFLOW_RUN_HEAD_SHA}"
-            BASE_REF="$(git rev-parse "${HEAD_REF}^")"
-          else
-            HEAD_REF="${DISPATCH_HEAD_REF}"
-            if [ -z "${HEAD_REF}" ]; then
-              HEAD_REF="${DEFAULT_HEAD_SHA}"
-            fi
-            git fetch --no-tags origin +refs/heads/main:refs/remotes/origin/main
-            HEAD_SHA="$(git rev-parse --verify HEAD^{commit})"
-            if ! git merge-base --is-ancestor "${HEAD_SHA}" refs/remotes/origin/main; then
-              echo "Refusing to publish: ref '${HEAD_REF}' (${HEAD_SHA}) is not an ancestor of origin/main." >&2
+          HEAD_REF="${DISPATCH_HEAD_REF}"
+          if [ -z "${HEAD_REF}" ]; then
+            HEAD_REF="${DEFAULT_HEAD_SHA}"
+          fi
+          git fetch --no-tags origin +refs/heads/main:refs/remotes/origin/main
+          HEAD_SHA="$(git rev-parse --verify HEAD^{commit})"
+          if ! git merge-base --is-ancestor "${HEAD_SHA}" refs/remotes/origin/main; then
+            echo "Refusing to publish: ref '${HEAD_REF}' (${HEAD_SHA}) is not an ancestor of origin/main." >&2
+            exit 1
+          fi
+          HEAD_REF="${HEAD_SHA}"
+
+          if [ -n "${DISPATCH_BASE_REF}" ] && [ "${DISPATCH_BASE_REF}" != "0000000000000000000000000000000000000000" ]; then
+            case "${DISPATCH_BASE_REF}" in
+              -*)
+                echo "Refusing to publish: base_ref '${DISPATCH_BASE_REF}' must not start with '-'." >&2
+                exit 1
+                ;;
+            esac
+            BASE_SHA="$(git rev-parse --verify "${DISPATCH_BASE_REF}^{commit}")"
+            if ! git merge-base --is-ancestor "${BASE_SHA}" refs/remotes/origin/main; then
+              echo "Refusing to publish: base_ref '${DISPATCH_BASE_REF}' (${BASE_SHA}) is not an ancestor of origin/main." >&2
               exit 1
             fi
-            HEAD_REF="${HEAD_SHA}"
-
-            if [ -n "${DISPATCH_BASE_REF}" ] && [ "${DISPATCH_BASE_REF}" != "0000000000000000000000000000000000000000" ]; then
-              case "${DISPATCH_BASE_REF}" in
-                -*)
-                  echo "Refusing to publish: base_ref '${DISPATCH_BASE_REF}' must not start with '-'." >&2
-                  exit 1
-                  ;;
-              esac
-              BASE_SHA="$(git rev-parse --verify "${DISPATCH_BASE_REF}^{commit}")"
-              if ! git merge-base --is-ancestor "${BASE_SHA}" refs/remotes/origin/main; then
-                echo "Refusing to publish: base_ref '${DISPATCH_BASE_REF}' (${BASE_SHA}) is not an ancestor of origin/main." >&2
-                exit 1
-              fi
-              BASE_REF="${BASE_SHA}"
-            else
-              BASE_REF="$(git rev-parse "${HEAD_REF}^")"
-            fi
-          fi
-
-          if [ -z "${BASE_REF}" ] || [ "${BASE_REF}" = "0000000000000000000000000000000000000000" ]; then
+            BASE_REF="${BASE_SHA}"
+          else
             BASE_REF="$(git rev-parse "${HEAD_REF}^")"
           fi
 
@@ -486,7 +502,7 @@ jobs:
 
   native:
     needs: discover
-    if: needs.discover.outputs.native != '[]' && github.ref == 'refs/heads/main' && github.repository == 'respanai/respan'
+    if: needs.discover.result == 'success' && needs.discover.outputs.native != '[]' && github.ref == 'refs/heads/main' && github.repository == 'respanai/respan'
     runs-on: ubuntu-latest
     timeout-minutes: 50
     strategy:
@@ -558,6 +574,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: main
+          fetch-depth: 0
 
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
@@ -583,16 +600,9 @@ jobs:
         run: |
           python3 scripts/release_intents.py set-versions --file .release-sync/versions.json
 
-      - name: Sync verified native versions
+      - name: Sync published native versions, including prior successful matrix jobs
         if: needs.native.result == 'success'
-        env:
-          NATIVE_PLAN: ${{ needs.discover.outputs.native }}
-        run: |
-          python3 - <<'PY'
-          import json, os, subprocess
-          for row in json.loads(os.environ["NATIVE_PLAN"]):
-              subprocess.run(["python3", "scripts/native_release.py", "stamp", row["sdk"], row["version"]], check=True)
-          PY
+        run: python3 scripts/native_release.py sync
 
       - name: Commit synced versions
         run: |
