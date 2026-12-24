@@ -34,7 +34,7 @@ if(NOT TARGET ixwebsocket::ixwebsocket)
   set(USE_ZLIB OFF)
   FetchContent_MakeAvailable(ixwebsocket)
 endif()
-set(RESPAN_SDK_VERSION "0.1.0-alpha.2")
+set(RESPAN_SDK_VERSION "0.1.0-alpha.3")
 configure_file(include/respan/span03/version.hpp.in generated/respan/span03/version.hpp @ONLY)
 add_library(respan respan.cpp
   src/vp9.cpp src/replay_buffer.cpp src/engine.cpp src/client.cpp

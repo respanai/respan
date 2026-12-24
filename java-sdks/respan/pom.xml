@@ -2,7 +2,7 @@
   <modelVersion>4.0.0</modelVersion>
   <groupId>ai.respan</groupId>
   <artifactId>respan</artifactId>
-  <version>0.1.0-alpha.2</version>
+  <version>0.1.0-alpha.3</version>
   <name>Respan Java SDK</name>
   <description>Java 17 client for Respan Gateway and Span-03.</description>
   <url>https://github.com/respanai/respan/tree/main/java-sdks/respan</url>
