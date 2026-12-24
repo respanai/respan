@@ -537,6 +537,7 @@ struct LiveStream::Impl {
                 if (owner.force_stop) throw SpanError(ErrorCode::Transport, "stream drain timed out");
                 const bool sent = owner.outbound.write_one(std::move(lock),
                     [this](auto&& cmd) { return write_frame(std::move(cmd)); });
+                owner.loop_cv.notify_all();
                 if (!sent && !write_failed()) return false;
             }
             return true;
@@ -629,6 +630,7 @@ struct LiveStream::Impl {
             inbox.clear();
             worker_done = true;
         }
+        loop_cv.notify_all();
         done_cv.notify_all();
     }
 
@@ -706,6 +708,16 @@ LiveStream::~LiveStream() = default;
 LiveStream::Impl& LiveStream::require_impl() const {
     if (!impl_) throw SpanError(ErrorCode::Closed, "stream is closed");
     return *impl_;
+}
+
+// Watch has a single producer. Bound its read-ahead by socket writes,
+// independent of whether the model produces any decisions.
+bool LiveStream::await_watch_capacity(const std::function<bool()>& stopped) {
+    auto& impl = require_impl();
+    std::unique_lock lock(impl.loop_mu);
+    while (!impl.worker_done && !stopped() && impl.outbound.write_budget() >= 8)
+        impl.loop_cv.wait_for(lock, std::chrono::milliseconds(100));
+    return !impl.worker_done && !stopped();
 }
 
 std::string LiveStream::stream_id() const {

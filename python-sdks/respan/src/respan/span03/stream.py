@@ -218,10 +218,10 @@ class Stream:
             return True
         return (time.monotonic() - self._last_paced) >= (1.0 / self._max_fps) - 1e-6
 
-    async def _wait_for_capacity(self) -> None:
+    async def _wait_for_capacity(self, limit: int = MAX_OUTBOUND_QUEUE) -> None:
         # No await between taking a slot, assigning a sequence and enqueueing.
         self._require_sendable()
-        while self._cmd_queue.full():
+        while self._cmd_queue.full() or self._cmd_queue.qsize() >= limit:
             self._send_ready.clear()
             await self._send_ready.wait()
             self._require_sendable()

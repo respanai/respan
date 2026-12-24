@@ -14,7 +14,6 @@ import (
 	"os"
 	"strconv"
 	"strings"
-	"time"
 )
 
 const (
@@ -61,13 +60,13 @@ func (c *Client) Watch(ctx context.Context, input string, questions any, onResul
 				return fmt.Errorf("%w: missing MJPEG boundary", ErrProtocol)
 			}
 			parts := multipart.NewReader(body, strings.TrimPrefix(params["boundary"], "--"))
-			return c.WatchImages(ctx, func() ([]byte, error) {
+			return c.watchImages(ctx, func() ([]byte, error) {
 				part, err := parts.NextPart()
 				if err != nil {
 					return nil, err
 				}
 				return readLimited(part, maxImage)
-			}, cfg, onResult)
+			}, cfg, onResult, func() { _ = body.Close() })
 		}
 	} else {
 		if strings.Contains(input, "://") {
@@ -260,9 +259,13 @@ func isImage(data []byte) bool {
 }
 
 // WatchImages reads one encoded image at a time until next returns io.EOF.
-// It requests the next image only after delivery of the current result.
+// next and onResult run concurrently. A blocking next must observe ctx.
 // Questions accept the same forms as Watch.
-func (c *Client) WatchImages(ctx context.Context, next func() ([]byte, error), questions any, onResult func(*FrameResult) error) (err error) {
+func (c *Client) WatchImages(ctx context.Context, next func() ([]byte, error), questions any, onResult func(*FrameResult) error) error {
+	return c.watchImages(ctx, next, questions, onResult, nil)
+}
+
+func (c *Client) watchImages(ctx context.Context, next func() ([]byte, error), questions any, onResult func(*FrameResult) error, interrupt func()) error {
 	if next == nil || onResult == nil {
 		return fmt.Errorf("%w: missing callback", ErrInvalidConfig)
 	}
@@ -270,47 +273,113 @@ func (c *Client) WatchImages(ctx context.Context, next func() ([]byte, error), q
 	if err != nil {
 		return err
 	}
-	var stream *Stream
-	defer func() {
-		if stream != nil {
-			if e := stream.Close(context.WithoutCancel(ctx)); err == nil {
-				err = e
+	read := func() ([]byte, error) {
+		img, err := next()
+		if err == nil && (len(img) > maxImage || !isImage(img)) {
+			return nil, fmt.Errorf("%w: unsupported or oversized image", ErrInvalidConfig)
+		}
+		return img, err
+	}
+	return c.watchFrames(ctx, cfg, read, func(s *Stream, frame []byte, _ uint64) error {
+		_, err := s.SendImage(frame)
+		return err
+	}, onResult, interrupt)
+}
+
+// Keep the source on the caller's goroutine. On EOF, Close flushes the
+// outbound queue and sends end while the receiver drains any final results.
+func (c *Client) watchFrames(ctx context.Context, cfg StreamConfig, next func() ([]byte, error), send func(*Stream, []byte, uint64) error, cb func(*FrameResult) error, interrupt func()) (err error) {
+	if err = ctx.Err(); err != nil {
+		return err
+	}
+	frame, err := next()
+	if err == io.EOF {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	stream, err := c.Connect(ctx, cfg, nil)
+	if err != nil {
+		return err
+	}
+	readCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	received := make(chan error, 1)
+	go func() {
+		var result *FrameResult
+		var recvErr error
+		for {
+			result, recvErr = stream.ReceiveResult(readCtx)
+			if recvErr == io.EOF {
+				recvErr = nil
+				break
+			}
+			if recvErr != nil {
+				break
+			}
+			if recvErr = cb(result); recvErr != nil {
+				break
 			}
 		}
+		cancel()
+		if interrupt != nil {
+			interrupt()
+		}
+		received <- recvErr
 	}()
-	for {
-		if err := ctx.Err(); err != nil {
+	defer func() {
+		if err != nil {
+			cancel()
+		}
+		closeErr := stream.Close(ctx)
+		recvErr := <-received
+		if ctx.Err() != nil {
+			err = ctx.Err()
+		} else if recvErr != nil && (err == nil || recvErr != context.Canceled) {
+			err = recvErr
+		} else if err == nil {
+			err = closeErr
+		}
+	}()
+	for i := uint64(0); ; i++ {
+		if !stream.waitForWatchCapacity(readCtx) {
+			return nil
+		}
+		if err = send(stream, frame, i); err != nil {
 			return err
 		}
-		img, err := next()
-		if err == io.EOF {
+		if readCtx.Err() != nil {
+			return nil
+		}
+		frame, err = next()
+		if err == io.EOF || readCtx.Err() != nil {
 			return nil
 		}
 		if err != nil {
 			return err
 		}
-		if len(img) > maxImage || !isImage(img) {
-			return fmt.Errorf("%w: unsupported or oversized image", ErrInvalidConfig)
+	}
+}
+
+// Bound read-ahead for fast files by socket write progress, not model output.
+func (s *Stream) waitForWatchCapacity(ctx context.Context) bool {
+	for ctx.Err() == nil {
+		s.mu.Lock()
+		ready := len(s.outbound) < 8
+		s.mu.Unlock()
+		if ready {
+			return true
 		}
-		if stream == nil {
-			stream, err = c.Connect(ctx, cfg, nil)
-			if err != nil {
-				return err
-			}
-		}
-		if _, err = stream.SendImage(img); err != nil {
-			return err
-		}
-		readCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
-		result, err := stream.ReceiveResult(readCtx)
-		cancel()
-		if err != nil {
-			return err
-		}
-		if err = onResult(result); err != nil {
-			return err
+		select {
+		case <-ctx.Done():
+			return false
+		case <-s.workerDone:
+			return false
+		case <-s.writeProgress:
 		}
 	}
+	return false
 }
 
 func videoQuery(cfg StreamConfig) string {

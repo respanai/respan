@@ -102,29 +102,86 @@ final class Watch {
     void images(Iterable<byte[]> images) throws IOException {
         var it = images.iterator();
         if (!it.hasNext()) return;
-        try (var stream = client.connect(config)) {
+        pump(null, frames -> {
             do {
-                if (!send(stream, it.next())) return;
-            } while (it.hasNext());
+                if (!frames.sendImage(it.next())) return;
+            } while (!frames.stopped && it.hasNext());
+        });
+    }
+
+    @FunctionalInterface
+    private interface Producer {
+        void run(Frames frames) throws IOException;
+    }
+
+    // A decision need not follow every input. Only the outbound writer can
+    // apply backpressure; the receiver stays alive through the final drain.
+    private void pump(Closeable source, Producer producer) throws IOException {
+        try (var frames = new Frames(source)) {
+            try {
+                producer.run(frames);
+            } catch (IOException failure) {
+                // A receiver stopping a blocked camera can cause a read error.
+                if (source == null || !frames.stopped) throw failure;
+            }
         }
     }
 
-    private boolean send(SpanStream stream, byte[] bytes) throws IOException {
-        if (bytes.length > LIMIT || !image(bytes.length <= 12 ? bytes : Arrays.copyOf(bytes, 12)))
-            throw new IOException("invalid image");
-        var before = stream.droppedFrames();
-        if (stream.sendImage(bytes).isEmpty()) throw new IOException("image not accepted");
-        long deadline = System.nanoTime() + Duration.ofSeconds(30).toNanos();
-        while (true) {
-            Optional<Protocol.FrameResult> frame;
-            try {
-                frame = stream.receiveResult(250);
-            } catch (SpanException e) {
-                if (e.code() != SpanException.ErrorCode.TIMEOUT || System.nanoTime() >= deadline) throw e;
-                if (!before.equals(stream.droppedFrames())) throw new IOException("image dropped");
-                continue;
+    private final class Frames implements Closeable {
+        private final SpanStream stream = client.connect(config);
+        private final Thread receiver;
+        private volatile boolean stopped;
+        private Throwable failure;
+
+        Frames(Closeable source) {
+            receiver = new Thread(() -> {
+                try {
+                    for (;;) {
+                        var result = stream.receiveResult(-1);
+                        if (result.isEmpty() || !handler.test(result.get())) return;
+                    }
+                } catch (Throwable cause) {
+                    failure = cause;
+                } finally {
+                    stopped = true;
+                    if (source != null) {
+                        try { source.close(); }
+                        catch (IOException ignored) { /* Stop a pending camera read. */ }
+                    }
+                }
+            }, "respan-watch-results");
+            receiver.setDaemon(true);
+            receiver.start();
+        }
+
+        boolean sendImage(byte[] bytes) throws IOException {
+            if (bytes.length > LIMIT || !image(bytes.length <= 12 ? bytes : Arrays.copyOf(bytes, 12)))
+                throw new IOException("invalid image");
+            if (!ready()) return false;
+            if (stream.sendImage(bytes).isEmpty()) throw new IOException("image not accepted");
+            return true;
+        }
+
+        boolean ready() throws IOException {
+            if (stopped) return false;
+            stream.awaitWatchCapacity(() -> stopped);
+            if (!stream.droppedFrames().isEmpty()) throw new IOException("image dropped");
+            return !stopped;
+        }
+
+        @Override public void close() throws IOException {
+            stream.close();
+            boolean interrupted = false;
+            while (receiver.isAlive()) {
+                try { receiver.join(); }
+                catch (InterruptedException e) { interrupted = true; }
             }
-            return handler.test(frame.orElseThrow(() -> new EOFException("missing image result")));
+            if (interrupted) Thread.currentThread().interrupt();
+            if (failure instanceof RuntimeException e) throw e;
+            if (failure instanceof Error e) throw e;
+            if (failure != null) throw new IOException("watch receiver failed", failure);
+            if (interrupted) throw new InterruptedIOException("watch interrupted");
+            if (!stream.droppedFrames().isEmpty()) throw new IOException("image dropped");
         }
     }
 
@@ -153,7 +210,7 @@ final class Watch {
     }
 
     private void mjpeg(InputStream input) throws IOException {
-        try (var stream = client.connect(config)) {
+        pump(input, frames -> {
             ByteArrayOutputStream frame = new ByteArrayOutputStream();
             int previous = 0, count = 0;
             for (int b; (b = input.read()) != -1; previous = b) {
@@ -164,13 +221,13 @@ final class Watch {
                 frame.write(b);
                 if (frame.size() > LIMIT) throw new IOException("oversized MJPEG image");
                 if (previous == 255 && b == 217) {
-                    if (!send(stream, frame.toByteArray())) return;
+                    if (!frames.sendImage(frame.toByteArray())) return;
                     frame.reset();
                     ++count;
                 }
             }
             if (count == 0 || frame.size() != 0) throw new EOFException("truncated MJPEG");
-        }
+        });
     }
 
     private void file(Path path, boolean encodeLocally) throws IOException, InterruptedException {
@@ -279,10 +336,10 @@ final class Watch {
     private void camera(String source) throws IOException, InterruptedException {
         try (var worker = Vp9Source.copy(source)) {
             if (worker.codec().equals("MJPG")) {
-                try (var stream = client.connect(config)) {
-                    for (byte[] bytes; (bytes = worker.nextFrame()) != null;)
-                        if (!send(stream, bytes)) return;
-                }
+                pump(worker::close, frames -> {
+                    for (byte[] bytes; !frames.stopped && (bytes = worker.nextFrame()) != null;)
+                        if (!frames.sendImage(bytes)) return;
+                });
             } else {
                 try (var relay = new Relay(worker.codec().toLowerCase(Locale.ROOT))) {
                     int flags = 1;
@@ -297,16 +354,16 @@ final class Watch {
     }
 
     private void encode(String source, boolean live) throws IOException {
-        try (var worker = new Vp9Source(source, Vp9Source.Backend.AUTO, 5, config.res(), 10);
-             var stream = client.connect(config)) {
-            long ms = 0;
-            for (byte[] bytes; (bytes = worker.nextFrame()) != null;) {
-                if (live) stream.sendVp9(bytes);
-                else stream.sendVp9(bytes, ms);
-                if (!handler.test(stream.receiveResult(30_000).orElseThrow(() -> new EOFException("missing VP9 result"))))
-                    return;
-                ms += 200;
-            }
+        try (var worker = new Vp9Source(source, Vp9Source.Backend.AUTO, 5, config.res(), 10)) {
+            pump(worker::close, frames -> {
+                long ms = 0;
+                for (byte[] bytes; !frames.stopped && (bytes = worker.nextFrame()) != null;) {
+                    if (!frames.ready()) return;
+                    if (live) frames.stream.sendVp9(bytes);
+                    else frames.stream.sendVp9(bytes, ms);
+                    ms += 200;
+                }
+            });
         }
     }
 

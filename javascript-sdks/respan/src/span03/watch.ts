@@ -1,6 +1,5 @@
 import type { Span } from "./api.js";
 import { DEFAULT_MODEL, type StreamConfig, type FrameResult } from "./protocol.js";
-import type { Stream } from "./stream.js";
 import { SpanError } from "./error.js";
 import { resolveQuestions, type Questions } from "./questions.js";
 
@@ -8,6 +7,7 @@ import { prepareFilters } from "./filters.js";
 import { imageBytes, sniffImageType, type FrameData } from "./image.js";
 import {
   interruptible,
+  pause,
   bounded,
   maxImage,
   mjpeg,
@@ -56,73 +56,99 @@ async function* interruptibleFrames(source: AsyncIterable<FrameData>, signal: Ab
   }
 }
 
+type CaptureSettings = Settings & { controller: AbortController };
+
 async function* sendFrames(
   client: Span,
   frames: AsyncIterable<FrameData> | Iterable<FrameData>,
-  settings: Settings,
+  settings: CaptureSettings,
   fileClock = false,
 ) {
-  const { signal, questions, res, model, encodeLocally, fps } = settings;
-  let index = 0;
-  let stream: Stream | undefined;
-  const stop = () => {
-    void stream?.close().catch(() => {});
-  };
-  try {
+  const { signal, controller, questions, res, model, encodeLocally, fps } = settings;
+  async function* validated() {
     for await (const frame of frames) {
       signal.throwIfAborted();
       if (frame instanceof Blob && frame.size > maxImage)
         throw new SpanError("Image too large", "invalid_config");
-      const bytes = await imageBytes(frame);
+      const bytes = await interruptible(imageBytes(frame), signal);
       if (!encodeLocally) {
         if (bytes.length > maxImage) throw new SpanError("Image too large", "invalid_config");
         sniffImageType(bytes);
       }
-      signal.throwIfAborted();
-      if (!stream) {
-        stream = await interruptible(client.connect({ questions, res, model }), signal, (session) =>
-          session.close(),
-        );
-        signal.addEventListener("abort", stop, { once: true });
-      }
-      signal.throwIfAborted();
-      const seq = encodeLocally
-        ? stream.sendVp9(bytes, fileClock ? Math.floor((index++ * 1000) / fps) : undefined)
-        : stream.sendImage(bytes);
-      const deadline = performance.now() + 30000;
+      yield bytes;
+    }
+  }
+
+  const input = validated();
+  try {
+    const first = await input.next();
+    if (first.done) return;
+    signal.throwIfAborted();
+    const stream = await interruptible(client.connect({ questions, res, model }), signal, (session) =>
+      session.close(),
+    );
+    let sent = 0;
+    let eof = false;
+    // Inputs and results are independent. Only transport capacity limits writes.
+    async function produce(bytes: Uint8Array) {
+      let blockedSince: number | undefined;
       for (;;) {
+        signal.throwIfAborted();
         try {
-          const result = await stream.receive(500);
-          signal.throwIfAborted();
-          if (!result)
-            throw new SpanError("Stream ended before image result", "transport_error");
-          if (result.client_seq !== undefined && result.client_seq !== seq)
-            throw new SpanError("Unmatched image result", "fatal_protocol");
-          yield result;
-          break;
+          if (encodeLocally)
+            stream.sendVp9(bytes, fileClock ? Math.floor((sent * 1000) / fps) : undefined);
+          else stream.sendImage(bytes);
         } catch (error) {
-          signal.throwIfAborted();
-          if (
-            !(error instanceof SpanError && error.code === "timeout") ||
-            performance.now() >= deadline
-          )
-            throw error;
+          if (!(error instanceof SpanError && error.code === "backpressure")) throw error;
+          blockedSince ??= performance.now();
+          if (performance.now() - blockedSince >= 30000) throw error;
+          await pause(10, signal);
+          continue;
+        }
+        blockedSince = undefined;
+        // Synchronous iterables must let socket and cancellation callbacks run.
+        if (++sent % 32 === 0) await pause(0, signal);
+        const next = await input.next();
+        if (next.done) break;
+        bytes = next.value;
+      }
+      eof = true;
+    }
+
+    // Closing sends end and drains final results. The producer owns this even
+    // when the consumer is suspended at yield and the camera is cancelled.
+    const fail = (error: unknown) => controller.abort(error);
+    const sending = produce(first.value)
+      .catch(fail)
+      .finally(() => stream.close())
+      .catch(fail);
+    try {
+      for (;;) {
+        const result = await interruptible(stream.receive(), signal);
+        signal.throwIfAborted();
+        if (!result) {
+          if (!eof) throw new SpanError("Stream ended before source EOF", "transport_error");
           if (Object.values(stream.droppedFrames).some((n) => n > 0))
             throw new SpanError("Image dropped", "frame_dropped");
+          return;
         }
+        if (result.client_seq !== undefined && result.client_seq >= sent)
+          throw new SpanError("Unmatched image result", "fatal_protocol");
+        yield result;
       }
+    } finally {
+      controller.abort();
+      await sending;
     }
   } finally {
-    signal.removeEventListener("abort", stop);
-    await stream?.close();
+    await input.return(undefined);
   }
 }
 
 async function* forward(
   client: Span,
   packets: AsyncGenerator<Packet>,
-  controller: AbortController,
-  settings: Settings,
+  settings: CaptureSettings,
   gateway: Gateway,
 ) {
   try {
@@ -137,7 +163,7 @@ async function* forward(
       yield* sendFrames(client, frames(first.value), settings);
     } else yield* relay(client, gateway, settings, first.value, packets);
   } finally {
-    controller.abort();
+    settings.controller.abort();
     await packets.return(undefined);
   }
 }
@@ -169,7 +195,7 @@ export async function* watchVideo(
   const signal = options.signal
     ? AbortSignal.any([controller.signal, options.signal])
     : controller.signal;
-  const settings = { signal, questions, model, fps, res, encodeLocally };
+  const settings = { signal, controller, questions, model, fps, res, encodeLocally };
   try {
     if (encodeLocally) {
       const { encode } = await import("#respan-capture");
@@ -180,7 +206,7 @@ export async function* watchVideo(
     if (typeof source === "string") {
       if (/^rtsps?:\/\//i.test(source)) {
         const { rtsp } = await import("#respan-capture");
-        yield* forward(client, rtsp(source, signal), controller, settings, gateway);
+        yield* forward(client, rtsp(source, signal), settings, gateway);
         return;
       }
       if (/^https?:\/\//i.test(source)) {
@@ -189,9 +215,9 @@ export async function* watchVideo(
         if (/^multipart\/x-mixed-replace/i.test(type))
           yield* sendFrames(client, mjpeg(response, type), settings);
         else if (/mpegurl/i.test(type) || /\.m3u8$/i.test(new URL(source).pathname))
-          yield* forward(client, hls(source, response, signal), controller, settings, gateway);
+          yield* forward(client, hls(source, response, signal), settings, gateway);
         else if (/^video\/mp2t/i.test(type) && !response.headers.has("content-length"))
-          yield* forward(client, transportStream(response), controller, settings, gateway);
+          yield* forward(client, transportStream(response), settings, gateway);
         else if (/^image\/(?!gif)/i.test(type))
           yield* sendFrames(client, [await bounded(response, maxImage)], settings);
         else yield* upload(response, settings, gateway);

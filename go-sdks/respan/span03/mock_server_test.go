@@ -306,6 +306,47 @@ func TestSharedMockServerScenarios(t *testing.T) {
 		}
 	})
 
+	t.Run("watch_sparse_images", func(t *testing.T) {
+		for question, want := range map[string]int{"sparse-watch": 1, "silent-watch": 0} {
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			sent, received := 0, 0
+			err := newClient(t).WatchImages(ctx, func() ([]byte, error) {
+				if sent == 3 {
+					return nil, io.EOF
+				}
+				sent++
+				return []byte("BMFixture"), nil
+			}, question, func(r *span03.FrameResult) error {
+				if r.Seq != 0 || r.ClientSeq == nil || *r.ClientSeq != 2 {
+					return errors.New("incorrect input mapping")
+				}
+				received++
+				return nil
+			})
+			cancel()
+			if err != nil || sent != 3 || received != want {
+				t.Fatalf("%s: sent %d, received %d: %v", question, sent, received, err)
+			}
+		}
+	})
+
+	t.Run("watch_stalled_mjpeg", func(t *testing.T) {
+		src := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "multipart/x-mixed-replace; boundary=frame")
+			_, _ = io.WriteString(w, "--frame\r\nContent-Type: image/jpeg\r\n\r\n\xff\xd8\xfffixture\r\n--frame\r\n")
+			w.(http.Flusher).Flush()
+			<-r.Context().Done()
+		}))
+		defer src.Close()
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		stop := errors.New("stop")
+		err := newClient(t).Watch(ctx, src.URL, "Here?", func(*span03.FrameResult) error { return stop })
+		if !errors.Is(err, stop) {
+			t.Fatalf("callback blocked by pending image read: %v", err)
+		}
+	})
+
 	t.Run("watch_images", func(t *testing.T) {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
@@ -314,9 +355,6 @@ func TestSharedMockServerScenarios(t *testing.T) {
 		images := []string{"GIF89aFixture", "BMFixture", "II*\x00Fixture", "MM\x00*Fixture", "\x00\x00\x00\x18ftypavif", "\x00\x00\x00\x18ftypheic", "RIFFxxxxWEBP", "\x89PNG\r\n\x1a\n"}
 		sent, received := 0, 0
 		err := c.WatchImages(ctx, func() ([]byte, error) {
-			if sent != received {
-				t.Fatal("requested another image before result")
-			}
 			if sent == len(images) {
 				return nil, io.EOF
 			}

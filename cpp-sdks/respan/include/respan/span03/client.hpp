@@ -194,6 +194,8 @@ public:
 
 private:
     friend class SpanClient;
+    class WatchFrames;
+    bool await_watch_capacity(const std::function<bool()>& stopped);
     struct Impl;
     explicit LiveStream(std::unique_ptr<Impl> impl);
 
@@ -232,7 +234,7 @@ public:
 
     /// Forward a file, HTTP(S) source or RTSP camera. Plain text asks a yes/no
     /// question. JSON config strings retain full stream configuration support.
-    /// Return false to stop early. Compressed streams serialize callbacks on a receiver thread.
+    /// Return false to stop early. Live streams serialize callbacks on a receiver thread.
     void watch(const std::string& input, const std::string& question_or_config,
                const ResultHandler& on_result, bool encode_locally = false) const;
     void watch(const std::string& input, const Question& question,
@@ -244,7 +246,8 @@ public:
         watch(input, std::vector<Question>(questions), on_result, encode_locally);
     }
 
-    /// Pull one encoded image at a time until next returns an empty optional.
+    /// Pull images until next returns an empty optional. The result handler runs
+    /// serially on a separate thread and may overlap calls to next.
     void watch_images(const ImageSource& next, const std::string& question_or_config,
                       const ResultHandler& on_result) const;
     void watch_images(const ImageSource& next, const Question& question, const ResultHandler& on_result) const;

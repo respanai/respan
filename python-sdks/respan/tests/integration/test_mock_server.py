@@ -234,6 +234,40 @@ async def test_watch_pixels(mock_server_url: str) -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("mode", ["sparse-watch", "silent-watch"])
+@pytest.mark.parametrize("local", [False, True])
+async def test_watch_independent_delivery(mock_server_url: str, mode: str, local: bool) -> None:
+    async def video() -> AsyncGenerator[bytes]:
+        for _ in range(3):
+            yield synthetic_vp9_keyframe(640, 480)
+
+    images = [b"\xff\xd8\xff\xe0\x00\x04OW\xff\xd9"] * 3
+    async with Span(api_key="test", base_url=mock_server_url) as client:
+        with patch("respan.span03._watch.Vp9Source.frames", return_value=video()):
+            async with asyncio.timeout(5):
+                rows = client.watch("clip.mp4" if local else images, mode, encode_locally=local)
+                assert [row.seq async for row in rows] == ([0] if mode == "sparse-watch" else [])
+
+
+@pytest.mark.asyncio
+async def test_watch_input_failure_before_first_result(mock_server_url: str) -> None:
+    async def camera() -> AsyncGenerator[bytes]:
+        yield b"\xff\xd8\xff\xe0\x00\x04OW\xff\xd9"
+        raise RuntimeError("camera read failed")
+
+    async with Span(api_key="test", base_url=mock_server_url) as client:
+        async with asyncio.timeout(5):
+            with pytest.raises(RuntimeError, match="camera read failed"):
+                await anext(client.watch(camera(), "silent-watch"))
+
+
+def test_sync_watch_sparse_results(mock_server_url: str) -> None:
+    images = [b"\xff\xd8\xff\xe0\x00\x04OW\xff\xd9"] * 3
+    with Span(api_key="test", base_url=mock_server_url) as client:
+        assert [row.seq for row in client.watch(images, "sparse-watch")] == [0]
+
+
+@pytest.mark.asyncio
 async def test_watch_break(mock_server_url: str) -> None:
     closed = False
 
@@ -241,7 +275,7 @@ async def test_watch_break(mock_server_url: str) -> None:
         nonlocal closed
         try:
             yield b"\xff\xd8\xff\xe0\x00\x04OW\xff\xd9"
-            raise AssertionError("camera read ahead")
+            await asyncio.Event().wait()
         finally:
             closed = True
 
@@ -1853,7 +1887,7 @@ def test_sync_watch_break_closes_camera(mock_server_url: str) -> None:
         nonlocal stopped
         try:
             yield b"\xff\xd8\xff\xe0\x00\x04OW\xff\xd9"
-            raise AssertionError("read ahead")
+            yield b"\xff\xd8\xff\xe0\x00\x04OW\xff\xd9"
         finally:
             stopped = True
 

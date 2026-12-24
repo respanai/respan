@@ -218,30 +218,56 @@ async def _send(
     live: bool = False,
 ) -> AsyncGenerator[FrameResult, None]:
     async with await client.connect(config) as stream:
-        frame: bytes | Unit | Path | None = first
-        index = 0
-        while frame is not None:
-            if not isinstance(frame, bytes):
-                raise bad("input changed format")
-            if video_fps is not None:
-                await stream.send_vp9(frame, t_ms=None if live else index * 1000 // video_fps)
-            else:
-                if len(frame) > MAX_IMAGE:
-                    raise bad("image exceeds 4 MiB")
-                await stream.send_image(frame)
-            async with asyncio.timeout(30):
-                while True:
-                    try:
-                        result = await stream.receive(wait_s=0.5)
-                        break
-                    except TimeoutError:
-                        if stream.dropped_frames:
-                            raise invalid("image dropped") from None
-            if result is None:
-                raise invalid("stream ended before the last result")
-            yield result
-            index += 1
-            frame = await anext(frames, None)
+        # Input completion starts the end handshake. Decisions may be sparse
+        # or arrive only during drain, so they never grant permission to send.
+        exhausted = False
+
+        async def push() -> None:
+            nonlocal exhausted
+            frame: bytes | Unit | Path | None = first
+            index = 0
+            while frame is not None:
+                if not isinstance(frame, bytes):
+                    raise bad("input changed format")
+                # Bound queued camera data by socket progress, even for fast files.
+                await stream._wait_for_capacity(limit=8)  # pyright: ignore[reportPrivateUsage]
+                if video_fps is not None:
+                    await stream.send_vp9(frame, t_ms=None if live else index * 1000 // video_fps)
+                else:
+                    if len(frame) > MAX_IMAGE:
+                        raise bad("image exceeds 4 MiB")
+                    if await stream.send_image(frame) is None:
+                        raise invalid("image not accepted")
+                index += 1
+                frame = await anext(frames, None)
+            exhausted = True
+            await stream.close()
+
+        sender = asyncio.create_task(push())
+        try:
+            while True:
+                receiving = asyncio.create_task(stream.receive())
+                try:
+                    if not sender.done():
+                        await asyncio.wait((sender, receiving), return_when=asyncio.FIRST_COMPLETED)
+                    if sender.done():
+                        sender.result()
+                    result = await receiving
+                except BaseException:
+                    receiving.cancel()
+                    await asyncio.gather(receiving, return_exceptions=True)
+                    raise
+                if result is None:
+                    if not exhausted:
+                        raise invalid("stream ended before input finished")
+                    await sender
+                    if stream.dropped_frames:
+                        raise invalid("image dropped")
+                    return
+                yield result
+        finally:
+            sender.cancel()
+            await asyncio.gather(sender, return_exceptions=True)
 
 
 async def watch_video(

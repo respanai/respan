@@ -32,25 +32,7 @@ async fn media_loopback() {
     }
     assert_eq!(frames, 10);
 
-    let mut server = Server(
-        Command::new("node")
-            .args([
-                "../../tests/models/spec/mock-server/server.mjs",
-                "--port",
-                "0",
-            ])
-            .stdout(Stdio::piped())
-            .spawn()
-            .unwrap(),
-    );
-    let mut line = String::new();
-    BufReader::new(server.0.stdout.take().unwrap())
-        .read_line(&mut line)
-        .unwrap();
-    let ready: serde_json::Value =
-        serde_json::from_str(line.strip_prefix("READY ").unwrap()).unwrap();
-    let base = ready["url"].as_str().unwrap();
-    let client = Respan::new("test-key", Some(base)).unwrap();
+    let (_server, client, base) = server();
     let camera = reqwest::get(format!("{base}/source/rtsp"))
         .await
         .unwrap()
@@ -71,5 +53,49 @@ async fn media_loopback() {
         .unwrap()
         .unwrap();
         assert_eq!(n, 2, "{codec}");
+    }
+}
+
+fn server() -> (Server, Respan, String) {
+    let mut server = Server(
+        Command::new("node")
+            .args([
+                "../../tests/models/spec/mock-server/server.mjs",
+                "--port",
+                "0",
+            ])
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap(),
+    );
+    let mut line = String::new();
+    BufReader::new(server.0.stdout.take().unwrap())
+        .read_line(&mut line)
+        .unwrap();
+    let ready: serde_json::Value =
+        serde_json::from_str(line.strip_prefix("READY ").unwrap()).unwrap();
+    let base = ready["url"].as_str().unwrap();
+    let client = Respan::new("test-key", Some(base)).unwrap();
+    (server, client, base.to_owned())
+}
+
+#[tokio::test]
+async fn watch_images() {
+    let (_server, client, _) = server();
+    for (question, expected) in [("sparse-watch", 1), ("silent-watch", 0)] {
+        let mut got = 0;
+        tokio::time::timeout(
+            Duration::from_secs(5),
+            client.watch_images(vec![b"BMFixture".to_vec(); 3], question, |r| {
+                assert_eq!(r.seq, 0);
+                assert_eq!(r.client_seq, Some(2));
+                got += 1;
+                true
+            }),
+        )
+        .await
+        .expect("sending stalled waiting for a result")
+        .unwrap();
+        assert_eq!(got, expected);
     }
 }

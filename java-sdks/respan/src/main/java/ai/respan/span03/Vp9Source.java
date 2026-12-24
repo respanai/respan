@@ -41,7 +41,7 @@ public final class Vp9Source implements AutoCloseable {
     private final Backend backend;
     private final String codec;
     private Packet first;
-    private boolean closed;
+    private volatile boolean closed;
 
     public Vp9Source(String source) throws IOException {
         this(source, Backend.AUTO, 5, 640, 10);
@@ -195,7 +195,7 @@ public final class Vp9Source implements AutoCloseable {
     }
 
     @Override
-    public void close() throws IOException {
+    public synchronized void close() throws IOException {
         if (!closed) {
             closed = true;
             try { stop(process); } finally { input.close(); }

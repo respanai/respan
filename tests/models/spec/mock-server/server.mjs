@@ -604,6 +604,8 @@ server.on("upgrade", (req, socket) => {
   }
 
   // A function: "normal" turns into "send_image" at its first image.
+  // Exercise watch without a one-input/one-decision assumption.
+  const watchMode = rec.questions[0]?.text;
   const isImageScenario = () => ["send_image", "image_drop_once", "image_lost_in_transit"].includes(rec.scenario);
   const resumeImages = ["image_drop_once", "image_lost_in_transit"].includes(rec.scenario) && rec.attachCount > 0;
   // The oldest image with no result: image_drop_once got none, image_lost_in_transit answered 0.
@@ -728,6 +730,17 @@ server.on("upgrade", (req, socket) => {
           if (msg.type === "ack" && typeof msg.seq === "number") {
             rec.clientAck = Math.max(rec.clientAck, msg.seq);
           } else if (msg.type === "end") {
+            if (watchMode === "sparse-watch" || watchMode === "silent-watch") {
+              if (rec.receivedSeqs.length !== 3) {
+                sendWsClose(socket, conn, 4400, "expected three inputs before end");
+                return;
+              }
+              if (watchMode === "sparse-watch") {
+                const result = { type: "result", seq: 0, answers: buildAnswers(rec.questions, 0, "normal") };
+                if (isImageScenario()) result.client_seq = 2;
+                sendWsText(socket, conn, result);
+              }
+            }
             if (rec.scenario === "credits_during_drain") {
               sendWsClose(socket, conn, 4402, "out of credits");
               return;
@@ -895,6 +908,10 @@ server.on("upgrade", (req, socket) => {
             rec.attachCount === 1 ||
             seq >= rec.clientAck;
 
+          if (watchMode === "sparse-watch" || watchMode === "silent-watch") {
+            if (!isImageScenario()) sendWsText(socket, conn, { type: "ack", seq: seq + 1 });
+            return;
+          }
           if (shouldAnswer) {
             const answers = buildAnswers(rec.questions, seq, rec.scenario);
             const result = { type: "result", seq, answers, latency_ms: 3.5 };

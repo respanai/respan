@@ -297,6 +297,10 @@ func (s *Stream) runLoop(initialConn *websocket.Conn) {
 			}
 
 		case cmd := <-outbound:
+			select {
+			case s.writeProgress <- struct{}{}:
+			default:
+			}
 			if err := w.write(cmd, drainDeadline); err != nil {
 				w.imageWriteFailed = cmd.vp9 == nil
 				if !w.writeFailed(err, drainDeadline) {

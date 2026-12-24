@@ -242,6 +242,7 @@ func attachStream(
 		questionKinds: questionKinds,
 		state:         StreamStateOpen,
 		outbound:      make(chan outboundCmd, maxOutboundQueueSize),
+		writeProgress: make(chan struct{}, 1),
 		results:       newBoundedQueue[FrameResult](maxResultQueueSize),
 		events:        newEventQueue(maxEventQueueSize),
 		endReqCh:      make(chan struct{}),
