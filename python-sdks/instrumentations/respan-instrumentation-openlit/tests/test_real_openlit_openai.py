@@ -561,7 +561,14 @@ def test_real_current_openlit_openai_export_contract_and_privacy(
     assert foreign_wrapper is not None
     assert vars(Completions)["create"] is foreign_wrapper
     assert vars(Messages)["create"] is preexisting_wrapper
-    finished_before_uninstrumented_calls = len(exporter.get_finished_spans())
+    # anthropic 2.x emits its own spans; only OpenLIT's must stop after deactivate.
+    def openlit_span_count() -> int:
+        return sum(
+            _scope_name(span).startswith("openlit.")
+            for span in exporter.get_finished_spans()
+        )
+
+    finished_before_uninstrumented_calls = openlit_span_count()
     uninstrumented_client = OpenAI(
         api_key="local-openlit-key",
         base_url=base_url,
@@ -588,7 +595,7 @@ def test_real_current_openlit_openai_export_contract_and_privacy(
     finally:
         uninstrumented_client.close()
         uninstrumented_anthropic.close()
-    assert len(exporter.get_finished_spans()) == finished_before_uninstrumented_calls
+    assert openlit_span_count() == finished_before_uninstrumented_calls
     assert foreign_calls == 1
     assert preexisting_calls == 2
 
