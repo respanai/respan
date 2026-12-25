@@ -146,6 +146,17 @@ def test_native_body_identity_lazy_consumption_full_values_and_sourced_zero_usag
         ]["api_key"]["default"]
         == "[REDACTED]"
     )
+    # Over the 128-attribute limit, the copies keep the completion and the
+    # newest prompts, whole messages only, on every OpenTelemetry SDK version.
+    assert len(attrs) <= 128
+    assert attrs[f"{AI.LLM_COMPLETIONS}.0.role"] == "assistant"
+    assert f"{AI.LLM_COMPLETIONS}.0.tool_calls" in attrs
+    assert attrs[f"{AI.LLM_PROMPTS}.74.content"] == "item-74"
+    assert attrs[f"{AI.LLM_PROMPTS}.74.role"] == "user"
+    assert f"{AI.LLM_PROMPTS}.0.content" not in attrs
+    prefix = AI.LLM_PROMPTS + "."
+    kept = {int(k[len(prefix) :].split(".")[0]) for k in attrs if k.startswith(prefix)}
+    assert kept == set(range(min(kept), 75))
     body.close()
     c.close()
 

@@ -213,7 +213,16 @@ def test_full_native_settings_history_schema_and_empty(setup, mode):
             think=False,
             keep_alive=0,
         )
-        assert len(json.loads(attrs(ex)[IN])["messages"]) == 75
+        a = attrs(ex)
+        assert len(json.loads(a[IN])["messages"]) == 75
+        # Over the 128-attribute limit, the copies keep the completion and the
+        # newest prompts, whole messages only, on every OpenTelemetry SDK version.
+        assert OUT in a and len(a) <= 128
+        assert "gen_ai.completion.0.content" in a
+        assert "gen_ai.prompt.74.content" in a and "gen_ai.prompt.74.role" in a
+        assert "gen_ai.prompt.0.content" not in a
+        kept = {int(k.split(".")[2]) for k in a if k.startswith("gen_ai.prompt.")}
+        assert kept == set(range(min(kept), 75))
     else:
         kw = (
             {"width": 256, "height": 256, "steps": 0}

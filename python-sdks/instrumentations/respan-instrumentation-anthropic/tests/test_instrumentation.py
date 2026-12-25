@@ -772,6 +772,16 @@ def test_complete_canonical_history_survives_attribute_limit(recording):
     assert attrs["gen_ai.usage.input_tokens"] == 7
     assert attrs["gen_ai.request.model"] == "claude-controlled"
     assert "complete" in attrs["traceloop.entity.output"]
+    # Over the 128-attribute limit, the copies keep the completion and the
+    # newest prompts, whole messages only, on every OpenTelemetry SDK version.
+    assert len(attrs) <= 128
+    assert attrs["gen_ai.completion.0.role"] == "assistant"
+    assert "complete" in attrs["gen_ai.completion.0.content"]
+    assert attrs["gen_ai.prompt.74.content"] == json.dumps("message-74")
+    assert attrs["gen_ai.prompt.74.role"] == "user"
+    assert "gen_ai.prompt.0.content" not in attrs
+    kept = {int(key.split(".")[2]) for key in attrs if key.startswith("gen_ai.prompt.")}
+    assert kept == set(range(min(kept), 75))
 
 
 def test_escaped_json_credentials_remain_valid_and_idempotent():
