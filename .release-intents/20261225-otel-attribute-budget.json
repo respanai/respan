@@ -1,0 +1,13 @@
+{
+  "summary": "Keep the full request and response on big LLM calls with OpenTelemetry SDK 1.46+, which drops new attributes once a span reaches its attribute limit: canonical attributes are written first and the per-message copies fit into the space left (completions, then newest prompts).",
+  "packages": {
+    "respan-instrumentation-together": "patch",
+    "respan-instrumentation-writer": "patch",
+    "respan-instrumentation-anthropic": "patch",
+    "respan-instrumentation-sagemaker": "patch",
+    "respan-instrumentation-aleph-alpha": "patch",
+    "respan-instrumentation-ollama": "patch",
+    "respan-instrumentation-watsonx": "patch",
+    "respan-instrumentation-qdrant": "patch"
+  }
+}

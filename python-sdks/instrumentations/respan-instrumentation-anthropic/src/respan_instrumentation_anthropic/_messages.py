@@ -24,6 +24,7 @@ from respan_sdk.constants.span_attributes import (
     RESPAN_SESSION_ID,
 )
 
+from respan_instrumentation_anthropic._attribute_budget import fit_message_copies
 from respan_instrumentation_anthropic._gateway_link import gateway_log_id, link_to_gateway_log
 from respan_instrumentation_anthropic._privacy import CapturePolicy
 from respan_instrumentation_anthropic._serialization import (
@@ -237,13 +238,14 @@ class CallState:
         if self.done:
             return
         self.done = True
+        copies: dict[str, Any] = {}
         try:
             data = native_dict(message if message is not None else self.snapshot)
             if data is not None:
                 self.structural(data)
             self.check()
             if self.policy.allowed and self.span.is_recording():
-                self.map_content(data)
+                copies = self.map_content(data)
                 if self.error is not None:
                     self.content(ERROR_MESSAGE, self.error)
                     self.span.set_status(Status(StatusCode.ERROR, self.error))
@@ -284,6 +286,11 @@ class CallState:
                 if data is not None:
                     self.structural(data)
             self.check()
+            # Indexed copies get only the attribute budget the canonical
+            # attributes above leave over.
+            if copies and self.policy.allowed:
+                for key, value in fit_message_copies(self.span, (), copies).items():
+                    self.content(key, value)
         finally:
             self.request = {}
             self.snapshot = None
@@ -303,7 +310,9 @@ class CallState:
             except Exception:  # noqa: BLE001, S110
                 pass
 
-    def map_content(self, data: dict[str, Any] | None) -> None:
+    def map_content(self, data: dict[str, Any] | None) -> dict[str, Any]:
+        """Write canonical content; return the indexed copies to fit after it."""
+        copies: dict[str, Any] = {}
         if self.session_id is not None:
             inputs = [
                 event
@@ -331,7 +340,7 @@ class CallState:
                 self.content(
                     SpanAttributes.TRACELOOP_ENTITY_OUTPUT, json_string(outputs)
                 )
-            return
+            return copies
         messages = self.request.get("messages", [])
         if "system" in self.request:
             messages = [
@@ -340,27 +349,24 @@ class CallState:
             ]
         for index, item in enumerate(messages):
             if type(item) is dict:
-                self.content(
-                    f"{SpanAttributes.LLM_PROMPTS}.{index}.role", item.get("role", "")
+                copies[f"{SpanAttributes.LLM_PROMPTS}.{index}.role"] = item.get(
+                    "role", ""
                 )
-                self.content(
-                    f"{SpanAttributes.LLM_PROMPTS}.{index}.content",
-                    json_string(item.get("content")),
+                copies[f"{SpanAttributes.LLM_PROMPTS}.{index}.content"] = json_string(
+                    item.get("content")
                 )
         if data is not None:
             output = json_value(data.get("content"))
             self.content(SpanAttributes.TRACELOOP_ENTITY_OUTPUT, json_string(output))
-            self.content(f"{SpanAttributes.LLM_COMPLETIONS}.0.role", "assistant")
-            self.content(
-                f"{SpanAttributes.LLM_COMPLETIONS}.0.content", json_string(output)
-            )
+            copies[f"{SpanAttributes.LLM_COMPLETIONS}.0.role"] = "assistant"
+            copies[f"{SpanAttributes.LLM_COMPLETIONS}.0.content"] = json_string(output)
             calls = tool_calls(output or [])
             if calls:
-                self.content(
-                    f"{SpanAttributes.LLM_COMPLETIONS}.0.tool_calls", json_string(calls)
+                copies[f"{SpanAttributes.LLM_COMPLETIONS}.0.tool_calls"] = json_string(
+                    calls
                 )
-        # Write complete canonical bodies after indexed projections so the
-        # default OTel attribute limit cannot evict a long history or schema.
+        # The complete canonical bodies always land; the caller fits the indexed
+        # copies into what is left of the OTel attribute limit.
         self.content(SpanAttributes.TRACELOOP_ENTITY_INPUT, json_string(messages))
         tools = self.request.get("tools")
         if tools is not None:
@@ -381,3 +387,4 @@ class CallState:
         if options:
             self.content(RESPAN_METADATA + ".anthropic.request", json_string(options))
         self.span.set_attributes(self.options)
+        return copies

@@ -216,6 +216,22 @@ def test_native_error_exact_class_diagnostics_source_code_no_result(runtime):
     )
 
 
+def test_long_history_error_keeps_diagnostics_and_canonical_input(runtime):
+    r, _, e, _ = runtime
+    messages = [{"role": "user", "content": f"{i}" + "x" * 100} for i in range(74)]
+    messages.append({"role": "user", "content": "failure"})
+    with r.client() as client, pytest.raises(RateLimitError):
+        client.chat.completions.create(model="native-model", messages=messages)
+    attrs = e.get_finished_spans()[0].attributes
+    assert len(attrs) <= 128 and len(json.loads(attrs[INPUT])["messages"]) == 75
+    assert (
+        attrs[ERROR_TYPE] == "RateLimitError"
+        and attrs[HTTP_RESPONSE_STATUS_CODE] == 429
+        and "controlled provider failure" in attrs[ERROR_MESSAGE]
+    )
+    assert attrs["gen_ai.prompt.74.content"] == "failure"
+
+
 def test_native_sse_error_preserves_partial_output_and_original_error(runtime):
     r, _, e, _ = runtime
     with r.client() as client:
@@ -716,6 +732,15 @@ def test_full_75history_10k_text_schema_false_zero_json_and_128_native_bound(run
         ]["id"]
         == response.choices[0].message.tool_calls[0].id
     )
+    # Over the 128-attribute limit, the copies keep the completion and the
+    # newest prompts, whole messages only, on every OpenTelemetry SDK version.
+    attrs = span.attributes
+    assert len(attrs) <= 128
+    assert any(key.startswith("gen_ai.completion.0.") for key in attrs)
+    assert "gen_ai.prompt.74.content" in attrs and "gen_ai.prompt.74.role" in attrs
+    assert "gen_ai.prompt.0.content" not in attrs
+    kept = {int(key.split(".")[2]) for key in attrs if key.startswith("gen_ai.prompt.")}
+    assert kept == set(range(min(kept), 75))
 
 
 def test_native_extra_body_effective_model_and_messages_are_projected(runtime):
@@ -956,6 +981,22 @@ def test_explicit_veto_detach_without_consumption_latches_pending_span(runtime):
     assert INPUT not in attrs and OUTPUT not in attrs
 
 
+def _sdk_contains_on_start_faults() -> bool:
+    """OpenTelemetry SDK 1.46+ logs a processor's on_start error instead of raising it."""
+
+    class Raise(SpanProcessor):
+        def on_start(self, span, parent_context=None):
+            raise RuntimeError("probe")
+
+    provider = TracerProvider()
+    provider.add_span_processor(Raise())
+    try:
+        provider.get_tracer("probe").start_span("probe").end()
+    except RuntimeError:
+        return False
+    return True
+
+
 def test_native_on_start_fault_ends_owned_partial_span_and_preserves_context(runtime):
     r, p, e, inst = runtime
     inst.deactivate()
@@ -976,11 +1017,19 @@ def test_native_on_start_fault_ends_owned_partial_span_and_preserves_context(run
         new.deactivate()
     assert context.get_current() is ambient and len(e.get_finished_spans()) == 1
     span = e.get_finished_spans()[0]
-    assert (
-        span.status.status_code.name == "UNSET"
-        and INPUT not in span.attributes
-        and OUTPUT not in span.attributes
-    )
+    if _sdk_contains_on_start_faults():
+        # The fault never reaches the adapter, so the call is observed normally.
+        assert (
+            span.status.status_code.name == "OK"
+            and INPUT in span.attributes
+            and OUTPUT in span.attributes
+        )
+    else:
+        assert (
+            span.status.status_code.name == "UNSET"
+            and INPUT not in span.attributes
+            and OUTPUT not in span.attributes
+        )
 
 
 def test_owned_processor_add_then_raise_rollback_preserves_foreign(

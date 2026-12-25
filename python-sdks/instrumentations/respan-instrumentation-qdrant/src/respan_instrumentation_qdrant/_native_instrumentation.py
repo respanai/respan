@@ -64,6 +64,7 @@ class _Call:
         self.input = self.output = None
         self.has_output = False
         self.keys = set()
+        self.owned = {RESPAN_LOG_TYPE}
         self.error_type = None
         self.span = None
         self.policy = None
@@ -99,11 +100,13 @@ class _Call:
                     for k, v in self.span.attributes.items()
                     if k.startswith(RESPAN_METADATA)
                 }
-                manager.instrumentor._set_start_attributes(
-                    self.span, kind, args, kwargs
-                )
-                self.span.set_attribute(AI.TRACELOOP_ENTITY_NAME, self.name)
-                self.span.set_attribute(AI.TRACELOOP_ENTITY_PATH, "")
+                start = {
+                    **manager.instrumentor._start_attributes(kind, args, kwargs),
+                    AI.TRACELOOP_ENTITY_NAME: self.name,
+                    AI.TRACELOOP_ENTITY_PATH: "",
+                }
+                self.room(start)
+                self.span.set_attributes(start)
                 self.common = {
                     k: self.span.attributes[k]
                     for k in (
@@ -138,10 +141,42 @@ class _Call:
             self.scrub()
         return self.allowed
 
+    def room(self, keys):
+        """Evict the oldest attributes not owned here so ``keys`` fit the limit.
+
+        When a span's attribute dict is full, OpenTelemetry SDK 1.46 drops the
+        new key, while 1.45 and older evict the oldest one. Operation structure
+        and I/O must land either way, so they displace the oldest foreign
+        attributes (such as processor-added metadata) before being written.
+        """
+        self.owned.update(keys)
+        current = getattr(self.span, "_attributes", None)
+        maxlen = getattr(current, "maxlen", None)
+        if current is None or not isinstance(maxlen, int):
+            return
+        excess = len(current) + len({k for k in keys if k not in current}) - maxlen
+        if excess > 0:
+            for k in [k for k in tuple(current) if k not in self.owned][:excess]:
+                current.pop(k, None)
+
+    def fill(self, attributes):
+        """Write ``attributes`` only into the capacity left by owned attributes."""
+        current = getattr(self.span, "_attributes", None)
+        maxlen = getattr(current, "maxlen", None)
+        if current is None or not isinstance(maxlen, int):
+            self.span.set_attributes(attributes)
+            return
+        left = maxlen - len(current)
+        for k, v in attributes.items():
+            if k in current or left > 0:
+                left -= k not in current
+                self.span.set_attribute(k, v)
+
     def capture(self, k, value):
         if self.check():
             self.keys.add(k)
             try:
+                self.room((k,))
                 self.span.set_attribute(k, value)
             finally:
                 self.keys.add(k)
@@ -199,26 +234,29 @@ class _Call:
                     and self.span.status.status_code != StatusCode.ERROR
                 ):
                     self.span.set_status(Status(StatusCode.OK))
-                self.span.set_attributes(self.structural)
-                self.span.set_attributes(self.common)
-                self.span.set_attribute(
-                    RESPAN_LOG_TYPE,
-                    "task",
-                )
+                canonical = {**self.common, RESPAN_LOG_TYPE: "task"}
                 if self.http_statuses:
                     # A final observed request status, not an aggregate guessed code.
-                    self.span.set_attribute(
-                        HTTP_RESPONSE_STATUS_CODE, self.http_statuses[-1]
-                    )
+                    canonical[HTTP_RESPONSE_STATUS_CODE] = self.http_statuses[-1]
                 if self.error_type:
-                    self.span.set_attribute(ERROR_TYPE, self.error_type)
+                    canonical[ERROR_TYPE] = self.error_type
+                io = []
+                if self.input is not None:
+                    io.append(AI.TRACELOOP_ENTITY_INPUT)
+                if self.has_output:
+                    io.append(AI.TRACELOOP_ENTITY_OUTPUT)
+                # Native attribute capacity must not evict canonical structure or
+                # operation I/O; propagated metadata gets the capacity left over.
+                self.room((*canonical, *io))
+                self.span.set_attributes(canonical)
                 self.check()
-            # Native attribute capacity must not evict canonical operation I/O.
             if self.check():
                 if self.input is not None:
                     self.capture(AI.TRACELOOP_ENTITY_INPUT, self.input)
                 if self.has_output:
                     self.capture(AI.TRACELOOP_ENTITY_OUTPUT, self.output)
+            if self.span.is_recording():
+                self.fill(self.structural)
         except Exception:  # noqa: BLE001 - discard telemetry faults without replacing results.
             self.discard()
             return
@@ -490,14 +528,14 @@ class NativeClientInstrumentor:
         self._active = False
 
     @classmethod
-    def _set_start_attributes(cls, span, operation, args, kwargs):
-        span.set_attribute(DB.DB_SYSTEM, cls.vendor)
-        span.set_attribute(DB.DB_OPERATION, operation)
+    def _start_attributes(cls, operation, args, kwargs):
+        attributes = {DB.DB_SYSTEM: cls.vendor, DB.DB_OPERATION: operation}
         collection = kwargs.get("collection_name")
         if collection is None and operation != "get_collections" and len(args) > 1:
             collection = args[1]
         if type(collection) is str:
-            span.set_attribute(DB.DB_NAME, redact_text(collection))
+            attributes[DB.DB_NAME] = redact_text(collection)
+        return attributes
 
     def activate(self):
         global _MANAGER
