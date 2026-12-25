@@ -9,6 +9,7 @@ from typing import Any
 
 import pytest
 from anthropic import Anthropic
+from anthropic.resources.messages import Messages
 from openai import AsyncOpenAI, OpenAI, RateLimitError
 from openai.resources.chat.completions import Completions
 from opentelemetry import trace
@@ -389,6 +390,20 @@ def test_real_current_openlit_openai_export_contract_and_privacy(
     )
     foreign_calls = 0
     foreign_wrapper = None
+    preexisting_calls = 0
+
+    def preexisting_anthropic_wrapper(wrapped, instance, args, kwargs):
+        del instance
+        nonlocal preexisting_calls
+        preexisting_calls += 1
+        return wrapped(*args, **kwargs)
+
+    # Another library's wrapper from before activation; OpenLIT >= 1.45.1
+    # unwraps Messages.create on uninstrument and must not strip it.
+    preexisting_wrapper = FunctionWrapper(
+        vars(Messages)["create"], preexisting_anthropic_wrapper
+    )
+    monkeypatch.setattr(Messages, "create", preexisting_wrapper)
 
     async def run_async_chat() -> None:
         async with AsyncOpenAI(
@@ -545,6 +560,7 @@ def test_real_current_openlit_openai_export_contract_and_privacy(
 
     assert foreign_wrapper is not None
     assert vars(Completions)["create"] is foreign_wrapper
+    assert vars(Messages)["create"] is preexisting_wrapper
     finished_before_uninstrumented_calls = len(exporter.get_finished_spans())
     uninstrumented_client = OpenAI(
         api_key="local-openlit-key",
@@ -574,6 +590,7 @@ def test_real_current_openlit_openai_export_contract_and_privacy(
         uninstrumented_anthropic.close()
     assert len(exporter.get_finished_spans()) == finished_before_uninstrumented_calls
     assert foreign_calls == 1
+    assert preexisting_calls == 2
 
     spans = [
         span

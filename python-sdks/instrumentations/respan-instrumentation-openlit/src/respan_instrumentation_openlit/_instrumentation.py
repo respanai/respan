@@ -26,6 +26,7 @@ from respan_instrumentation_openlit._openai_hooks import (
     install_openai_request_hooks,
     install_openai_stream_factory_hooks,
     install_openai_stream_usage_hooks,
+    only_openlit_unwraps,
     remove_openai_request_hooks,
     remove_openai_stream_factory_hooks,
     remove_openai_stream_usage_hooks,
@@ -111,13 +112,19 @@ def _unregister(provider: Any, processor: OpenLITSpanProcessor) -> None:
 
 
 def _uninstrument_owned(instrumentors: list[Any]) -> None:
-    for instrumentor in reversed(instrumentors):
-        uninstrument = getattr(instrumentor, "uninstrument", None)
-        if callable(uninstrument) and _is_instrumented(instrumentor):
-            try:
-                uninstrument()
-            except Exception:
-                logger.exception("Failed to deactivate an OpenLIT instrumentor")
+    """Run OpenLIT's uninstrument after ``restore_openai_patches``.
+
+    The precise restore already removed this activation's wrappers, so
+    OpenLIT's own unwraps may only remove OpenLIT wrappers still outermost.
+    """
+    with only_openlit_unwraps():
+        for instrumentor in reversed(instrumentors):
+            uninstrument = getattr(instrumentor, "uninstrument", None)
+            if callable(uninstrument) and _is_instrumented(instrumentor):
+                try:
+                    uninstrument()
+                except Exception:
+                    logger.exception("Failed to deactivate an OpenLIT instrumentor")
 
 
 def _disabled_instrumentors(
@@ -312,8 +319,8 @@ class OpenLITInstrumentor:
                     remove_openai_stream_factory_hooks(factory_hooks)
                     if not openai_patches:
                         openai_patches = capture_openai_patches(openai_before)
-                    _uninstrument_owned(owned_instrumentors)
                     restore_openai_patches(openai_patches)
+                    _uninstrument_owned(owned_instrumentors)
                     remove_openai_request_hooks(request_hooks)
                     if processor is not None:
                         processor.shutdown()
@@ -355,10 +362,10 @@ class OpenLITInstrumentor:
             _EMBEDDING_HOOKS = []
             remove_openai_stream_usage_hooks(_STREAM_USAGE_HOOKS)
             _STREAM_USAGE_HOOKS = []
-            _uninstrument_owned(_OWNED_INSTRUMENTORS)
-            _OWNED_INSTRUMENTORS = []
             restore_openai_patches(_OPENAI_PATCHES)
             _OPENAI_PATCHES = []
+            _uninstrument_owned(_OWNED_INSTRUMENTORS)
+            _OWNED_INSTRUMENTORS = []
             remove_openai_request_hooks(_REQUEST_HOOKS)
             _REQUEST_HOOKS = []
             if _NATIVE_CONFIG is not None:
