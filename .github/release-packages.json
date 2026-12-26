@@ -587,6 +587,7 @@
       "ecosystem": "python",
       "name": "respan-instrumentation-microsoft-agent-framework",
       "path": "python-sdks/instrumentations/respan-instrumentation-microsoft-agent-framework",
+      "python_tests": true,
       "registry": "pypi"
     },
     {
