@@ -16,12 +16,12 @@ MAX_VP9_FRAME_BYTES = 1024 * 1024
 DEFAULT_MAX_BUFFER_BYTES = 40 * 1024 * 1024
 DEFAULT_MAX_BUFFER_FRAMES = 3_600
 _NYTRO_ENV_VAR = "RESPAN_NYTRO_VP9_DIR"
-_NYTRO_MANIFEST_NAME = "parse_vp9_flags.native-manifest.json"
-_NYTRO_SYMBOL_NAME = "parse_vp9_flags_parse_vp9_flags_rt"
+_NYTRO_MANIFEST_NAME = "parse_vp9_full.native-manifest.json"
+_NYTRO_SYMBOL_NAME = "parse_vp9_full_parse_vp9_full_rt"
 
 _nytro_loaded_dir: str | None = None
-_nytro_flags_fn = None
-_nytro_c_int64_4 = ctypes.c_int64 * 4
+_nytro_full_fn = None
+_nytro_c_int64_6 = ctypes.c_int64 * 6
 
 
 def _sha256_file(path: Path) -> str:
@@ -32,14 +32,14 @@ def _sha256_file(path: Path) -> str:
     return h.hexdigest()
 
 
-def _get_nytro_flags_fn():
-    """Optionally load and SHA-256-verify the Nytro C11 VP9 header flags kernel."""
-    global _nytro_loaded_dir, _nytro_flags_fn
+def _get_nytro_full_fn():
+    """Optionally load and SHA-256-verify the Nytro C11 full VP9 header parser."""
+    global _nytro_loaded_dir, _nytro_full_fn
     artifact_dir_str = os.environ.get(_NYTRO_ENV_VAR)
     if not artifact_dir_str:
         return None
     if artifact_dir_str == _nytro_loaded_dir:
-        return _nytro_flags_fn
+        return _nytro_full_fn
 
     artifact_dir = Path(artifact_dir_str)
     manifest_path = artifact_dir / _NYTRO_MANIFEST_NAME
@@ -73,8 +73,41 @@ def _get_nytro_flags_fn():
     fn.restype = ctypes.c_int
 
     _nytro_loaded_dir = artifact_dir_str
-    _nytro_flags_fn = fn
+    _nytro_full_fn = fn
     return fn
+
+
+def _raise_nytro_vp9_error(code: int, out) -> None:
+    if code == -1:
+        raise SpanError(
+            f"invalid VP9 frame_marker {int(out[0])} (expected 2)",
+            code="invalid_vp9",
+        )
+    if code == -2:
+        raise SpanError("invalid VP9 profile 3 reserved bit", code="invalid_vp9")
+    if code == -3:
+        raise SpanError("truncated VP9 frame header", code="invalid_vp9")
+    if code == -4:
+        raise SpanError("truncated keyframe sync code", code="invalid_vp9")
+    if code == -5:
+        raise SpanError(
+            f"invalid VP9 keyframe sync code: "
+            f"0x{int(out[0]):02x} 0x{int(out[1]):02x} 0x{int(out[2]):02x}",
+            code="invalid_vp9",
+        )
+    if code == -6:
+        raise SpanError("truncated bit_depth", code="invalid_vp9")
+    if code == -7:
+        raise SpanError("truncated color_space", code="invalid_vp9")
+    if code == -8:
+        raise SpanError("truncated color_range", code="invalid_vp9")
+    if code == -9:
+        raise SpanError("truncated subsampling", code="invalid_vp9")
+    if code == -10:
+        raise SpanError("truncated color_config reserved bit", code="invalid_vp9")
+    if code == -11:
+        raise SpanError("truncated keyframe dimensions", code="invalid_vp9")
+    raise SpanError("truncated VP9 frame header", code="invalid_vp9")
 
 
 @dataclass(frozen=True, slots=True)
@@ -128,44 +161,38 @@ def parse_vp9_header(data: bytes) -> Vp9FrameInfo:
             code="invalid_vp9",
         )
 
-    nytro_fn = _get_nytro_flags_fn()
+    nytro_fn = _get_nytro_full_fn()
     if nytro_fn is not None and isinstance(data, bytes):
-        out = _nytro_c_int64_4()
+        out = _nytro_c_int64_6()
         ret = ctypes.c_int64(0)
-        status = nytro_fn(data, len(data), out, 4, ctypes.byref(ret))
+        status = nytro_fn(data, len(data), out, 6, ctypes.byref(ret))
         if status == 0:
             code = ret.value
-            if code == -1:
-                frame_marker = (data[0] >> 6) & 3
-                raise SpanError(
-                    f"invalid VP9 frame_marker {frame_marker} (expected 2)",
-                    code="invalid_vp9",
+            if code == 3:
+                return Vp9FrameInfo(
+                    profile=int(out[0]),
+                    is_keyframe=True,
+                    show_frame=out[2] == 1,
+                    width=int(out[3]),
+                    height=int(out[4]),
                 )
-            if code == -2:
-                raise SpanError("invalid VP9 profile 3 reserved bit", code="invalid_vp9")
-            profile = int(out[0])
+            if code == 2:
+                return Vp9FrameInfo(
+                    profile=int(out[0]),
+                    is_keyframe=False,
+                    show_frame=out[2] == 1,
+                    width=None,
+                    height=None,
+                )
             if code == 1:
                 return Vp9FrameInfo(
-                    profile=profile,
+                    profile=int(out[0]),
                     is_keyframe=False,
                     show_frame=True,
                     width=None,
                     height=None,
                 )
-            if profile == 3 and len(data) < 2:
-                raise SpanError("truncated VP9 frame header", code="invalid_vp9")
-            is_keyframe = out[1] == 1
-            show_frame = out[2] == 1
-            if not is_keyframe:
-                return Vp9FrameInfo(
-                    profile=profile,
-                    is_keyframe=False,
-                    show_frame=show_frame,
-                    width=None,
-                    height=None,
-                )
-            r = _BitReader(data, bit_pos=9 if profile == 3 else 8)
-            return _parse_vp9_keyframe_tail(r, profile, show_frame)
+            _raise_nytro_vp9_error(code, out)
 
     r = _BitReader(data)
     frame_marker = r.read_bits(2)
