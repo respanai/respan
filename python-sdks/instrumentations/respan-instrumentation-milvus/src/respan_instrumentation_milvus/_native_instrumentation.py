@@ -76,6 +76,7 @@ class _Call:
         self.success = False
         self.span = None
         self.keys = set()
+        self.owned = set()
         self.input = self.output = None
         self.has_output = False
         self.marker = {}
@@ -227,10 +228,43 @@ class _Call:
             self.scrub()
         return allowed
 
+    def room(self, keys):
+        """Evict the oldest attributes not owned here so ``keys`` fit the limit.
+
+        When a span's attribute dict is full, OpenTelemetry SDK 1.46 drops the
+        new key, while 1.45 and older evict the oldest one. Operation structure
+        and I/O must land either way, so they displace the oldest foreign
+        attributes (such as processor-added metadata) before being written.
+        """
+        self.owned.update(keys)
+        current = getattr(self.span, "_attributes", None)
+        maxlen = getattr(current, "maxlen", None)
+        if current is None or not isinstance(maxlen, int):
+            return
+        excess = len(current) + len({k for k in keys if k not in current}) - maxlen
+        if excess > 0:
+            for k in [k for k in tuple(current) if k not in self.owned][:excess]:
+                if current.pop(k, None) is not None:
+                    current.dropped += 1
+
+    def fill(self, attributes):
+        """Write ``attributes`` only into the capacity left by owned attributes."""
+        current = getattr(self.span, "_attributes", None)
+        maxlen = getattr(current, "maxlen", None)
+        if current is None or not isinstance(maxlen, int):
+            self.span.set_attributes(attributes)
+            return
+        left = maxlen - len(current)
+        for k, v in attributes.items():
+            if k in current or left > 0:
+                left -= k not in current
+                self.span.set_attribute(k, v)
+
     def capture(self, key, value):
         if self.check():
             self.keys.add(key)
             try:
+                self.room((key,))
                 self.span.set_attribute(key, value)
             finally:
                 self.keys.add(key)
@@ -259,6 +293,7 @@ class _Call:
             type(error), type(type(error))
         )
         self.span.set_status(Status(StatusCode.ERROR))
+        self.room((ERROR_TYPE,))
         self.span.set_attribute(ERROR_TYPE, self.error_type)
         if self.check():
             message = None
@@ -286,22 +321,24 @@ class _Call:
                 and self.span.status.status_code != StatusCode.ERROR
             ):
                 self.span.set_status(Status(StatusCode.OK))
-            self.span.set_attributes(self.marker)
-            self.span.set_attribute(RESPAN_LOG_TYPE, "task")
-            self.span.set_attribute(
-                AI.TRACELOOP_ENTITY_NAME, "milvus." + self.operation
-            )
-            self.span.set_attribute(DB.DB_SYSTEM, "milvus")
-            self.span.set_attribute(DB.DB_OPERATION, self.operation.rsplit(".", 1)[-1])
-            self.span.set_attribute(AI.TRACELOOP_ENTITY_PATH, "")
+            structural = {
+                RESPAN_LOG_TYPE: "task",
+                AI.TRACELOOP_ENTITY_NAME: "milvus." + self.operation,
+                DB.DB_SYSTEM: "milvus",
+                DB.DB_OPERATION: self.operation.rsplit(".", 1)[-1],
+                AI.TRACELOOP_ENTITY_PATH: "",
+            }
             if self.error_type is not None:
-                self.span.set_attribute(ERROR_TYPE, self.error_type)
+                structural[ERROR_TYPE] = self.error_type
+            self.room(structural)
+            self.span.set_attributes(structural)
             if self.check():
                 if self.input is not None:
                     self.capture(AI.TRACELOOP_ENTITY_INPUT, json_string(self.input))
                 if self.has_output:
                     self.capture(AI.TRACELOOP_ENTITY_OUTPUT, json_string(self.output))
             self.check()
+            self.fill(self.marker)
         except Exception:  # noqa: BLE001
             self.policy.allowed = False
             try:
