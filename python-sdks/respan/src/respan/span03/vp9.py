@@ -3,9 +3,12 @@ from __future__ import annotations
 import asyncio
 import ctypes
 import hashlib
+import hmac
 import json
 import os
+import re
 import struct
+import threading
 from collections import deque
 from dataclasses import dataclass
 from pathlib import Path
@@ -17,11 +20,26 @@ DEFAULT_MAX_BUFFER_BYTES = 40 * 1024 * 1024
 DEFAULT_MAX_BUFFER_FRAMES = 3_600
 _NYTRO_ENV_VAR = "RESPAN_NYTRO_VP9_DIR"
 _NYTRO_MANIFEST_NAME = "parse_vp9_full.native-manifest.json"
+_NYTRO_SCHEMA = "nytro.native_lib.v1"
+_NYTRO_MODULE = "parse_vp9_full"
 _NYTRO_SYMBOL_NAME = "parse_vp9_full_parse_vp9_full_rt"
+_SHA256_HEX_RE = re.compile(r"^[0-9a-f]{64}$")
 
-_nytro_loaded_dir: str | None = None
+_nytro_lock = threading.Lock()
+_nytro_loaded_dir: Path | None = None
 _nytro_full_fn = None
 _nytro_c_int64_6 = ctypes.c_int64 * 6
+
+
+def _is_plain_relative_filename(name: object) -> bool:
+    return (
+        isinstance(name, str)
+        and bool(name)
+        and name not in (".", "..")
+        and "/" not in name
+        and "\\" not in name
+        and Path(name).name == name
+    )
 
 
 def _sha256_file(path: Path) -> str:
@@ -35,46 +53,76 @@ def _sha256_file(path: Path) -> str:
 def _get_nytro_full_fn():
     """Optionally load and SHA-256-verify the Nytro C11 full VP9 header parser."""
     global _nytro_loaded_dir, _nytro_full_fn
-    artifact_dir_str = os.environ.get(_NYTRO_ENV_VAR)
+    artifact_dir_str = os.environ.get(_NYTRO_ENV_VAR, "").strip()
     if not artifact_dir_str:
         return None
-    if artifact_dir_str == _nytro_loaded_dir:
-        return _nytro_full_fn
-
     artifact_dir = Path(artifact_dir_str)
-    manifest_path = artifact_dir / _NYTRO_MANIFEST_NAME
-    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    resolved_dir = artifact_dir.resolve()
 
-    module = manifest["module"]
-    shared_lib_name = manifest["shared_lib"]
-    expected_hashes = {
-        f"{module}.pyvir": manifest["pyvir_sha256"],
-        f"{module}.pyrcert": manifest["pyrcert_sha256"],
-        shared_lib_name: manifest["shared_lib_sha256"],
-    }
-    for rel_name, expected in expected_hashes.items():
-        actual = _sha256_file(artifact_dir / rel_name)
-        if actual != expected:
-            raise RuntimeError(
-                f"Nytro artifact SHA-256 mismatch for {rel_name}: "
-                f"expected {expected}, got {actual}"
-            )
+    with _nytro_lock:
+        if resolved_dir == _nytro_loaded_dir and _nytro_full_fn is not None:
+            return _nytro_full_fn
 
-    lib_path = artifact_dir / shared_lib_name
-    lib = ctypes.CDLL(str(lib_path))
-    fn = getattr(lib, _NYTRO_SYMBOL_NAME)
-    fn.argtypes = (
-        ctypes.c_char_p,
-        ctypes.c_size_t,
-        ctypes.POINTER(ctypes.c_int64),
-        ctypes.c_size_t,
-        ctypes.POINTER(ctypes.c_int64),
-    )
-    fn.restype = ctypes.c_int
+        manifest_path = artifact_dir / _NYTRO_MANIFEST_NAME
+        if (
+            manifest_path.is_symlink()
+            or not manifest_path.resolve().is_relative_to(resolved_dir)
+            or not manifest_path.is_file()
+        ):
+            raise RuntimeError(f"Nytro manifest missing or escapes directory: {manifest_path}")
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        if not isinstance(manifest, dict):
+            raise RuntimeError("Nytro manifest must be a JSON object")
+        if manifest.get("schema") != _NYTRO_SCHEMA:
+            raise RuntimeError(f"Unexpected Nytro manifest schema: {manifest.get('schema')!r}")
+        module = manifest.get("module")
+        if module != _NYTRO_MODULE:
+            raise RuntimeError(f"Unexpected Nytro manifest module: {module!r}")
 
-    _nytro_loaded_dir = artifact_dir_str
-    _nytro_full_fn = fn
-    return fn
+        shared_lib_name = manifest.get("shared_lib")
+        if not _is_plain_relative_filename(shared_lib_name):
+            raise RuntimeError(f"Invalid Nytro shared_lib filename: {shared_lib_name!r}")
+
+        expected_hashes = {
+            f"{module}.pyvir": manifest.get("pyvir_sha256"),
+            f"{module}.pyrcert": manifest.get("pyrcert_sha256"),
+            shared_lib_name: manifest.get("shared_lib_sha256"),
+        }
+        for rel_name, expected in expected_hashes.items():
+            if not _is_plain_relative_filename(rel_name):
+                raise RuntimeError(f"Invalid Nytro artifact filename: {rel_name!r}")
+            if not isinstance(expected, str) or not _SHA256_HEX_RE.fullmatch(expected):
+                raise RuntimeError(f"Invalid SHA-256 digest for {rel_name}: {expected!r}")
+            target = artifact_dir / rel_name
+            if target.is_symlink():
+                raise RuntimeError(f"Nytro artifact must not be a symlink: {rel_name!r}")
+            resolved_target = target.resolve()
+            if not resolved_target.is_relative_to(resolved_dir) or not resolved_target.is_file():
+                raise RuntimeError(
+                    f"Nytro artifact escapes directory or is missing: {rel_name!r}"
+                )
+            actual = _sha256_file(resolved_target)
+            if not hmac.compare_digest(actual, expected):
+                raise RuntimeError(
+                    f"Nytro artifact SHA-256 mismatch for {rel_name}: "
+                    f"expected {expected}, got {actual}"
+                )
+
+        lib_path = (artifact_dir / shared_lib_name).resolve()
+        lib = ctypes.CDLL(str(lib_path))
+        fn = getattr(lib, _NYTRO_SYMBOL_NAME)
+        fn.argtypes = (
+            ctypes.c_void_p,
+            ctypes.c_size_t,
+            ctypes.POINTER(ctypes.c_int64),
+            ctypes.c_size_t,
+            ctypes.POINTER(ctypes.c_int64),
+        )
+        fn.restype = ctypes.c_int
+
+        _nytro_loaded_dir = resolved_dir
+        _nytro_full_fn = fn
+        return fn
 
 
 def _raise_nytro_vp9_error(code: int, out) -> None:
@@ -107,7 +155,10 @@ def _raise_nytro_vp9_error(code: int, out) -> None:
         raise SpanError("truncated color_config reserved bit", code="invalid_vp9")
     if code == -11:
         raise SpanError("truncated keyframe dimensions", code="invalid_vp9")
-    raise SpanError("truncated VP9 frame header", code="invalid_vp9")
+    raise SpanError(
+        f"unexpected Nytro VP9 parser error code: {code}",
+        code="invalid_vp9",
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -126,9 +177,9 @@ class _BitReader:
 
     __slots__ = ("_bit_pos", "_data")
 
-    def __init__(self, data: bytes, bit_pos: int = 0) -> None:
+    def __init__(self, data: bytes) -> None:
         self._data = data
-        self._bit_pos = bit_pos
+        self._bit_pos = 0
 
     def read_bits(self, count: int) -> int | None:
         if count == 0:
@@ -169,12 +220,21 @@ def parse_vp9_header(data: bytes) -> Vp9FrameInfo:
         if status == 0:
             code = ret.value
             if code == 3:
+                profile = int(out[0])
+                width = int(out[3])
+                height = int(out[4])
+                if not (0 <= profile <= 3 and 1 <= width <= 65536 and 1 <= height <= 65536):
+                    raise SpanError(
+                        f"invalid Nytro VP9 keyframe output: profile={profile}, "
+                        f"width={width}, height={height}",
+                        code="invalid_vp9",
+                    )
                 return Vp9FrameInfo(
-                    profile=int(out[0]),
+                    profile=profile,
                     is_keyframe=True,
                     show_frame=out[2] == 1,
-                    width=int(out[3]),
-                    height=int(out[4]),
+                    width=width,
+                    height=height,
                 )
             if code == 2:
                 return Vp9FrameInfo(
