@@ -452,6 +452,7 @@
       "ecosystem": "python",
       "name": "respan-instrumentation-pipecat",
       "path": "python-sdks/instrumentations/respan-instrumentation-pipecat",
+      "python_tests": true,
       "registry": "pypi"
     },
     {
