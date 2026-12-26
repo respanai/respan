@@ -476,7 +476,7 @@ def test_embedding_serialization_failure_keeps_response_identity(telemetry):
         model = "fixture"
 
     assert asyncio.run(Client().get_embeddings(["fixture"])) is result
-    assert (
-        SpanAttributes.TRACELOOP_ENTITY_OUTPUT
-        not in telemetry[1].get_finished_spans()[0].attributes
-    )
+    # Values the serializer can't convert are recorded as a type placeholder,
+    # never through repr.
+    attrs = telemetry[1].get_finished_spans()[0].attributes
+    assert attrs[SpanAttributes.TRACELOOP_ENTITY_OUTPUT] == '["<Opaque>"]'
