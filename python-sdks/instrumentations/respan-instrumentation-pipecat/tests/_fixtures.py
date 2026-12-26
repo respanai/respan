@@ -1,6 +1,7 @@
 """Released Pipecat pipeline/observer fixtures; no SDK methods are replaced."""
 
 import asyncio
+import copy
 
 from openai import _exceptions
 
@@ -35,6 +36,11 @@ except ImportError:
     CURRENT = False
 
 
+# Every setting is given; newer Pipecat releases iterate "extensions", so it
+# must be a list rather than None.
+SETTINGS_OVERRIDES = {"model": "fixture-pipecat", "extra": {}, "extensions": []}
+
+
 class Service(LLMService):
     def __init__(
         self,
@@ -50,13 +56,7 @@ class Service(LLMService):
             name="FixtureLLM",
             settings=LLMSettings(
                 **{
-                    f.name: (
-                        "fixture-pipecat"
-                        if f.name == "model"
-                        else {}
-                        if f.name == "extra"
-                        else None
-                    )
+                    f.name: copy.copy(SETTINGS_OVERRIDES.get(f.name))
                     for f in __import__("dataclasses").fields(LLMSettings)
                 }
             ),
