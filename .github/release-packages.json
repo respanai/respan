@@ -635,6 +635,7 @@
       "ecosystem": "python",
       "name": "respan-instrumentation-weaviate",
       "path": "python-sdks/instrumentations/respan-instrumentation-weaviate",
+      "python_tests": true,
       "registry": "pypi"
     },
     {
