@@ -685,3 +685,7 @@ def test_actual_canonical_priority_under_native_attribute_limit(engine, runtime)
     span = runtime[1].get_finished_spans()[-1]
     assert "traceloop.entity.input" in span.attributes
     assert "traceloop.entity.output" in span.attributes
+    attrs = span.attributes
+    assert attrs["respan.entity.log_type"] == "task" and attrs["db.system"] == "milvus"
+    # Processor metadata keeps only the room left by the operation's own keys.
+    assert len(attrs) == 128 and any(k.startswith("respan.metadata.") for k in attrs)
