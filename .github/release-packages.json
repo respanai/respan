@@ -527,6 +527,7 @@
       "ecosystem": "python",
       "name": "respan-instrumentation-portkey",
       "path": "python-sdks/instrumentations/respan-instrumentation-portkey",
+      "python_tests": true,
       "registry": "pypi"
     },
     {
