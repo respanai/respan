@@ -25,7 +25,7 @@ langflow = ["langflow"]
 all = ["langgraph", "langflow"]
 
 [tool.poetry.group.dev.dependencies]
-pytest = "^8.4.1"
+pytest = "^9.0.3"
 
 [tool.poetry.plugins."respan.instrumentations"]
 langchain = "respan_instrumentation_langchain:LangChainInstrumentor"
