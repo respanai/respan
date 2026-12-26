@@ -4,16 +4,29 @@ import functools
 import shutil
 import threading
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+from importlib.metadata import version
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import pytest
-from browser_use.llm.views import ChatInvokeCompletion, ChatInvokeUsage
 from opentelemetry import trace
 from opentelemetry.sdk.trace import TracerProvider
 from opentelemetry.sdk.trace.export import SimpleSpanProcessor
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 from respan_instrumentation_browser_use import BrowserUseInstrumentor
+
+if TYPE_CHECKING:
+    from browser_use.llm.views import ChatInvokeUsage
+
+# browser-use 0.13 and 1.x share no API: each line's tests import their own, so
+# only the installed line's files are collected. CI resolves the newest allowed
+# browser-use (1.x); the 0.13 suite runs with browser-use==0.13.* installed.
+BROWSER_USE_1X = int(version("browser-use").split(".")[0]) >= 1
+collect_ignore = (
+    ["test_baseline.py", "test_instrumentation.py"]
+    if BROWSER_USE_1X
+    else ["test_browser_use_1x.py"]
+)
 
 
 @pytest.fixture
@@ -35,6 +48,8 @@ def instrumentor(exporter):
 
 
 def usage() -> ChatInvokeUsage:
+    from browser_use.llm.views import ChatInvokeUsage
+
     return ChatInvokeUsage(
         prompt_tokens=120,
         prompt_cached_tokens=20,
@@ -66,6 +81,8 @@ class ScriptedLLM:
         return self.model
 
     async def ainvoke(self, messages, output_format=None, **kwargs):
+        from browser_use.llm.views import ChatInvokeCompletion
+
         self.calls += 1
         payload = self.outputs.pop(0)
         if callable(payload):  # a turn that depends on what the model was shown
@@ -81,7 +98,9 @@ def prompt_text(messages) -> str:
     for message in messages:
         content = getattr(message, "content", None)
         parts = content if isinstance(content, list) else [content]
-        texts.extend(p if isinstance(p, str) else getattr(p, "text", "") or "" for p in parts)
+        texts.extend(
+            p if isinstance(p, str) else getattr(p, "text", "") or "" for p in parts
+        )
     return "\n".join(texts)
 
 
