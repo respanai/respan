@@ -1,15 +1,80 @@
 from __future__ import annotations
 
 import asyncio
+import ctypes
+import hashlib
+import json
+import os
 import struct
 from collections import deque
 from dataclasses import dataclass
+from pathlib import Path
 
 from .errors import SpanError
 
 MAX_VP9_FRAME_BYTES = 1024 * 1024
 DEFAULT_MAX_BUFFER_BYTES = 40 * 1024 * 1024
 DEFAULT_MAX_BUFFER_FRAMES = 3_600
+_NYTRO_ENV_VAR = "RESPAN_NYTRO_VP9_DIR"
+_NYTRO_MANIFEST_NAME = "parse_vp9_flags.native-manifest.json"
+_NYTRO_SYMBOL_NAME = "parse_vp9_flags_parse_vp9_flags_rt"
+
+_nytro_loaded_dir: str | None = None
+_nytro_flags_fn = None
+_nytro_c_int64_4 = ctypes.c_int64 * 4
+
+
+def _sha256_file(path: Path) -> str:
+    h = hashlib.sha256()
+    with path.open("rb") as f:
+        for chunk in iter(lambda: f.read(65536), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def _get_nytro_flags_fn():
+    """Optionally load and SHA-256-verify the Nytro C11 VP9 header flags kernel."""
+    global _nytro_loaded_dir, _nytro_flags_fn
+    artifact_dir_str = os.environ.get(_NYTRO_ENV_VAR)
+    if not artifact_dir_str:
+        return None
+    if artifact_dir_str == _nytro_loaded_dir:
+        return _nytro_flags_fn
+
+    artifact_dir = Path(artifact_dir_str)
+    manifest_path = artifact_dir / _NYTRO_MANIFEST_NAME
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+
+    module = manifest["module"]
+    shared_lib_name = manifest["shared_lib"]
+    expected_hashes = {
+        f"{module}.pyvir": manifest["pyvir_sha256"],
+        f"{module}.pyrcert": manifest["pyrcert_sha256"],
+        shared_lib_name: manifest["shared_lib_sha256"],
+    }
+    for rel_name, expected in expected_hashes.items():
+        actual = _sha256_file(artifact_dir / rel_name)
+        if actual != expected:
+            raise RuntimeError(
+                f"Nytro artifact SHA-256 mismatch for {rel_name}: "
+                f"expected {expected}, got {actual}"
+            )
+
+    lib_path = artifact_dir / shared_lib_name
+    lib = ctypes.CDLL(str(lib_path))
+    fn = getattr(lib, _NYTRO_SYMBOL_NAME)
+    fn.argtypes = (
+        ctypes.c_char_p,
+        ctypes.c_size_t,
+        ctypes.POINTER(ctypes.c_int64),
+        ctypes.c_size_t,
+        ctypes.POINTER(ctypes.c_int64),
+    )
+    fn.restype = ctypes.c_int
+
+    _nytro_loaded_dir = artifact_dir_str
+    _nytro_flags_fn = fn
+    return fn
 
 
 @dataclass(frozen=True, slots=True)
@@ -28,9 +93,9 @@ class _BitReader:
 
     __slots__ = ("_bit_pos", "_data")
 
-    def __init__(self, data: bytes) -> None:
+    def __init__(self, data: bytes, bit_pos: int = 0) -> None:
         self._data = data
-        self._bit_pos = 0
+        self._bit_pos = bit_pos
 
     def read_bits(self, count: int) -> int | None:
         if count == 0:
@@ -62,6 +127,45 @@ def parse_vp9_header(data: bytes) -> Vp9FrameInfo:
             f"VP9 frame exceeds {MAX_VP9_FRAME_BYTES} bytes (got {len(data)})",
             code="invalid_vp9",
         )
+
+    nytro_fn = _get_nytro_flags_fn()
+    if nytro_fn is not None and isinstance(data, bytes):
+        out = _nytro_c_int64_4()
+        ret = ctypes.c_int64(0)
+        status = nytro_fn(data, len(data), out, 4, ctypes.byref(ret))
+        if status == 0:
+            code = ret.value
+            if code == -1:
+                frame_marker = (data[0] >> 6) & 3
+                raise SpanError(
+                    f"invalid VP9 frame_marker {frame_marker} (expected 2)",
+                    code="invalid_vp9",
+                )
+            if code == -2:
+                raise SpanError("invalid VP9 profile 3 reserved bit", code="invalid_vp9")
+            profile = int(out[0])
+            if code == 1:
+                return Vp9FrameInfo(
+                    profile=profile,
+                    is_keyframe=False,
+                    show_frame=True,
+                    width=None,
+                    height=None,
+                )
+            if profile == 3 and len(data) < 2:
+                raise SpanError("truncated VP9 frame header", code="invalid_vp9")
+            is_keyframe = out[1] == 1
+            show_frame = out[2] == 1
+            if not is_keyframe:
+                return Vp9FrameInfo(
+                    profile=profile,
+                    is_keyframe=False,
+                    show_frame=show_frame,
+                    width=None,
+                    height=None,
+                )
+            r = _BitReader(data, bit_pos=9 if profile == 3 else 8)
+            return _parse_vp9_keyframe_tail(r, profile, show_frame)
 
     r = _BitReader(data)
     frame_marker = r.read_bits(2)
@@ -114,6 +218,12 @@ def parse_vp9_header(data: bytes) -> Vp9FrameInfo:
             height=None,
         )
 
+    return _parse_vp9_keyframe_tail(r, profile, show_frame)
+
+
+def _parse_vp9_keyframe_tail(
+    r: _BitReader, profile: int, show_frame: bool
+) -> Vp9FrameInfo:
     sync0 = r.read_bits(8)
     sync1 = r.read_bits(8)
     sync2 = r.read_bits(8)
