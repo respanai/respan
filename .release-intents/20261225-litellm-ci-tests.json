@@ -1,0 +1,6 @@
+{
+  "summary": "LiteLLM instrumentation tests pass with current LiteLLM releases and run in CI",
+  "packages": {
+    "respan-instrumentation-litellm": "none"
+  }
+}
