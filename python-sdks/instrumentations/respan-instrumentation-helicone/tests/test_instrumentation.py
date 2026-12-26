@@ -26,7 +26,7 @@ def test_manifest_pins_tested_helicone_helpers_minor_line():
     )
     assert (
         manifest["tool"]["poetry"]["dependencies"]["opentelemetry-semantic-conventions"]
-        == ">=0.65b0,<0.66"
+        == ">=0.66b2,<1"
     )
 
 

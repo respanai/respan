@@ -1150,6 +1150,31 @@ def _custom_attrs(
     return "task", attrs
 
 
+def _fit_attribute_budget(span: Any, extra: dict[str, Any]) -> dict[str, Any]:
+    """Keep only the extra attributes that fit the span's attribute limit.
+
+    When a span's attribute dict is full, OpenTelemetry SDK 1.46.2 drops the new
+    key while 1.45.2 evicts the oldest one, so writing more than fits loses either
+    the convenience copies or the canonical bodies. The canonical attributes are
+    written first and the flattened convenience copies get what is left, in order.
+    ``Span.attributes`` is a read-only proxy without the limit, so this reads the
+    SDK span's bounded dict; other span types get everything.
+    """
+    current = getattr(span, "_attributes", None)
+    maxlen = getattr(current, "maxlen", None)
+    if current is None or not isinstance(maxlen, int):
+        return extra
+    free = maxlen - len(current)
+    fitted: dict[str, Any] = {}
+    for key, value in extra.items():
+        if key in current:
+            fitted[key] = value
+        elif free > 0:
+            fitted[key] = value
+            free -= 1
+    return fitted
+
+
 def emit_helicone_log(
     *,
     provider: str | None,
@@ -1280,14 +1305,17 @@ def emit_helicone_log(
             else semantic_kind
         )
         span.update_name(span_name)
-        convenience = {
+        canonical = {
             key: value
             for key, value in attrs.items()
-            if key.startswith((_PROMPT_PREFIX, _COMPLETION_PREFIX))
+            if not key.startswith((_PROMPT_PREFIX, _COMPLETION_PREFIX))
         }
-        span.set_attributes(convenience)
+        span.set_attributes(canonical)
         span.set_attributes(
-            {key: value for key, value in attrs.items() if key not in convenience}
+            _fit_attribute_budget(
+                span,
+                {key: value for key, value in attrs.items() if key not in canonical},
+            )
         )
         span.set_status(
             Status(

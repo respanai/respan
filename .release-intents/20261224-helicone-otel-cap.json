@@ -1,0 +1,4 @@
+{
+  "summary": "Helicone instrumentation: allow current OpenTelemetry releases (semantic conventions >=0.66b2, so opentelemetry-api >=1.45.2) and keep the full request/response attributes when a span's attribute limit is reached.",
+  "packages": {"respan-instrumentation-helicone": "patch"}
+}
