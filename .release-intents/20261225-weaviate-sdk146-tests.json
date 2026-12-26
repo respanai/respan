@@ -1,0 +1,6 @@
+{
+  "summary": "Weaviate instrumentation tests pass with OpenTelemetry SDK 1.46 and run in CI",
+  "packages": {
+    "respan-instrumentation-weaviate": "none"
+  }
+}
