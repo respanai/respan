@@ -13,6 +13,15 @@ hook, so this package wraps the same seams from outside: `Agent.run`,
 `Agent.step`, `Agent.rerun_history`, `Tools.act` and browser-use's chat-model
 layer. Nothing in browser-use is forked; spans are standard OpenTelemetry.
 
+browser-use 1.x (a rewrite on Pydantic AI, with no `observe` hooks, steps or
+actions) is detected at activation (`Agent.step` no longer exists). There the
+package wraps `Agent.run` for the agent span and `Agent._build`, which creates
+the Pydantic AI agent: that agent is instrumented with
+`respan-instrumentation-pydantic-ai` (the `v1` extra) for each run (activated
+when the run starts, released when it ends) so its model-request and tool spans
+nest under the run. Without the extra only the agent span is recorded and one
+warning per process names the extra.
+
 ## Coverage
 
 | | Laminar | Respan |
@@ -65,23 +74,82 @@ layer. Nothing in browser-use is forked; spans are standard OpenTelemetry.
 - **Step names:** every step shows as `task`; the step number is in metadata
   (`browser_use.step.number`).
 - **Screenshot links** appear on the log detail view, not in list views.
-- **Version range:** `browser-use >=0.13,<0.14`. The wrapped seams have been
-  stable since 0.6; the range widens after each minor is tested.
+- **Version range:** `browser-use >=0.13,<2`: 0.13 through the seams above, 1.x
+  through `Agent.run` / `Agent._build` and Pydantic AI. Tested on 0.13.4 and 1.0.12.
+  The `v1` extra is optional because full `pydantic-ai` cannot be installed next
+  to browser-use 0.13's pins (0.13.4 pins `anthropic==0.76.0`; pydantic-ai's
+  anthropic extra needs `anthropic>=1.9`).
+
+### browser-use 1.x
+
+- **No session replay.** `record_session` (or `RESPAN_RECORD_SESSION`) is ignored
+  on 1.x with a debug log; runs are traced without a replay. The 0.13 recorder
+  hooks browser-use's CDP session manager, which 1.x replaced with
+  browser-harness.
+- **Judge and compaction requests are not spans.** The judge
+  (`judge=True`, the default) and context compaction call the model outside the
+  Pydantic AI agent run (a separate judge agent and direct model requests). Their
+  tokens and cost are included in the agent span's `usage` and `cost_usd`;
+  `judge_verdict` (and `judgement` with content on) is on the agent span. With a
+  global `PydanticAIInstrumentor()` (or `Agent.instrument_all()`) already active,
+  the judge's separate agent is traced by it, with that global content setting,
+  not this instrumentor's `capture_content`.
+- **No per-cell browser state.** 1.x has no step history: page URL, title and
+  screenshots are not attributes; screenshots a cell returns to the model appear
+  on that `tool` span's output and the next `chat` span's prompt
+  (`capture_screenshots=False` drops them).
+- **An extra `agent` span:** the Pydantic AI agent run shows as its own `agent`
+  span under `agent.browser_use`.
+- **Provider SDK suppression covers the whole run** (with the `v1` extra only).
+  OpenTelemetry's language-model suppression key (and Respan's OpenAI switch) is
+  set for the run, so an LLM call a custom tool makes with a provider SDK during
+  the run is not logged by that SDK's instrumentation. Without the extra nothing
+  is suppressed.
+- **Grouping and masking of other spans** apply to spans started in the run's
+  context: two span processors are registered on the tracer provider while a run
+  is active. A span another library starts in a separate thread without
+  propagating the OpenTelemetry context is not grouped or masked.
 
 ## Verification
 
-- `tests/test_baseline.py` is the wire contract. It runs a real headless Chrome
+- `tests/test_baseline.py` is the 0.13 wire contract. It runs a real headless Chrome
   agent through `Respan(...)` and asserts, on every exported span: flat
   `respan.metadata.<key>`, `customer_identifier`, thread / session / trace group
   defaulting to the Agent's session id (customer values win), follow-up runs in
   the same thread, parallel agents in separate traces, content off keeps ids and
-  drops content, `sensitive_data` never exported, replays in one trace. CI runs it.
+  drops content, `sensitive_data` never exported, replays in one trace.
   Session replay: a recorded run uploads a full snapshot plus incremental events,
   typed values and `sensitive_data` never in the payload, the reserved link lands
   on every span with its own `#t` offset (children never before their parent) and
   a marker per span is uploaded, a backend without reserve still links the root
   span, the stream follows a new tab, an upload failure leaves the run
   intact (and a local player), and content off records nothing.
+- `tests/test_browser_use_1x.py` runs real browser-use 1.x Agents on a local
+  Chromium with a scripted Pydantic AI `FunctionModel`: the agent span (input,
+  status, usage, final result), nested `chat` and `python` cell `tool` spans,
+  content off, follow-up runs grouped (Pydantic AI spans included) and the
+  Pydantic AI agent released after each run, `sensitive_data` masked in Pydantic
+  AI spans, `status='error'` results and raised exceptions marked as errors, the
+  missing `v1` extra (one warning, no suppression, import cached), deactivation
+  restoring browser-use's methods, and every span exported through `Respan(...)`
+  with caller metadata.
+- **Which suite runs.** The two lines share no API, so `tests/conftest.py`
+  collects only the installed line's files. CI runs only the 1.x suite: its
+  Package tests step resolves the newest allowed browser-use (1.x), and
+  `tests/requirements.txt` adds the `v1` extra's package from this checkout.
+  CI does not run the 0.13 suite; run it manually with the same step,
+  `PIP_CONSTRAINT` pinning browser-use 0.13.4 and without `tests/requirements.txt`
+  (the extra does not install next to 0.13), from the package directory:
+
+  ```bash
+  echo "browser-use==0.13.4" > /tmp/c013.txt
+  rm tests/requirements.txt   # in a scratch copy of the checkout
+  PIP_CONSTRAINT=/tmp/c013.txt GITHUB_WORKSPACE=<repo root> \
+    PACKAGE_PATH=python-sdks/instrumentations/respan-instrumentation-browser-use \
+    bash <the Package tests step script from .github/workflows/ci.yml>
+  ```
+
+  Both suites need Chrome or Chromium on `PATH` for the browser tests.
 - `examples/browser-use/run_all.py` runs 27 scenarios mirroring browser-use's own
   examples against a live Respan environment and checks every trace it reads
   back: exported vs stored span count, one root, a tool span per executed action,
