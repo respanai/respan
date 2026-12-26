@@ -1,0 +1,7 @@
+{
+  "summary": "respan-tracing and respan-exporter-openai-agents install on Python 3.14",
+  "packages": {
+    "respan-tracing": "minor",
+    "respan-exporter-openai-agents": "minor"
+  }
+}
