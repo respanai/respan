@@ -1,0 +1,6 @@
+{
+  "summary": "Only decode PNG, JPEG and WebP when compacting inline images in traces, so other Pillow decoders never see traced data",
+  "packages": {
+    "respan-tracing": "patch"
+  }
+}

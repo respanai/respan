@@ -69,6 +69,7 @@ logger = logging.getLogger(__name__)
 ERROR_MESSAGE_LIMIT = 500
 SCREENSHOT_MAX_WIDTH = 1280
 SCREENSHOT_JPEG_QUALITY = 70
+SCREENSHOT_DECODE_FORMATS = ("PNG", "JPEG", "WEBP")
 DATA_URL_PREFIX = "data:"
 PATCH_MARKER = "__respan_patched__"
 JSON_MAX_DEPTH = 32
@@ -279,7 +280,10 @@ def compact_image_data_url(
 
     Full-viewport PNG screenshots are ~0.5 MB of base64; large export batches
     time out. Returns the input unchanged when Pillow is missing, the data is
-    unreadable, or the JPEG would not be smaller.
+    unreadable, not a screenshot format, or the JPEG would not be smaller.
+    Traced messages can carry arbitrary images, so only the screenshot formats
+    are decoded: Pillow's other decoders (TIFF, FPX, EPS, ...) carry most of
+    its advisories and the Pillow version is the host app's, not ours.
     """
     header, _, payload = data_url.partition(",")
     if not header.startswith(DATA_URL_PREFIX) or not header.endswith(";base64"):
@@ -287,13 +291,18 @@ def compact_image_data_url(
     try:
         # Optional: Pillow ships with the frameworks that take screenshots.
         from PIL import Image
-
-        image = Image.open(io.BytesIO(base64.b64decode(payload, validate=True))).convert("RGB")
+    except ImportError:
+        return data_url
+    try:
+        image = Image.open(
+            io.BytesIO(base64.b64decode(payload, validate=True)),
+            formats=SCREENSHOT_DECODE_FORMATS,
+        ).convert("RGB")
         if image.width > max_width:
             image = image.resize((max_width, round(image.height * max_width / image.width)))
         out = io.BytesIO()
         image.save(out, "JPEG", quality=quality, optimize=True)
-    except (ImportError, OSError, ValueError, binascii.Error):
+    except (OSError, ValueError, binascii.Error, Image.DecompressionBombError):
         return data_url
     compact = f"data:image/jpeg;base64,{base64.b64encode(out.getvalue()).decode()}"
     return compact if len(compact) < len(data_url) else data_url
