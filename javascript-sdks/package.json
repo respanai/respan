@@ -60,7 +60,7 @@
     "adm-zip": "0.6.1",
     "ai": "7.0.136",
     "ajv": "8.20.0",
-    "axios": "1.21.1",
+    "axios": "1.23.0",
     "body-parser": "2.4.0",
     "brace-expansion": "5.0.13",
     "cross-spawn": "7.1.2",
