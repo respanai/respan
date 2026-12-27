@@ -33,7 +33,7 @@
     "@opentelemetry/semantic-conventions": "^1.43.0",
     "@respan/respan-sdk": "^1.1.7",
     "@respan/tracing": "^1.1.6",
-    "@traceloop/ai-semantic-conventions": "^0.13.0"
+    "@traceloop/ai-semantic-conventions": "^0.27.0"
   },
   "peerDependencies": {
     "@flue/opentelemetry": ">=1.0.0-beta.1",
@@ -45,8 +45,8 @@
     }
   },
   "devDependencies": {
-    "@flue/opentelemetry": "2.2.2",
-    "@flue/runtime": "2.2.2",
+    "@flue/opentelemetry": "2.3.1",
+    "@flue/runtime": "2.3.1",
     "@opentelemetry/context-async-hooks": "^2.10.0",
     "@types/node": "^22.15.29",
     "typescript": "^5.7.3",
