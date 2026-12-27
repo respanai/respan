@@ -67,6 +67,7 @@ func (c *Client) watchRTSP(ctx context.Context, input string, cfg StreamConfig, 
 	if err != nil {
 		return err
 	}
+	// #nosec G204 -- worker path is resolved by mediaWorker and exec does not invoke a shell
 	source, err := startVP9Source(exec.CommandContext(sourceCtx, worker, "copy", "0", "0", input), "copy", input)
 	if err != nil {
 		return err
