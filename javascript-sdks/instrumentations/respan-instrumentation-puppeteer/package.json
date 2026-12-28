@@ -47,7 +47,7 @@
   "dependencies": {
     "@opentelemetry/api": "^1.9.0",
     "@respan/respan-sdk": "^1.4.0",
-    "@traceloop/ai-semantic-conventions": "^0.13.0",
+    "@traceloop/ai-semantic-conventions": "^0.27.0",
     "jpeg-js": "^0.4.4",
     "pngjs": "^7.0.0"
   },
