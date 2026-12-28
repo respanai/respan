@@ -113,7 +113,7 @@ class Vp9Source:
 
 
 def worker_path() -> str:
-    override = os.getenv("RESPAN_MEDIA_BIN")
+    override = os.getenv("RESPAN_MEDIA_BIN") or os.getenv("OPENWATCH_MEDIA_BIN")
     if override:
         return override
     if (spec := find_spec("openwatch_media")) and spec.origin:

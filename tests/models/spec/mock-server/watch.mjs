@@ -113,13 +113,17 @@ export async function video(url, req, res, answers) {
   const bad = () =>
     json(400, { error: "bad_request", message: "invalid video request" });
   const { pathname, searchParams: q } = url;
-  const next = (seq, questions) => ({
-    type: "result",
-    seq,
-    video_ms: seq * 200,
-    latency_ms: 3.5,
-    answers: answers(questions, seq, "normal"),
-  });
+  // `mock:dropped` and `mock:large-dropped` drop frame 2: one numbered drop in its place.
+  const next = (seq, questions, dropped) =>
+    dropped && seq === 2
+      ? { type: "dropped", seq, count: 1, reason: "overloaded", video_ms: seq * 200 }
+      : {
+          type: "result",
+          seq,
+          video_ms: seq * 200,
+          latency_ms: 3.5,
+          answers: answers(questions, seq, "normal"),
+        };
   if (pathname === "/v1/videos" || pathname === "/v1/videos/uploads") {
     let questions;
     try {
@@ -139,6 +143,7 @@ export async function video(url, req, res, answers) {
       const id = randomUUID();
       jobs.set(id, {
         questions,
+        dropped: q.get("model") === "mock:large-dropped",
         authorization: req.headers.authorization,
         parts: new Set(),
       });
@@ -153,13 +158,15 @@ export async function video(url, req, res, answers) {
     for await (const chunk of req) size += chunk.length;
     if (!size || size !== Number(req.headers["content-length"])) return bad();
     const mode = q.get("model");
-    if (mode === "mock:large") return json(413, { error: "too_large" });
+    if (mode === "mock:large" || mode === "mock:large-dropped")
+      return json(413, { error: "too_large" });
     res.writeHead(200, { "Content-Type": "application/x-ndjson" });
     const line = (msg) => res.write(JSON.stringify(msg) + "\n");
     line({ type: "stream", id: "str_upload" });
+    if (mode === "mock:bad-drop") line(next(2, questions, true));
     line({ type: "ack", seq: 0, next: 0 });
     for (let i = 0; i < 5; i++) {
-      const row = JSON.stringify(next(i, questions));
+      const row = JSON.stringify(next(i, questions, mode === "mock:dropped"));
       res.write(row.slice(0, 10));
       res.write(row.slice(10) + "\n");
     }
@@ -206,7 +213,7 @@ export async function video(url, req, res, answers) {
   const after = Number(q.get("after") || 0);
   const data = [];
   for (let i = after; i < 5 && data.length < 2; ++i)
-    data.push(next(i, job.questions));
+    data.push(next(i, job.questions, job.dropped));
   return json(200, {
     data,
     has_more: after + data.length < 5,
@@ -243,7 +250,9 @@ export function relayPacket(packet, encoding, rec, answers, send, reject) {
       answers: answers(rec.questions, seq, "normal"),
       latency_ms: 2,
     };
-    if (rec.model === "mock:delayed") setTimeout(() => send(result), 30);
+    if (rec.model === "mock:drop-first" && seq === 0)
+      send({ type: "dropped", seq, count: 1, reason: "overloaded" });
+    else if (rec.model === "mock:delayed") setTimeout(() => send(result), 30);
     else send(result);
   }
   // The two-segment test must send both units before receiving any credit.

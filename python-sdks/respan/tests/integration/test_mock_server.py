@@ -125,6 +125,21 @@ async def test_watch_remote(mock_server_url: str, name: str, count: int) -> None
         assert [r["seq"] for r in rows] == list(range(count))
 
 
+@pytest.mark.parametrize("model", ["mock:dropped", "mock:large-dropped"])
+@pytest.mark.asyncio
+async def test_watch_upload_skips_numbered_drop(mock_server_url: str, model: str) -> None:
+    # Frame 2 comes back as {"type":"dropped","seq":2}: skip it and read on to `ended`.
+    async with Span(api_key="test", base_url=mock_server_url) as client:
+        rows = [
+            r
+            async for r in client.watch(
+                mock_server_url + "/source/clip.mp4", model=model, questions=_default_questions()
+            )
+        ]
+    assert [r["seq"] for r in rows] == [0, 1, 3, 4]
+    assert [r["t"] for r in rows] == [0, 0.2, 0.6, 0.8]
+
+
 @pytest.mark.parametrize("model", ["mock:truncated", "mock:error", "mock:large"])
 @pytest.mark.asyncio
 async def test_watch_job(mock_server_url: str, model: str) -> None:
@@ -170,6 +185,15 @@ async def test_watch_local(mock_server_url: str) -> None:
     async with Span(api_key="test", base_url=mock_server_url) as client:
         rows = client.watch(path, questions=_default_questions(), encode_locally=True)
         assert [r["t"] async for r in rows] == [0, 0.2, 0.4, 0.6, 0.8]
+
+
+@pytest.mark.asyncio
+async def test_relay_acks_first_drop_without_yielding_it(mock_server_url: str) -> None:
+    async with Span(api_key="test", base_url=mock_server_url) as client, asyncio.timeout(5):
+        rows = client.watch(
+            mock_server_url + "/source/live.m3u8", questions=_default_questions(), model="mock:drop-first"
+        )
+        assert [(row.seq, row.t) async for row in rows] == [(1, 0.2)]
 
 
 @pytest.mark.parametrize("model", ["mock:window", "mock:single"])

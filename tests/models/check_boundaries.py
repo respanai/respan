@@ -32,7 +32,7 @@ def main():
                 continue
             source = path.read_bytes().lower()
             source = source.replace(b"https://github.com/respanai/openwatch/releases/download/v", b"")
-            source = re.sub(rb"openwatch(?:[-_]media|-gst-vp9)\b", b"", source)
+            source = re.sub(rb"openwatch(?:[-_]media(?:_bin|_offline)?|-gst-vp9)\b", b"", source)
             if b"openwatch" in source:
                 raise SystemExit(f"Unexpected framework reference in {path.relative_to(ROOT)}")
     print("PASS: no OpenWatch dependency in the six SDKs")

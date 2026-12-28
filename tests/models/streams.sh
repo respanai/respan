@@ -13,7 +13,7 @@ if [[ -n "${RESPAN_MEDIA_BIN:-}" ]]; then
   export RESPAN_TEST_VIDEO="$tmp/two-seconds.mp4"
   ffmpeg -v error -stream_loop 1 -i "$RESPAN_WATCH_VIDEO" -c copy "$RESPAN_TEST_VIDEO"
 fi
-(cd python-sdks/respan && PYTHONPATH=src python3 -m pytest -q tests/integration/test_mock_server.py)
+(cd python-sdks/respan && PYTHONPATH=src python3 -m pytest -q tests/unit tests/integration/test_mock_server.py)
 (cd javascript-sdks/respan && npm exec --yes --package=vitest@4.1.12 -- vitest run tests/integration/)
 (cd go-sdks/respan && go test -count=1 -race ./...)
 mvn -f java-sdks/respan/pom.xml test

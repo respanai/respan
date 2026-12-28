@@ -21,7 +21,7 @@ import (
 
 const (
 	mediaRelease    = "https://github.com/respanai/openwatch/releases/download/v"
-	mediaVersion    = "0.1.0-alpha.10"
+	mediaVersion    = "0.1.0-alpha.11"
 	mediaExecutable = "openwatch-gst-vp9"
 	maxArchive      = 128 << 20
 	maxUnpacked     = 512 << 20
@@ -29,6 +29,9 @@ const (
 
 func mediaWorker(ctx context.Context) (string, error) {
 	if value := os.Getenv("RESPAN_MEDIA_BIN"); value != "" {
+		return value, nil
+	}
+	if value := os.Getenv("OPENWATCH_MEDIA_BIN"); value != "" {
 		return value, nil
 	}
 	if path, err := exec.LookPath(mediaExecutable); err == nil {
@@ -53,7 +56,7 @@ func mediaWorker(ctx context.Context) (string, error) {
 	if executable(worker) {
 		return worker, nil
 	}
-	if os.Getenv("RESPAN_MEDIA_OFFLINE") == "1" {
+	if os.Getenv("RESPAN_MEDIA_OFFLINE") == "1" || os.Getenv("OPENWATCH_MEDIA_OFFLINE") == "1" {
 		return "", errors.New("media runtime unavailable offline, set RESPAN_MEDIA_BIN")
 	}
 	asset := "openwatch-media-" + version + "-" + platform + "-" + arch + ".zip"

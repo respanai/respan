@@ -28,6 +28,7 @@ final class MediaRuntime {
 
     static String executable() throws IOException {
         String override = System.getenv("RESPAN_MEDIA_BIN");
+        if (override == null || override.isBlank()) override = System.getenv("OPENWATCH_MEDIA_BIN");
         if (override != null && !override.isBlank()) return override;
         String os = System.getProperty("os.name").toLowerCase(Locale.ROOT);
         String exe = "openwatch-gst-vp9" + (os.startsWith("windows") ? ".exe" : "");
@@ -47,13 +48,13 @@ final class MediaRuntime {
             default -> null;
         };
         if (platform == null || cpu == null) throw new IOException("unsupported platform, set RESPAN_MEDIA_BIN");
-        String version = "0.1.0-alpha.10";
+        String version = "0.1.0-alpha.11";
         String asset = "openwatch-media-" + version + "-" + platform + "-" + cpu;
         Path root = Path.of(System.getProperty("user.home"), ".cache", "respan");
         Path target = root.resolve(asset);
         Path executable = target.resolve("bin").resolve(exe);
         if (Files.isRegularFile(executable) && Files.isExecutable(executable)) return executable.toString();
-        if ("1".equals(System.getenv("RESPAN_MEDIA_OFFLINE")))
+        if ("1".equals(System.getenv("RESPAN_MEDIA_OFFLINE")) || "1".equals(System.getenv("OPENWATCH_MEDIA_OFFLINE")))
             throw new IOException("media offline and unavailable, set RESPAN_MEDIA_BIN");
         Files.createDirectories(root);
         Path temp = Files.createTempDirectory(root, ".media-");

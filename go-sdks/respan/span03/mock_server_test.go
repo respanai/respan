@@ -256,6 +256,16 @@ func TestSharedMockServerScenarios(t *testing.T) {
 		if err := c.Watch(ctx, ms.url+"/source/clip.mp4", large, func(*span03.FrameResult) error { received++; return nil }); err != nil || received != 5 {
 			t.Errorf("HTTP 413 fallback got %d results: %v", received, err)
 		}
+		// A numbered drop stands for frame 2: skip it and read on to ended.
+		for _, model := range []string{"mock:dropped", "mock:large-dropped"} {
+			cfg := scenarioCfg("normal", nil)
+			cfg.Model = model
+			var seqs []uint64
+			err := c.Watch(ctx, ms.url+"/source/clip.mp4", cfg, func(r *span03.FrameResult) error { seqs = append(seqs, r.Seq); return nil })
+			if err != nil || fmt.Sprint(seqs) != "[0 1 3 4]" {
+				t.Errorf("%s: got %v, err=%v", model, seqs, err)
+			}
+		}
 		legacy := scenarioCfg("normal", nil)
 		legacy.Model = "mock:legacy"
 		if err := c.Watch(ctx, ms.url+"/source/live.m3u8", legacy, func(*span03.FrameResult) error { t.Fatal("sent compressed packet without negotiation"); return nil }); !errors.Is(err, span03.ErrProtocol) {

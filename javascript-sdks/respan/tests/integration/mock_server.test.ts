@@ -293,6 +293,17 @@ describe("Shared mock-server scenario conformance (spec/mock-server/server.mjs)"
     expect(count).toBeGreaterThan(0);
   });
 
+  it("acknowledges a dropped relay frame at seq zero without yielding it", async () => {
+    const client = new Span({ apiKey: "test", baseUrl });
+    const rows = client.watch(baseUrl + "/source/live.m3u8", {
+      questions,
+      model: "mock:drop-first",
+    });
+    const received = [];
+    for await (const row of rows) received.push([row.seq, row.t]);
+    expect(received).toEqual([[1, 0.2]]);
+  });
+
   it.each(["mock:window", "mock:single"])(
     "honors cumulative input ACKs and drains %s credits",
     async (model) => {
@@ -389,6 +400,27 @@ describe("Shared mock-server scenario conformance (spec/mock-server/server.mjs)"
       times.push(row.t);
     expect(times).toEqual([0, 0.2, 0.4, 0.6, 0.8]);
   });
+  it.each(["mock:dropped", "mock:large-dropped"])(
+    "skips a numbered drop and reads on to ended (%s)",
+    async (model) => {
+      const client = new Span({ apiKey: "test", baseUrl });
+      const rows = [];
+      for await (const row of client.watch(new Blob(["movie"]), { questions, model }))
+        rows.push([row.seq, row.t]);
+      expect(rows).toEqual([
+        [0, 0],
+        [1, 0.2],
+        [3, 0.6],
+        [4, 0.8],
+      ]);
+    },
+  );
+  it("rejects a numbered drop ahead of the upload cursor", async () => {
+    const client = new Span({ apiKey: "test", baseUrl });
+    const rows = client.watch(new Blob(["movie"]), { questions, model: "mock:bad-drop" });
+    await expect(rows.next()).rejects.toMatchObject({ code: "fatal_protocol" });
+  });
+
   it.each(["mock:truncated", "mock:error"])(
     "propagates %s after incremental results",
     async (model) => {

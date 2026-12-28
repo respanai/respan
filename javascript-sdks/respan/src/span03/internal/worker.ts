@@ -7,7 +7,8 @@ import { maxSegment, type Packet } from "./input.js";
 import { SpanError } from "../error.js";
 
 export function mediaWorker(): string {
-  if (process.env.RESPAN_MEDIA_BIN) return process.env.RESPAN_MEDIA_BIN;
+  const override = process.env.RESPAN_MEDIA_BIN || process.env.OPENWATCH_MEDIA_BIN;
+  if (override) return override;
   try {
     // Both the original combined package and the per-platform loader expose this path.
     const media = createRequire(import.meta.url)("openwatch-media") as { executable: string };
