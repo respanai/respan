@@ -31,6 +31,7 @@ namespace respan::span03 {
 namespace {
 std::string worker_path() {
     const char* worker = std::getenv("RESPAN_MEDIA_BIN");
+    if (!worker || !*worker) worker = std::getenv("OPENWATCH_MEDIA_BIN");
     if (worker && *worker) return worker;
     namespace fs = std::filesystem;
     fs::path host;

@@ -32,7 +32,10 @@ fn executable(path: &Path) -> bool {
 }
 
 pub(crate) async fn worker() -> io::Result<PathBuf> {
-    if let Some(value) = env::var_os("RESPAN_MEDIA_BIN").filter(|v| !v.is_empty()) {
+    if let Some(value) = ["RESPAN_MEDIA_BIN", "OPENWATCH_MEDIA_BIN"]
+        .iter()
+        .find_map(|key| env::var_os(key).filter(|v| !v.is_empty()))
+    {
         return Ok(value.into());
     }
     if let Some(path) = env::var_os("PATH").and_then(|paths| {
@@ -65,7 +68,10 @@ pub(crate) async fn worker() -> io::Result<PathBuf> {
     if executable(&path) {
         return Ok(path);
     }
-    if env::var("RESPAN_MEDIA_OFFLINE").as_deref() == Ok("1") {
+    if ["RESPAN_MEDIA_OFFLINE", "OPENWATCH_MEDIA_OFFLINE"]
+        .iter()
+        .any(|key| env::var(key).as_deref() == Ok("1"))
+    {
         return Err(io::Error::other(
             "media unavailable offline, set RESPAN_MEDIA_BIN",
         ));

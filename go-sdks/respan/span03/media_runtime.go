@@ -31,6 +31,9 @@ func mediaWorker(ctx context.Context) (string, error) {
 	if value := os.Getenv("RESPAN_MEDIA_BIN"); value != "" {
 		return value, nil
 	}
+	if value := os.Getenv("OPENWATCH_MEDIA_BIN"); value != "" {
+		return value, nil
+	}
 	if path, err := exec.LookPath(mediaExecutable); err == nil {
 		return path, nil
 	}
@@ -53,7 +56,7 @@ func mediaWorker(ctx context.Context) (string, error) {
 	if executable(worker) {
 		return worker, nil
 	}
-	if os.Getenv("RESPAN_MEDIA_OFFLINE") == "1" {
+	if os.Getenv("RESPAN_MEDIA_OFFLINE") == "1" || os.Getenv("OPENWATCH_MEDIA_OFFLINE") == "1" {
 		return "", errors.New("media runtime unavailable offline, set RESPAN_MEDIA_BIN")
 	}
 	asset := "openwatch-media-" + version + "-" + platform + "-" + arch + ".zip"
