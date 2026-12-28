@@ -10,12 +10,13 @@ packages = [
 ]
 
 [tool.poetry.dependencies]
-python = ">=3.11,<3.14"
+python = ">=3.11,<3.15"
+# Python 3.14 supports model clients only until the tracing stack supports it.
 # Floor is the release that resolves BEDROCK/VERTEXAI block_instruments to
 # Traceloop's real entry-point names (boto3 / google_cloud_aiplatform). Below
 # it, auto mode can't dedup those two providers' OTEL twins and Bedrock/Vertex
 # calls get traced twice (native plugin + OTEL instrumentor).
-respan-tracing = ">=2.17.1"
+respan-tracing = { version = ">=2.17.1", python = "<3.14" }
 
 # Native (Traceloop-free) instrumentors for the direct LLM SDKs, bundled so a
 # bare `Respan()` auto-traces them with no extra packages. They are discovered
@@ -33,13 +34,13 @@ respan-tracing = ">=2.17.1"
 # optional (the patch bumps in this PR's release intent). The prior versions
 # hard-require the SDK, so a lower floor would let a resolver drag in
 # openai/boto3/google-cloud-aiplatform/etc. — the exact bloat this bundling avoids.
-respan-instrumentation-openai = ">=1.2.1,<2.0.0"       # OpenAI + Azure OpenAI
-respan-instrumentation-anthropic = ">=1.0.2,<2.0.0"
-respan-instrumentation-aws-bedrock = ">=0.1.1,<1.0.0"
-respan-instrumentation-vertexai = ">=0.1.1,<1.0.0"     # Gemini via Vertex AI
-respan-instrumentation-google-genai = ">=0.1.1,<1.0.0" # Gemini via the Google GenAI SDK
-respan-instrumentation-together = ">=0.1.1,<1.0.0"
-respan-instrumentation-ollama = ">=0.1.1,<1.0.0"
+respan-instrumentation-openai = { version = ">=1.2.1,<2.0.0", python = "<3.14" }       # OpenAI + Azure OpenAI
+respan-instrumentation-anthropic = { version = ">=1.0.2,<2.0.0", python = "<3.14" }
+respan-instrumentation-aws-bedrock = { version = ">=0.1.1,<1.0.0", python = "<3.14" }
+respan-instrumentation-vertexai = { version = ">=0.1.1,<1.0.0", python = "<3.14" }     # Gemini via Vertex AI
+respan-instrumentation-google-genai = { version = ">=0.1.1,<1.0.0", python = "<3.14" } # Gemini via the Google GenAI SDK
+respan-instrumentation-together = { version = ">=0.1.1,<1.0.0", python = "<3.14" }
+respan-instrumentation-ollama = { version = ">=0.1.1,<1.0.0", python = "<3.14" }
 
 httpx = { version = ">=0.27,<1", optional = true }
 anyio = { version = ">=4.4", optional = true }

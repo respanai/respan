@@ -4,7 +4,7 @@ The clients send the provider's JSON format to the
 hosted Respan Gateway. Each SDK contains its own Span-03 client, including the
 WebSocket protocol, acknowledgement window, reconnect and replay logic, image
 and video input, and response types. The model clients do not start tracing. The existing Python and JavaScript distributions still install their
-observability dependencies. Their root exports retain their previous meaning.
+observability dependencies on supported runtimes. Python 3.14 supports only model clients. Use Python 3.11–3.13 for tracing.
 
 Set `RESPAN_API_KEY` in the server process. The gateway defaults to
 `https://gateway.respan.ai`. To use a test deployment, set
@@ -13,7 +13,7 @@ credentials and URL are passed to Span-03. Do not put a key in a browser bundle.
 
 ## Python
 
-Install `python -m pip install 'respan-ai[models]'` in a Python 3.11–3.13
+Install `python -m pip install 'respan-ai[models]'` in a Python 3.11–3.14
 environment. Replace the model IDs with IDs available in your account.
 
 ```python

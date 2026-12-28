@@ -27,7 +27,8 @@ for streaming, media options and provider formats.
 
 ## Requirements
 
-- Python 3.11, 3.12, or 3.13
+- Model clients support Python 3.11 through 3.14 with `respan-ai[models]`.
+- Tracing and auto-instrumentation require Python 3.11 through 3.13.
 - A Respan API key for telemetry export
 - The provider SDK used by your application
 
