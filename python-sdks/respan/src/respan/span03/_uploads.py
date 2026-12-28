@@ -39,7 +39,12 @@ class Results:
     def accept(self, raw: str | bytes) -> tuple[str, dict[str, Any]]:
         kind, msg = validate_server_message(raw, self.kinds)
         if kind == "dropped":
-            raise invalid(f"video frames dropped: {msg['reason']}")
+            # A numbered drop takes the place of that frame's result.
+            if "seq" in msg:
+                if msg["seq"] != self.next:
+                    raise invalid("invalid video timestamp or sequence")
+                self.next += 1
+            return kind, msg
         if kind == "result":
             ms = msg.get("video_ms", msg["seq"] * 1000 / self.fps)
             if not is_finite_number(ms) or ms < 0 or msg["seq"] != self.next:
@@ -174,7 +179,9 @@ class VideoUpload:
                 if not isinstance(data, list) or (not data and page.get("has_more")):
                     raise invalid("invalid video page")
                 for item in cast(list[Any], data):
-                    _, msg = results.accept(json.dumps(item))
+                    kind, msg = results.accept(json.dumps(item))
+                    if kind == "dropped" and "seq" in msg:
+                        continue
                     if not isinstance(msg, FrameResult):
                         raise invalid("unexpected video job record")
                     yield msg

@@ -29,13 +29,17 @@ export function resultsFor(settings: Settings) {
   const kinds = new Map<string, AnswerValueKey>(
     settings.questions.map((q) => [q.id, questionKind(q)]),
   );
-  return (raw: string): FrameResult | "ended" | undefined => {
+  // A numbered drop advances the same cursor as a result, without yielding a frame.
+  let next = 0;
+  return (raw: string): FrameResult | number | "ended" | undefined => {
     const msg = decodeMessage(raw, kinds);
     if (msg.type === "error") throw new SpanError(msg.message, msg.code);
     if (msg.type === "ended") return "ended";
-    if (msg.type === "dropped")
-      throw new SpanError("Video frame dropped: " + msg.reason, "frame_dropped");
-    if (msg.type !== "result") return;
+    if (msg.type !== "dropped" && msg.type !== "result") return;
+    if (msg.seq === undefined) return;
+    if (msg.seq !== next) invalid("Invalid video sequence");
+    next++;
+    if (msg.type === "dropped") return msg.seq;
     const ms = parseServerMessage(raw).video_ms ?? (msg.seq * 1000) / settings.fps;
     if (typeof ms !== "number" || !Number.isFinite(ms) || ms < 0) invalid("Invalid video_ms");
     return { ...msg, t: ms / 1000 };
@@ -160,7 +164,7 @@ export async function* upload(source: Blob | Response, settings: Settings, gatew
           signal.throwIfAborted();
           const row = decode(line);
           if (row === "ended") return;
-          if (row) yield row;
+          if (typeof row === "object") yield row;
         }
         invalid("Video stream closed before ended");
       }
@@ -210,10 +214,11 @@ export async function* upload(source: Blob | Response, settings: Settings, gatew
       for (const entry of data) {
         signal.throwIfAborted();
         const row = decode(JSON.stringify(entry));
-        if (!row || row === "ended" || row.seq < after || row.seq >= next_after)
+        const seq = typeof row === "object" ? row.seq : row;
+        if (typeof seq !== "number" || seq < after || seq >= next_after)
           invalid("Unexpected video result");
-        after = row.seq + 1;
-        yield row;
+        after = seq + 1;
+        if (typeof row === "object") yield row;
       }
       after = next_after;
       if (!has_more) break;

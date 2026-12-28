@@ -46,7 +46,7 @@ anyio = { version = ">=4.4", optional = true }
 m3u8 = { version = ">=6,<7", optional = true }
 python-multipart = { version = ">=0.0.20,<1", optional = true }
 pydantic = { version = ">=2.7", optional = true }
-openwatch-media = { version = "==0.1.0a10", optional = true }
+openwatch-media = { version = ">=0.1.0a10,<=0.1.0a11", optional = true }
 websockets = { version = ">=14", optional = true }
 
 [tool.poetry.extras]

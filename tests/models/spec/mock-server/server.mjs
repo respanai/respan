@@ -730,6 +730,11 @@ server.on("upgrade", (req, socket) => {
           if (msg.type === "ack" && typeof msg.seq === "number") {
             rec.clientAck = Math.max(rec.clientAck, msg.seq);
           } else if (msg.type === "end") {
+            if (rec.model === "mock:drop-first" &&
+                !rec.clientMessages.some(m => m.type === "ack" && m.seq === 1)) {
+              sendWsClose(socket, conn, 4400, "missing ACK for numbered drop");
+              return;
+            }
             if (watchMode === "sparse-watch" || watchMode === "silent-watch") {
               if (rec.receivedSeqs.length !== 3) {
                 sendWsClose(socket, conn, 4400, "expected three inputs before end");

@@ -1439,6 +1439,16 @@ void test_shared_mock_server_scenarios() {
             }
         }
     }
+    // A numbered drop stands for frame 2: skip it and read on to ended.
+    for (auto model : {"mock:dropped", "mock:large-dropped"}) {
+        cfg["model"] = model;
+        std::vector<uint64_t> seqs;
+        client.watch(mock.url() + "/source/clip.mp4", cfg.dump(), [&](const auto& result) {
+            seqs.push_back(result.seq);
+            return true;
+        });
+        OW_CHECK((seqs == std::vector<uint64_t>{0, 1, 3, 4}));
+    }
     for (auto model : {"mock:large", "mock:truncated", "mock:error"}) {
         cfg["model"] = model;
         int count = 0;

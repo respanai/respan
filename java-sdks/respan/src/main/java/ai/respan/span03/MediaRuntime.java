@@ -47,7 +47,7 @@ final class MediaRuntime {
             default -> null;
         };
         if (platform == null || cpu == null) throw new IOException("unsupported platform, set RESPAN_MEDIA_BIN");
-        String version = "0.1.0-alpha.10";
+        String version = "0.1.0-alpha.11";
         String asset = "openwatch-media-" + version + "-" + platform + "-" + cpu;
         Path root = Path.of(System.getProperty("user.home"), ".cache", "respan");
         Path target = root.resolve(asset);

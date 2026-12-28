@@ -178,10 +178,11 @@ async def _relay(
                         return
                     if msg.get("type") == "input_ack":
                         window.acknowledge(msg.get("next"))
-                    elif isinstance(msg, FrameResult):
+                    elif isinstance(msg, FrameResult) or (kind == "dropped" and "seq" in msg):
                         async with asyncio.timeout(30):
                             await ws.send_text(json.dumps({"type": "ack", "seq": results.next}))
-                        yield msg
+                        if isinstance(msg, FrameResult):
+                            yield msg
                     receiving = asyncio.create_task(ws.recv())
                 if reading is not None and reading in ready:
                     item = reading.result()

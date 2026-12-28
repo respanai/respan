@@ -160,8 +160,8 @@ return an error to stop. Java, Rust and C++ callbacks return false.
 The initial protocol implementation and regression fixtures were ported from
 the Apache-2.0 OpenWatch SDK at commit `bbb2380`. The six Respan clients build
 from the sources here. None imports the OpenWatch SDK. The standalone
-`openwatch-media` runtime is optional and pinned to `0.1.0-alpha.10`
-(`0.1.0a10` on PyPI). It does not depend on the OpenWatch SDK.
+`openwatch-media` runtime is optional. Use `0.1.0-alpha.11`
+(`0.1.0a11` on PyPI). Python and Node also accept the previous alpha.10 worker.
 
 | Input | Default path | Local media worker |
 |---|---|---|
@@ -179,7 +179,7 @@ For an offline deployment set `RESPAN_MEDIA_BIN` to the full path of
 
 * Python can install `python -m pip install 'respan-ai[models,media]'`.
   Import `Vp9Source` and `Vp9FrameEncoder` from `respan.span03`.
-* Node can install `npm install openwatch-media@0.1.0-alpha.10`.
+* Node can install `npm install openwatch-media@0.1.0-alpha.11`.
   Import `Vp9Source` from `@respan/respan/node`. Browser apps can use
   `WebCodecsVp9Encoder` from `@respan/respan/span03` and a server-side
   `createSpanProxy` from `@respan/respan/next`.

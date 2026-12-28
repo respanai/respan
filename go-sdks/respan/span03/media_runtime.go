@@ -21,7 +21,7 @@ import (
 
 const (
 	mediaRelease    = "https://github.com/respanai/openwatch/releases/download/v"
-	mediaVersion    = "0.1.0-alpha.10"
+	mediaVersion    = "0.1.0-alpha.11"
 	mediaExecutable = "openwatch-gst-vp9"
 	maxArchive      = 128 << 20
 	maxUnpacked     = 512 << 20

@@ -56,6 +56,24 @@ async fn media_loopback() {
     }
 }
 
+#[tokio::test]
+async fn watch_skips_numbered_drops_in_uploads() {
+    let (_server, client, base) = server();
+    for model in ["mock:dropped", "mock:large-dropped"] {
+        let mut config = respan::span03::StreamConfig::from("Here?");
+        config.model = model.into();
+        let mut received = Vec::new();
+        client
+            .watch(&format!("{base}/source/clip.mp4"), config, |row| {
+                received.push(row.seq);
+                true
+            })
+            .await
+            .unwrap();
+        assert_eq!(received, [0, 1, 3, 4], "{model}");
+    }
+}
+
 fn server() -> (Server, Respan, String) {
     let mut server = Server(
         Command::new("node")

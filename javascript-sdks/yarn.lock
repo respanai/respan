@@ -6721,7 +6721,7 @@ __metadata:
     "@types/node": "npm:^24.2.1"
     typescript: "npm:^5.7.3"
   peerDependencies:
-    openwatch-media: 0.1.0-alpha.10
+    openwatch-media: "0.1.0-alpha.10 || 0.1.0-alpha.11"
   dependenciesMeta:
     "@respan/instrumentation-anthropic":
       optional: true

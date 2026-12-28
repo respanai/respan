@@ -8,7 +8,7 @@ use std::{
     time::Duration,
 };
 
-const VERSION: &str = "0.1.0-alpha.10";
+const VERSION: &str = "0.1.0-alpha.11";
 const EXE: &str = if cfg!(windows) {
     "openwatch-gst-vp9.exe"
 } else {

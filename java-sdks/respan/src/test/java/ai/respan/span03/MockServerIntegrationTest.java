@@ -288,6 +288,12 @@ class MockServerIntegrationTest {
             String clip = baseUrl + "/source/clip.mp4";
             client.watch(clip, cfg.withModel("mock:large"), row -> times.add(row.t()));
             assertEquals(List.of(0.0, 0.2, 0.4, 0.6, 0.8), times);
+            // A numbered drop stands for frame 2: skip it and read on to ended.
+            for (String model : List.of("mock:dropped", "mock:large-dropped")) {
+                times.clear();
+                client.watch(clip, cfg.withModel(model), row -> times.add(row.t()));
+                assertEquals(List.of(0.0, 0.2, 0.6, 0.8), times, model);
+            }
             assertThrows(java.io.EOFException.class, () -> client.watch(clip, cfg.withModel("mock:truncated"), r -> true));
             assertThrows(SpanException.class, () -> client.watch(clip, cfg.withModel("mock:error"), r -> true));
         }

@@ -1,0 +1,4 @@
+{
+  "summary": "Continue uploads and compressed streams past numbered frame drops and support OpenWatch Media alpha.11.",
+  "packages": {"respan-ai": "patch", "@respan/respan": "patch"}
+}

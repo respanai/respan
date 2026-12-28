@@ -3,7 +3,7 @@
 option(RESPAN_INSTALL_MEDIA "Install the matching native media runtime" OFF)
 set(RESPAN_MEDIA_DIR "" CACHE PATH "Prebuilt media bin directory (offline builds)")
 function(respan_install_media)
-    set(RESPAN_MEDIA_VERSION "0.1.0-alpha.10")
+    set(RESPAN_MEDIA_VERSION "0.1.0-alpha.11")
     if(NOT RESPAN_INSTALL_MEDIA)
         return()
     endif()

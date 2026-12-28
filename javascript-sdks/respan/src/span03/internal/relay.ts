@@ -175,9 +175,11 @@ export async function* relay(
         if (!endSent) invalid("Relay ended before source EOF");
         return;
       }
-      if (row) {
-        ws.send(JSON.stringify({ type: "ack", seq: row.seq + 1 }));
-        yield row;
+      if (row !== undefined) {
+        ws.send(
+          JSON.stringify({ type: "ack", seq: (typeof row === "object" ? row.seq : row) + 1 }),
+        );
+        if (typeof row === "object") yield row;
       }
     }
   } finally {
