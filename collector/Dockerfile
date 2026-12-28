@@ -13,10 +13,10 @@
 
 # The contrib image has no shell, so the writable queue directory is prepared in
 # a helper stage and copied in with the collector's uid.
-FROM alpine:3.20@sha256:d9e853e87e55526f6b2917df91a2115c36dd7c696a35be12163d44e6e2a4b6bc AS prep
+FROM alpine:3.25@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e AS prep
 RUN mkdir -p /queue
 
-FROM otel/opentelemetry-collector-contrib:0.160.0@sha256:799dc6cf12c96192af37b5bdba804da8c10b3bc563b43cb90c3f3c58d9572ad6
+FROM otel/opentelemetry-collector-contrib:0.167.0@sha256:f563e1c93442c64c14b6922c9ec92ef611b74af509987e17014e685d64f2b8d0
 
 COPY config.yaml /etc/otelcol-contrib/config.yaml
 COPY --from=prep --chown=10001:10001 /queue /var/lib/otelcol/respan
