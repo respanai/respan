@@ -1,7 +1,7 @@
 {
   "name": "@respan/respan",
   "type": "module",
-  "version": "2.6.4",
+  "version": "3.0.0",
   "description": "Respan Gateway, Span-03 streaming and opt-in tracing",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
