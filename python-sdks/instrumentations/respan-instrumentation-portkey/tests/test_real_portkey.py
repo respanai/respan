@@ -365,6 +365,27 @@ async def test_native_async_chat_stream_embedding_responses():
         assert len(exporter.get_finished_spans()) == 4
 
 
+@pytest.mark.asyncio
+async def test_native_async_stream_early_close():
+    with harness() as (_, _, transport, exporter, _):
+        client = AsyncPortkey(
+            api_key="fixture",
+            base_url="https://portkey.test",
+            http_client=httpx.AsyncClient(
+                base_url="https://portkey.test",
+                transport=httpx.MockTransport(transport),
+            ),
+            max_retries=0,
+        )
+        try:
+            stream = await call(client, stream=True)
+            await stream.close()
+        finally:
+            await client.close()
+        span = chats(exporter)[0]
+        assert SpanAttributes.TRACELOOP_ENTITY_OUTPUT not in span.attributes
+
+
 def test_native_structured_parse():
     class Weather(BaseModel):
         city: str

@@ -1,0 +1,6 @@
+{
+  "summary": "Portkey instrumentation keeps sync streams iterable and async streams closable when OpenInference's Portkey instrumentation wraps them",
+  "packages": {
+    "respan-instrumentation-portkey": "patch"
+  }
+}

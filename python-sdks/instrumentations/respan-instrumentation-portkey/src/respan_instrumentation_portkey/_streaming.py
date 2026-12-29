@@ -487,7 +487,14 @@ class AsyncStreamProxy:
         error = None
         try:
             with operation_scope(self._operation):
-                method = getattr(self._stream, "aclose", None) or self._stream.close
+                # Stream wrappers such as OpenInference's define aclose even
+                # when the stream they wrap only has an async close.
+                inner = getattr(self._stream, "__wrapped__", self._stream)
+                method = (
+                    self._stream.aclose
+                    if hasattr(inner, "aclose")
+                    else self._stream.close
+                )
                 result = method()
                 return await result if inspect.isawaitable(result) else result
         except BaseException as exc:
@@ -650,12 +657,16 @@ class Runtime:
             if len(self.ended) > 2048:
                 self.ended.pop(next(iter(self.ended)))
 
-    def wrap_result(self, result, operation, stream, manager):
+    def wrap_result(self, result, operation, stream, manager, asynchronous):
         if manager:
             return StreamManagerProxy(result, operation)
-        if stream and hasattr(result, "__aiter__"):
+        # Stream wrappers such as OpenInference's define both __iter__ and
+        # __aiter__, so an ambiguous result is classified by the call.
+        is_async = hasattr(result, "__aiter__")
+        is_sync = hasattr(result, "__iter__")
+        if stream and is_async and (asynchronous or not is_sync):
             return AsyncStreamProxy(result, operation)
-        if stream and hasattr(result, "__iter__"):
+        if stream and is_sync:
             return SyncStreamProxy(result, operation)
         finish(operation, result)
         return result
@@ -704,6 +715,7 @@ class Runtime:
                     operation,
                     operation.metadata["stream"],
                     method == "stream" and hasattr(result, "__aenter__"),
+                    asynchronous=True,
                 )
         else:
 
@@ -730,6 +742,7 @@ class Runtime:
                     operation.metadata["stream"],
                     method == "stream"
                     and (hasattr(result, "__enter__") or hasattr(result, "__aenter__")),
+                    asynchronous=False,
                 )
 
         return wrapped
