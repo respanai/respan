@@ -114,3 +114,25 @@ class PythonTestFlagTests(unittest.TestCase):
     def test_python_tests_flag_enables_package_tests(self) -> None:
         record = release_inventory.build_record(self.entry(python_tests=True), self.manifest())
         self.assertTrue(record["has_test"])
+
+    def test_package_with_tests_must_run_them_or_say_why(self) -> None:
+        self.assertEqual(len(release_inventory.python_test_coverage_errors(self.entry(), True)), 1)
+        self.assertEqual(release_inventory.python_test_coverage_errors(self.entry(python_tests=True), True), [])
+        self.assertEqual(
+            release_inventory.python_test_coverage_errors(self.entry(python_tests_skip_reason="needs torch"), True),
+            [],
+        )
+
+    def test_blank_skip_reason_does_not_count(self) -> None:
+        self.assertEqual(
+            len(release_inventory.python_test_coverage_errors(self.entry(python_tests_skip_reason="  "), True)), 1
+        )
+
+    def test_running_and_skipping_at_once_is_rejected(self) -> None:
+        errors = release_inventory.python_test_coverage_errors(
+            self.entry(python_tests=True, python_tests_skip_reason="flaky"), True
+        )
+        self.assertEqual(len(errors), 1)
+
+    def test_package_without_tests_needs_nothing(self) -> None:
+        self.assertEqual(release_inventory.python_test_coverage_errors(self.entry(), False), [])

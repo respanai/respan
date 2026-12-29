@@ -228,126 +228,147 @@
       "ecosystem": "python",
       "name": "respan-ai",
       "path": "python-sdks/respan",
+      "python_tests": true,
       "registry": "pypi"
     },
     {
       "ecosystem": "python",
       "name": "respan-instrumentation-agentspec",
       "path": "python-sdks/instrumentations/respan-instrumentation-agentspec",
+      "python_tests_skip_reason": "CI does not install its test dependencies yet",
       "registry": "pypi"
     },
     {
       "ecosystem": "python",
       "name": "respan-instrumentation-aleph-alpha",
       "path": "python-sdks/instrumentations/respan-instrumentation-aleph-alpha",
+      "python_tests_skip_reason": "fails with OpenTelemetry SDK 1.46: canonical bodies dropped at the span attribute limit",
       "registry": "pypi"
     },
     {
       "ecosystem": "python",
       "name": "respan-instrumentation-anthropic",
       "path": "python-sdks/instrumentations/respan-instrumentation-anthropic",
+      "python_tests_skip_reason": "fails with OpenTelemetry SDK 1.46: canonical bodies dropped at the span attribute limit",
       "registry": "pypi"
     },
     {
       "ecosystem": "python",
       "name": "respan-instrumentation-arize",
       "path": "python-sdks/instrumentations/respan-instrumentation-arize",
+      "python_tests": true,
       "registry": "pypi"
     },
     {
       "ecosystem": "python",
       "name": "respan-instrumentation-aws-bedrock",
       "path": "python-sdks/instrumentations/respan-instrumentation-aws-bedrock",
+      "python_tests": true,
       "registry": "pypi"
     },
     {
       "ecosystem": "python",
       "name": "respan-instrumentation-sagemaker",
       "path": "python-sdks/instrumentations/respan-instrumentation-sagemaker",
+      "python_tests_skip_reason": "fails with OpenTelemetry SDK 1.46: canonical bodies dropped at the span attribute limit",
       "registry": "pypi"
     },
     {
       "ecosystem": "python",
       "name": "respan-instrumentation-autogen",
       "path": "python-sdks/instrumentations/respan-instrumentation-autogen",
+      "python_tests_skip_reason": "CI does not install its test dependencies yet",
       "registry": "pypi"
     },
     {
       "ecosystem": "python",
       "name": "respan-instrumentation-claude-agent-sdk",
       "path": "python-sdks/instrumentations/respan-instrumentation-claude-agent-sdk",
+      "python_tests": true,
       "registry": "pypi"
     },
     {
       "ecosystem": "python",
       "name": "respan-instrumentation-cohere",
       "path": "python-sdks/instrumentations/respan-instrumentation-cohere",
+      "python_tests": true,
       "registry": "pypi"
     },
     {
       "ecosystem": "python",
       "name": "respan-instrumentation-chroma",
       "path": "python-sdks/instrumentations/respan-instrumentation-chroma",
+      "python_tests": true,
       "registry": "pypi"
     },
     {
       "ecosystem": "python",
       "name": "respan-instrumentation-marqo",
       "path": "python-sdks/instrumentations/respan-instrumentation-marqo",
+      "python_tests": true,
       "registry": "pypi"
     },
     {
       "ecosystem": "python",
       "name": "respan-instrumentation-langfuse",
       "path": "python-sdks/instrumentations/respan-instrumentation-langfuse",
+      "python_tests": true,
       "registry": "pypi"
     },
     {
       "ecosystem": "python",
       "name": "respan-instrumentation-langchain",
       "path": "python-sdks/instrumentations/respan-instrumentation-langchain",
+      "python_tests": true,
       "registry": "pypi"
     },
     {
       "ecosystem": "python",
       "name": "respan-instrumentation-litellm",
       "path": "python-sdks/instrumentations/respan-instrumentation-litellm",
+      "python_tests_skip_reason": "test failures against current library versions",
       "registry": "pypi"
     },
     {
       "ecosystem": "python",
       "name": "respan-instrumentation-livekit",
       "path": "python-sdks/instrumentations/respan-instrumentation-livekit",
+      "python_tests_skip_reason": "CI does not install its test dependencies yet",
       "registry": "pypi"
     },
     {
       "ecosystem": "python",
       "name": "respan-instrumentation-openinference",
       "path": "python-sdks/instrumentations/respan-instrumentation-openinference",
+      "python_tests_skip_reason": "CI does not install its test dependencies yet",
       "registry": "pypi"
     },
     {
       "ecosystem": "python",
       "name": "respan-instrumentation-openrouter",
       "path": "python-sdks/instrumentations/respan-instrumentation-openrouter",
+      "python_tests_skip_reason": "CI does not install its test dependencies yet",
       "registry": "pypi"
     },
     {
       "ecosystem": "python",
       "name": "respan-instrumentation-openai",
       "path": "python-sdks/instrumentations/respan-instrumentation-openai",
+      "python_tests": true,
       "registry": "pypi"
     },
     {
       "ecosystem": "python",
       "name": "respan-exporter-openai-agents",
       "path": "python-sdks/respan-exporter-openai-agents",
+      "python_tests": true,
       "registry": "pypi"
     },
     {
       "ecosystem": "python",
       "name": "respan-instrumentation-openai-agents",
       "path": "python-sdks/instrumentations/respan-instrumentation-openai-agents",
+      "python_tests": true,
       "registry": "pypi"
     },
     {
@@ -361,121 +382,141 @@
       "ecosystem": "python",
       "name": "respan-instrumentation-pydantic-ai",
       "path": "python-sdks/instrumentations/respan-instrumentation-pydantic-ai",
+      "python_tests": true,
       "registry": "pypi"
     },
     {
       "ecosystem": "python",
       "name": "respan-instrumentation-crewai",
       "path": "python-sdks/instrumentations/respan-instrumentation-crewai",
+      "python_tests": true,
       "registry": "pypi"
     },
     {
       "ecosystem": "python",
       "name": "respan-instrumentation-cursor-sdk",
       "path": "python-sdks/instrumentations/respan-instrumentation-cursor-sdk",
+      "python_tests": true,
       "registry": "pypi"
     },
     {
       "ecosystem": "python",
       "name": "respan-instrumentation-google-adk",
       "path": "python-sdks/instrumentations/respan-instrumentation-google-adk",
+      "python_tests_skip_reason": "CI does not install its test dependencies yet",
       "registry": "pypi"
     },
     {
       "ecosystem": "python",
       "name": "respan-instrumentation-google-genai",
       "path": "python-sdks/instrumentations/respan-instrumentation-google-genai",
+      "python_tests_skip_reason": "CI does not install its test dependencies yet",
       "registry": "pypi"
     },
     {
       "ecosystem": "python",
       "name": "respan-instrumentation-watsonx",
       "path": "python-sdks/instrumentations/respan-instrumentation-watsonx",
+      "python_tests_skip_reason": "fails with OpenTelemetry SDK 1.46: canonical bodies dropped at the span attribute limit",
       "registry": "pypi"
     },
     {
       "ecosystem": "python",
       "name": "respan-instrumentation-vercel",
       "path": "python-sdks/instrumentations/respan-instrumentation-vercel",
-      "registry": "pypi",
-      "python_version": "3.12"
+      "python_tests": true,
+      "python_version": "3.12",
+      "registry": "pypi"
     },
     {
       "ecosystem": "python",
       "name": "respan-instrumentation-vertexai",
       "path": "python-sdks/instrumentations/respan-instrumentation-vertexai",
+      "python_tests": true,
       "registry": "pypi"
     },
     {
       "ecosystem": "python",
       "name": "respan-instrumentation-haystack",
       "path": "python-sdks/instrumentations/respan-instrumentation-haystack",
+      "python_tests_skip_reason": "CI does not install its test dependencies yet",
       "registry": "pypi"
     },
     {
       "ecosystem": "python",
       "name": "respan-instrumentation-huggingface",
       "path": "python-sdks/instrumentations/respan-instrumentation-huggingface",
+      "python_tests_skip_reason": "CI does not install its test dependencies yet",
       "registry": "pypi"
     },
     {
       "ecosystem": "python",
       "name": "respan-instrumentation-braintrust",
       "path": "python-sdks/instrumentations/respan-instrumentation-braintrust",
+      "python_tests_skip_reason": "CI does not install its test dependencies yet",
       "registry": "pypi"
     },
     {
       "ecosystem": "python",
       "name": "respan-instrumentation-dify",
       "path": "python-sdks/instrumentations/respan-instrumentation-dify",
+      "python_tests": true,
       "registry": "pypi"
     },
     {
       "ecosystem": "python",
       "name": "respan-instrumentation-dspy",
       "path": "python-sdks/instrumentations/respan-instrumentation-dspy",
+      "python_tests_skip_reason": "CI does not install its test dependencies yet",
       "registry": "pypi"
     },
     {
       "ecosystem": "python",
       "name": "respan-instrumentation-agno",
       "path": "python-sdks/instrumentations/respan-instrumentation-agno",
+      "python_tests_skip_reason": "CI does not install its test dependencies yet",
       "registry": "pypi"
     },
     {
       "ecosystem": "python",
       "name": "respan-instrumentation-superagent",
       "path": "python-sdks/instrumentations/respan-instrumentation-superagent",
+      "python_tests": true,
       "registry": "pypi"
     },
     {
       "ecosystem": "python",
       "name": "respan-instrumentation-pipecat",
       "path": "python-sdks/instrumentations/respan-instrumentation-pipecat",
+      "python_tests_skip_reason": "test failures against current library versions",
       "registry": "pypi"
     },
     {
       "ecosystem": "python",
       "name": "respan-instrumentation-instructor",
       "path": "python-sdks/instrumentations/respan-instrumentation-instructor",
+      "python_tests": true,
       "registry": "pypi"
     },
     {
       "ecosystem": "python",
       "name": "respan-instrumentation-mcp",
       "path": "python-sdks/instrumentations/respan-instrumentation-mcp",
+      "python_tests_skip_reason": "CI does not install its test dependencies yet",
       "registry": "pypi"
     },
     {
       "ecosystem": "python",
       "name": "respan-instrumentation-beeai",
       "path": "python-sdks/instrumentations/respan-instrumentation-beeai",
+      "python_tests": true,
       "registry": "pypi"
     },
     {
       "ecosystem": "python",
       "name": "respan-instrumentation-strands-agents",
       "path": "python-sdks/instrumentations/respan-instrumentation-strands-agents",
+      "python_tests_skip_reason": "CI does not install its test dependencies yet",
       "registry": "pypi"
     },
     {
@@ -503,60 +544,70 @@
       "ecosystem": "python",
       "name": "respan-instrumentation-smolagents",
       "path": "python-sdks/instrumentations/respan-instrumentation-smolagents",
+      "python_tests": true,
       "registry": "pypi"
     },
     {
       "ecosystem": "python",
       "name": "respan-instrumentation-guardrails",
       "path": "python-sdks/instrumentations/respan-instrumentation-guardrails",
+      "python_tests": true,
       "registry": "pypi"
     },
     {
       "ecosystem": "python",
       "name": "respan-instrumentation-together",
       "path": "python-sdks/instrumentations/respan-instrumentation-together",
+      "python_tests_skip_reason": "fails with OpenTelemetry SDK 1.46: canonical bodies dropped at the span attribute limit",
       "registry": "pypi"
     },
     {
       "ecosystem": "python",
       "name": "respan-instrumentation-groq",
       "path": "python-sdks/instrumentations/respan-instrumentation-groq",
+      "python_tests_skip_reason": "CI does not install its test dependencies yet",
       "registry": "pypi"
     },
     {
       "ecosystem": "python",
       "name": "respan-instrumentation-portkey",
       "path": "python-sdks/instrumentations/respan-instrumentation-portkey",
+      "python_tests_skip_reason": "test failures against current library versions",
       "registry": "pypi"
     },
     {
       "ecosystem": "python",
       "name": "respan-instrumentation-ollama",
       "path": "python-sdks/instrumentations/respan-instrumentation-ollama",
+      "python_tests_skip_reason": "fails with OpenTelemetry SDK 1.46: canonical bodies dropped at the span attribute limit",
       "registry": "pypi"
     },
     {
       "ecosystem": "python",
       "name": "respan-instrumentation-mistralai",
       "path": "python-sdks/instrumentations/respan-instrumentation-mistralai",
+      "python_tests_skip_reason": "CI does not install its test dependencies yet",
       "registry": "pypi"
     },
     {
       "ecosystem": "python",
       "name": "respan-instrumentation-replicate",
       "path": "python-sdks/instrumentations/respan-instrumentation-replicate",
+      "python_tests": true,
       "registry": "pypi"
     },
     {
       "ecosystem": "python",
       "name": "respan-instrumentation-writer",
       "path": "python-sdks/instrumentations/respan-instrumentation-writer",
+      "python_tests_skip_reason": "fails with OpenTelemetry SDK 1.46: canonical bodies dropped at the span attribute limit",
       "registry": "pypi"
     },
     {
       "ecosystem": "python",
       "name": "respan-instrumentation-watson-orchestrate-adk",
       "path": "python-sdks/instrumentations/respan-instrumentation-watson-orchestrate-adk",
+      "python_tests": true,
       "registry": "pypi"
     },
     {
@@ -581,60 +632,70 @@
       "ecosystem": "python",
       "name": "respan-instrumentation-semantic-kernel",
       "path": "python-sdks/instrumentations/respan-instrumentation-semantic-kernel",
+      "python_tests": true,
       "registry": "pypi"
     },
     {
       "ecosystem": "python",
       "name": "respan-instrumentation-microsoft-agent-framework",
       "path": "python-sdks/instrumentations/respan-instrumentation-microsoft-agent-framework",
+      "python_tests_skip_reason": "test failures against current library versions",
       "registry": "pypi"
     },
     {
       "ecosystem": "python",
       "name": "respan-instrumentation-agentscope",
       "path": "python-sdks/instrumentations/respan-instrumentation-agentscope",
+      "python_tests": true,
       "registry": "pypi"
     },
     {
       "ecosystem": "python",
       "name": "respan-instrumentation-lancedb",
       "path": "python-sdks/instrumentations/respan-instrumentation-lancedb",
+      "python_tests_skip_reason": "CI does not install its test dependencies yet",
       "registry": "pypi"
     },
     {
       "ecosystem": "python",
       "name": "respan-instrumentation-milvus",
       "path": "python-sdks/instrumentations/respan-instrumentation-milvus",
+      "python_tests_skip_reason": "test failures against current library versions",
       "registry": "pypi"
     },
     {
       "ecosystem": "python",
       "name": "respan-instrumentation-pinecone",
       "path": "python-sdks/instrumentations/respan-instrumentation-pinecone",
+      "python_tests": true,
       "registry": "pypi"
     },
     {
       "ecosystem": "python",
       "name": "respan-instrumentation-pgvector",
       "path": "python-sdks/instrumentations/respan-instrumentation-pgvector",
+      "python_tests_skip_reason": "CI does not install its test dependencies yet",
       "registry": "pypi"
     },
     {
       "ecosystem": "python",
       "name": "respan-instrumentation-llama-index",
       "path": "python-sdks/instrumentations/respan-instrumentation-llama-index",
+      "python_tests_skip_reason": "CI does not install its test dependencies yet",
       "registry": "pypi"
     },
     {
       "ecosystem": "python",
       "name": "respan-instrumentation-qdrant",
       "path": "python-sdks/instrumentations/respan-instrumentation-qdrant",
+      "python_tests_skip_reason": "fails with OpenTelemetry SDK 1.46: canonical bodies dropped at the span attribute limit",
       "registry": "pypi"
     },
     {
       "ecosystem": "python",
       "name": "respan-instrumentation-weaviate",
       "path": "python-sdks/instrumentations/respan-instrumentation-weaviate",
+      "python_tests_skip_reason": "test failures against current library versions",
       "registry": "pypi"
     },
     {
@@ -648,6 +709,7 @@
       "ecosystem": "python",
       "name": "respan-instrumentation-temporal",
       "path": "python-sdks/instrumentations/respan-instrumentation-temporal",
+      "python_tests_skip_reason": "test failures against current library versions",
       "registry": "pypi"
     },
     {
@@ -660,30 +722,35 @@
       "ecosystem": "python",
       "name": "respan-instrumentation-elasticsearch",
       "path": "python-sdks/instrumentations/respan-instrumentation-elasticsearch",
+      "python_tests_skip_reason": "CI does not install its test dependencies yet",
       "registry": "pypi"
     },
     {
       "ecosystem": "python",
       "name": "respan-instrumentation-ragas",
       "path": "python-sdks/instrumentations/respan-instrumentation-ragas",
+      "python_tests": true,
       "registry": "pypi"
     },
     {
       "ecosystem": "python",
       "name": "respan-instrumentation-pytest",
       "path": "python-sdks/instrumentations/respan-instrumentation-pytest",
+      "python_tests": true,
       "registry": "pypi"
     },
     {
       "ecosystem": "python",
       "name": "respan-instrumentation-mirascope",
       "path": "python-sdks/instrumentations/respan-instrumentation-mirascope",
+      "python_tests_skip_reason": "CI does not install its test dependencies yet",
       "registry": "pypi"
     },
     {
       "ecosystem": "python",
       "name": "respan-instrumentation-agentops",
       "path": "python-sdks/instrumentations/respan-instrumentation-agentops",
+      "python_tests_skip_reason": "CI does not install its test dependencies yet",
       "registry": "pypi"
     },
     {
@@ -697,18 +764,21 @@
       "ecosystem": "python",
       "name": "respan-instrumentation-burr",
       "path": "python-sdks/instrumentations/respan-instrumentation-burr",
+      "python_tests": true,
       "registry": "pypi"
     },
     {
       "ecosystem": "python",
       "name": "respan-instrumentation-restate",
       "path": "python-sdks/instrumentations/respan-instrumentation-restate",
+      "python_tests": true,
       "registry": "pypi"
     },
     {
       "ecosystem": "python",
       "name": "respan-instrumentation-helicone",
       "path": "python-sdks/instrumentations/respan-instrumentation-helicone",
+      "python_tests": true,
       "registry": "pypi"
     }
   ]

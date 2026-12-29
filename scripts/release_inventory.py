@@ -450,8 +450,23 @@ def validate(entries: list[dict]) -> list[str]:
                     f"{entry['name']} has conflicting [project] and [tool.poetry] versions: "
                     f"{project_version} != {poetry_version}"
                 )
+            errors.extend(python_test_coverage_errors(entry, (REPO_ROOT / entry["path"] / "tests").is_dir()))
 
     return errors
+
+
+def python_test_coverage_errors(entry: dict, has_tests_dir: bool) -> list[str]:
+    """A Python package with a tests/ directory runs it in CI or says why not."""
+    runs = bool(entry.get("python_tests", False))
+    reason = str(entry.get("python_tests_skip_reason", "")).strip()
+    if runs and reason:
+        return [f"{entry['name']} sets both python_tests and python_tests_skip_reason"]
+    if has_tests_dir and not runs and not reason:
+        return [
+            f"{entry['name']} has a tests/ directory but neither python_tests: true "
+            "nor a python_tests_skip_reason"
+        ]
+    return []
 
 
 def build_record(entry: dict, manifest: dict) -> dict:
@@ -471,7 +486,8 @@ def build_record(entry: dict, manifest: dict) -> dict:
     else:
         record["import_name"] = python_import_name(manifest)
         record["python_version"] = entry.get("python_version", "3.11")
-        # Opt-in: most Python packages' tests need live credentials.
+        # Opt-in per package; validate() makes a package with tests/ either set
+        # python_tests or give a python_tests_skip_reason.
         record["has_test"] = bool(entry.get("python_tests", False))
     return record
 
