@@ -1,0 +1,9 @@
+{
+  "summary": "Use the package root for Gateway and Span-03. Enable tracing explicitly through client.tracing.enable() or migrate the previous tracing constructor to RespanTracing.",
+  "packages": {
+    "respan-ai": "major",
+    "@respan/respan": "major",
+    "@respan/instrumentation-codex-sdk": "none",
+    "@respan/instrumentation-openinference": "none"
+  }
+}

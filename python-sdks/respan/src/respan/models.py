@@ -1,5 +1,6 @@
 """Native Gateway formats and Span-03. No telemetry initialization."""
 
+from contextlib import AsyncExitStack, ExitStack
 import json
 import os
 from types import SimpleNamespace
@@ -7,6 +8,8 @@ from typing import Any
 from urllib.parse import quote
 
 import httpx
+from ._client_tracing import Tracing
+from ._streams import SyncStreams
 from .span03 import AsyncSpan, Span
 
 _DEFAULT = "https://gateway.respan.ai"
@@ -81,10 +84,12 @@ class _Resources:
 class Respan(_Resources):
     def __init__(self, api_key: str | None = None, *, gateway_url: str | None = None):
         key, url = _config(api_key, gateway_url)
+        self.streams = SyncStreams(key, url)
         self.span03 = Span(api_key=key, base_url=url)
         self._http = httpx.Client(
             base_url=url, headers={"Authorization": f"Bearer {key}"}, timeout=120
         )
+        self.tracing = Tracing(key)
         self._bind()
 
     def watch(self, source, questions, **options):
@@ -105,10 +110,11 @@ class Respan(_Resources):
                     yield json.loads(data)
 
     def close(self):
-        try:
-            self.span03.close()
-        finally:
-            self._http.close()
+        with ExitStack() as stack:
+            stack.callback(self.tracing._close)
+            stack.callback(self._http.close)
+            stack.callback(self.span03.close)
+            stack.callback(self.streams._close)
 
     def __enter__(self):
         return self
@@ -130,6 +136,7 @@ class AsyncRespan(_Resources):
         self._http = httpx.AsyncClient(
             base_url=url, headers={"Authorization": f"Bearer {key}"}, timeout=120
         )
+        self.tracing = Tracing(key)
         self._bind()
 
     def watch(self, source, questions, **options):
@@ -150,10 +157,10 @@ class AsyncRespan(_Resources):
                     yield json.loads(data)
 
     async def aclose(self):
-        try:
-            await self.span03.aclose()
-        finally:
-            await self._http.aclose()
+        async with AsyncExitStack() as stack:
+            stack.push_async_callback(self.tracing._aclose)
+            stack.push_async_callback(self._http.aclose)
+            stack.push_async_callback(self.span03.aclose)
 
     async def __aenter__(self):
         return self

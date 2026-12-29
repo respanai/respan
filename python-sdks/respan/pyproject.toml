@@ -1,7 +1,7 @@
 [tool.poetry]
 name = "respan-ai"
 version = "4.3.4"
-description = "Unified entry point for Respan tracing and instrumentation plugins"
+description = "Respan Gateway, Span-03 streaming and opt-in tracing"
 authors = ["Respan <team@respan.ai>"]
 license = "Apache 2.0"
 readme = "README.md"
@@ -19,7 +19,7 @@ python = ">=3.11,<3.15"
 respan-tracing = { version = ">=2.17.1", python = "<3.14" }
 
 # Native (Traceloop-free) instrumentors for the direct LLM SDKs, bundled so a
-# bare `Respan()` auto-traces them with no extra packages. They are discovered
+# call to `client.tracing.enable()` auto-traces them with no extra packages. They are discovered
 # at startup via the `respan.instrumentations` entry-point group and emit proper
 # llm.request.type / tokens / cost (unlike the Traceloop opentelemetry-* ones,
 # which mislabel calls as generic tasks with $0 cost).
@@ -42,17 +42,17 @@ respan-instrumentation-google-genai = { version = ">=0.1.1,<1.0.0", python = "<3
 respan-instrumentation-together = { version = ">=0.1.1,<1.0.0", python = "<3.14" }
 respan-instrumentation-ollama = { version = ">=0.1.1,<1.0.0", python = "<3.14" }
 
-httpx = { version = ">=0.27,<1", optional = true }
-anyio = { version = ">=4.4", optional = true }
-m3u8 = { version = ">=6,<7", optional = true }
-python-multipart = { version = ">=0.0.20,<1", optional = true }
-pydantic = { version = ">=2.7", optional = true }
+httpx = { version = ">=0.27,<1" }
+anyio = { version = ">=4.4" }
+m3u8 = { version = ">=6,<7" }
+python-multipart = { version = ">=0.0.20,<1" }
+pydantic = { version = ">=2.7" }
 openwatch-media = { version = ">=0.1.0a10,<=0.1.0a12", optional = true }
-websockets = { version = ">=14", optional = true }
+websockets = { version = ">=14" }
 
 [tool.poetry.extras]
 media = ["openwatch-media"]
-models = ["httpx", "anyio", "m3u8", "python-multipart", "pydantic", "websockets"]
+models = []  # Existing respan-ai[models] installations remain valid.
 
 [tool.poetry.group.dev.dependencies]
 pytest = "^9.0.3"

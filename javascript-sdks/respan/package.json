@@ -2,7 +2,7 @@
   "name": "@respan/respan",
   "type": "module",
   "version": "2.6.4",
-  "description": "Respan unified SDK \u2014 entry point with plugin system for OTEL & OpenInference instrumentors",
+  "description": "Respan Gateway, Span-03 streaming and opt-in tracing",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
   "author": "Respan <team@respan.ai>",

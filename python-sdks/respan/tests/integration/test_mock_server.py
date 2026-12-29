@@ -1976,3 +1976,28 @@ async def test_watch_iteration_modes(mock_server_url: str) -> None:
     assert next(sync_rows, None) is None
     assert await anext(async_rows, None) is None
     await client.aclose()
+
+
+def test_respan_sync_streams(mock_server_url: str) -> None:
+    from respan import Respan
+
+    with Respan(api_key="test-key", gateway_url=mock_server_url) as client:
+        for _ in range(2):
+            with client.streams.connect(questions=_default_questions()) as stream:
+                stream.send_vp9(synthetic_vp9_keyframe(640, 480), 0)
+                stream.send_vp9(synthetic_vp9_delta(), 200)
+                assert [stream.receive(wait_s=3)["seq"] for _ in range(2)] == [0, 1]
+        pending = client.streams.connect(questions=_default_questions())
+    pending.close()
+    with pytest.raises(RuntimeError, match="closed"):
+        client.streams.connect(questions=_default_questions())
+
+
+@pytest.mark.asyncio
+async def test_respan_async_streams(mock_server_url: str) -> None:
+    from respan import AsyncRespan
+
+    async with AsyncRespan(api_key="test-key", gateway_url=mock_server_url) as client:
+        async with await client.streams.connect(questions=_default_questions()) as stream:
+            await stream.send_vp9(synthetic_vp9_keyframe(640, 480))
+            assert (await stream.receive(wait_s=3))["seq"] == 0

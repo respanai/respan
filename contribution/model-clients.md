@@ -13,11 +13,11 @@ credentials and URL are passed to Span-03. Do not put a key in a browser bundle.
 
 ## Python
 
-Install `python -m pip install 'respan-ai[models]'` in a Python 3.11–3.14
+Install `python -m pip install respan-ai` in a Python 3.11–3.14
 environment. Replace the model IDs with IDs available in your account.
 
 ```python
-from respan.models import Respan
+from respan import Respan
 
 with Respan() as client:
     messages = [{"role": "user", "content": "Describe a red fox."}]
@@ -48,7 +48,7 @@ and the stream client under `@respan/respan/span03`. Node loads its capture
 adapter on demand. Browser builds select the browser adapter instead.
 
 ```ts
-import { Respan } from "@respan/respan/models";
+import { Respan } from "@respan/respan";
 
 const client = new Respan();
 const events = await client.messages.create({
@@ -74,7 +74,7 @@ running it sends video to the gateway and incurs inference usage.
 ### Python
 
 ```python
-from respan.models import Respan
+from respan import Respan
 
 url = "https://demo.unified-streaming.com/k8s/live/stable/live.isml/.m3u8"
 
@@ -88,7 +88,7 @@ with Respan() as client:
 ### TypeScript (Node.js)
 
 ```ts
-import { Respan } from "@respan/respan/models";
+import { Respan } from "@respan/respan";
 
 const url = "https://demo.unified-streaming.com/k8s/live/stable/live.isml/.m3u8";
 const client = new Respan();
@@ -177,7 +177,7 @@ does not guarantee decoder support. RTSP credentials stay on the client.
 For an offline deployment set `RESPAN_MEDIA_BIN` to the full path of
 `openwatch-gst-vp9` and keep its plugins alongside it.
 
-* Python can install `python -m pip install 'respan-ai[models,media]'`.
+* Python can install `python -m pip install 'respan-ai[media]'`.
   Import `Vp9Source` and `Vp9FrameEncoder` from `respan.span03`.
 * Node can install `npm install openwatch-media@0.1.0-alpha.11`.
   Import `Vp9Source` from `@respan/respan/node`. Browser apps can use

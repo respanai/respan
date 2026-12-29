@@ -2,7 +2,7 @@
 
 **[respan.ai](https://respan.ai)** | **[Documentation](https://www.respan.ai/docs)** | **[PyPI](https://pypi.org/project/respan-ai/)**
 
-`respan-ai` is the unified Python entry point for Respan tracing, decorators, context propagation, and first-party instrumentation plugins. It automatically discovers eligible direct LLM SDK adapters while keeping frameworks, agents, wrappers, and observability bridges explicit to avoid duplicate spans.
+Use one client for Gateway requests, Span-03 video analysis, and opt-in tracing.
 
 ## Gateway and Span-03
 
@@ -10,11 +10,11 @@ Set `RESPAN_API_KEY` on the server. The model client connects to
 `https://gateway.respan.ai` and does not activate tracing.
 
 ```bash
-python -m pip install 'respan-ai[models]'
+python -m pip install respan-ai
 ```
 
 ```python
-from respan.models import Respan
+from respan import Respan
 
 with Respan() as client:
     for frame in client.watch("wildlife.mp4", questions="Is an animal visible?"):
@@ -27,14 +27,14 @@ for streaming, media options and provider formats.
 
 ## Requirements
 
-- Model clients support Python 3.11 through 3.14 with `respan-ai[models]`.
+- Model clients support Python 3.11 through 3.14 with `respan-ai`.
 - Tracing and auto-instrumentation require Python 3.11 through 3.13.
 - A Respan API key for telemetry export
 - The provider SDK used by your application
 
-## Installation
+## Trace a third-party SDK
 
-Install the facade and your provider SDK. For OpenAI:
+Install Respan and your provider SDK. For OpenAI:
 
 ```bash
 pip install respan-ai openai
@@ -48,17 +48,17 @@ poetry add respan-ai openai
 
 Replace `openai` with the provider SDK your application uses. `respan-ai` already bundles the supported first-party instrumentation adapters and `respan-tracing`; provider SDKs remain application-owned dependencies.
 
-## Automatic Onboarding
+### Enable tracing
 
 Set your Respan credentials:
 
 ```bash
 export RESPAN_API_KEY="your-api-key-here"
-# Optional; this is also the Respan gateway base URL used below.
+# Optional endpoint for the OpenAI adapter example below.
 export RESPAN_BASE_URL="https://api.respan.ai/api"
 ```
 
-Construct `Respan` before the first provider call. Python discovery and activation happen synchronously in the constructor, so there is no separate `initialize()` call:
+Call `client.tracing.enable()` once before the first provider call. It returns the tracing handle.
 
 ```python
 import os
@@ -67,7 +67,7 @@ from openai import OpenAI
 from respan import Respan
 
 # Omit `instrumentations` to use curated direct-LLM automatic discovery.
-respan = Respan()
+respan = Respan().tracing.enable()
 
 client = OpenAI(
     api_key=os.environ["RESPAN_API_KEY"],
@@ -85,6 +85,10 @@ respan.shutdown()
 ```
 
 This example routes inference through the Respan gateway. When calling a provider directly, configure that provider's credentials and endpoint normally; Respan still reads `RESPAN_API_KEY` for telemetry export.
+
+### Migrating from the tracing-only client
+
+The root `Respan` constructor now leaves tracing off. Move instrumentation options to `client.tracing.enable()`. Existing applications can import `RespanTracing` from the package root to keep the previous tracing-only constructor and lifecycle. Existing model subpath imports continue to work.
 
 ## Automatically Supported Providers
 
@@ -120,7 +124,7 @@ Disable automatic discovery completely:
 ```python
 from respan import Respan
 
-respan = Respan(is_auto_instrument=False)
+respan = Respan().tracing.enable(is_auto_instrument=False)
 ```
 
 Supplying an explicit instrumentation list selects explicit mode and disables automatic discovery by default:
@@ -133,7 +137,7 @@ pip install respan-ai respan-instrumentation-openai-agents openai-agents
 from respan import Respan
 from respan_instrumentation_openai_agents import OpenAIAgentsInstrumentor
 
-respan = Respan(
+respan = Respan().tracing.enable(
     instrumentations=[OpenAIAgentsInstrumentor()],
 )
 ```
@@ -141,7 +145,7 @@ respan = Respan(
 To deliberately combine an explicit plugin with direct-SDK automatic discovery:
 
 ```python
-respan = Respan(
+respan = Respan().tracing.enable(
     instrumentations=[OpenAIAgentsInstrumentor()],
     is_auto_instrument=True,
 )
@@ -161,7 +165,7 @@ Use `@workflow`, `@task`, `@agent`, and `@tool` to structure traces, and use `re
 
 ## Lifecycle
 
-- `Respan()` initializes telemetry and activates eligible adapters.
+- `client.tracing.enable()` initializes telemetry and activates eligible adapters.
 - `respan.flush()` exports buffered spans without deactivating adapters.
 - `respan.shutdown()` deactivates adapters and flushes telemetry.
 

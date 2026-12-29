@@ -3,7 +3,7 @@ import os
 import sys
 
 import httpx
-from respan.models import AsyncRespan, Respan
+from respan import AsyncRespan, Respan
 
 assert "respan_tracing" not in sys.modules
 
