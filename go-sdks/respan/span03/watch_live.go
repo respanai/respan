@@ -29,11 +29,11 @@ func (c *Client) watchCompressed(ctx context.Context, encoding string, next func
 		return err
 	}
 	defer c.discardStream(created.ID)
-	addr, err := buildWSAttachURL(created.WSURL, created.Token, 0, nil, 0)
+	addr, err := buildWSAttachURL(created.WSURL, created.Token, cfg.Res, 0, nil, 0)
 	if err != nil {
 		return err
 	}
-	addr += fmt.Sprintf("&encoding=%s&fps=5&res=%d", encoding, cfg.Res)
+	addr += fmt.Sprintf("&encoding=%s&fps=5", encoding)
 	ws, _, err := dialWSWithCancel(ctx, c.dialer, addr)
 	if err != nil {
 		return fmt.Errorf("%w: cannot attach compressed input", ErrTransport)

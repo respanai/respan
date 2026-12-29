@@ -495,7 +495,7 @@ async fn h4_frames_sent_during_reconnect_are_not_duplicated() {
     let client = SpanClient::new("test-key", Some(&server.base_url())).unwrap();
     let config = StreamConfig {
         model: "span-03".to_string(),
-        res: 640,
+        res: 854,
         questions: vec![Question {
             id: "door".into(),
             text: "is the door open?".into(),

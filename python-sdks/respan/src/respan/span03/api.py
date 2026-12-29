@@ -255,7 +255,7 @@ class AsyncSpan:
         if not _valid_stream_id(stream_id):
             raise SpanError("invalid create_stream response id", code="transport")
         try:
-            return StreamCredentials(created)
+            return StreamCredentials(created, payload["res"])
         except SpanError:
             with contextlib.suppress(Exception):
                 await self._delete_stream_best_effort(stream_id)

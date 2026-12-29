@@ -379,6 +379,7 @@ impl SharedState {
 }
 
 struct Session {
+    res: u16,
     shared: Mutex<SharedState>,
     engine: Mutex<FilterEngine>,
     results: BoundedQueue<FrameResult>,
@@ -422,7 +423,7 @@ impl LiveStream {
         created: CreateStreamResponse,
         engine: FilterEngine,
     ) -> Result<Self> {
-        let initial_url = build_ws_attach_url(&created.ws_url, &created.token, 0, None)?;
+        let initial_url = build_ws_attach_url(&created.ws_url, &created.token, config.res, 0, None)?;
         let connect_deadline = Instant::now() + Duration::from_secs(WS_CONNECT_TIMEOUT_S);
 
         let (ws, initial_ack) =
@@ -453,6 +454,7 @@ impl LiveStream {
         let (cmd_tx, cmd_rx) = mpsc::channel::<OutboundCmd>(MAX_OUTBOUND_QUEUE);
         let (close_tx, close_rx) = watch::channel(None);
         let session = Arc::new(Session {
+            res: config.res,
             shared,
             engine: Mutex::new(engine),
             question_kinds,
@@ -886,14 +888,14 @@ mod tests {
     #[test]
     fn image_reattach_preserves_opaque_routing() {
         let input = "wss://example.test/ws?tag=%2f&ack&to%6Ben=old&tag=x+y&image_base=7&image_elapsed%5fms=50";
-        let url = build_ws_attach_url(input, "a+b &", 4, Some((5, 100))).unwrap();
-        assert_eq!(url.as_str(), "wss://example.test/ws?tag=%2f&tag=x+y&token=a%2Bb+%26&ack=4&image_base=5&image_elapsed_ms=100");
+        let url = build_ws_attach_url(input, "a+b &", 854, 4, Some((5, 100))).unwrap();
+        assert_eq!(url.as_str(), "wss://example.test/ws?tag=%2f&tag=x+y&token=a%2Bb+%26&ack=4&res=854&image_base=5&image_elapsed_ms=100");
     }
 
     #[test]
     fn url_errors_omit_credentials() {
         let config = SpanClient::new("", Some("bad://marker-base")).unwrap_err();
-        let attach = build_ws_attach_url("wss://[bad?token=marker-query", "marker-token", 0, None)
+        let attach = build_ws_attach_url("wss://[bad?token=marker-query", "marker-token", 854, 0, None)
             .unwrap_err();
         for error in [config, attach] {
             assert!(matches!(error, SpanError::InvalidConfig(_)));

@@ -442,7 +442,7 @@ const server = http.createServer(async (req, res) => {
     const invalidScheme = scenario === "invalid_ws_scheme";
     // Reattach must replace stale session parameters without losing routing hints.
     const query = ["drop_1011_once", "image_drop_once", "image_lost_in_transit"].includes(scenario)
-      ? "?route=a%2Bb&opaque=%ff%2f+%20;v=2&flag&token=obsolete&to%6ben=duplicate&%61ck=999&ack=888&route=&image%5Fbase=10&image_elapsed_ms=obsolete"
+      ? "?res=111&r%65s=222&route=a%2Bb&opaque=%ff%2f+%20;v=2&flag&token=obsolete&to%6ben=duplicate&%61ck=999&ack=888&route=&image%5Fbase=10&image_elapsed_ms=obsolete"
       : "";
     const token = `wst_mock_${id}`;
     const record = {
@@ -451,6 +451,7 @@ const server = http.createServer(async (req, res) => {
       scenario,
       holdSeconds,
       model: body.model,
+      res: body.res ?? 640,
       questions: body.questions || [],
       timestamps: new Map(),
       status: "open",
@@ -619,7 +620,9 @@ server.on("upgrade", (req, socket) => {
       : bases.length === 0 && elapsed.length === 0;
     const routes = params.getAll("route");
     const raw = url.search.slice(1).split("&");
-    if (params.getAll("token").length !== 1 || params.getAll("ack").length !== 1 ||
+    const expectedRes = rec.scenario === "image_drop_once" ? 854 : rec.res;
+    if (rec.res !== expectedRes || params.getAll("res").length !== 1 ||
+        params.get("res") !== String(expectedRes) || params.getAll("token").length !== 1 || params.getAll("ack").length !== 1 ||
         !["0", "1"].includes(queryAckRaw) || !validImageParams ||
         !raw.includes("opaque=%ff%2f+%20;v=2") || !raw.includes("flag") ||
         routes.length !== 2 || routes[0] !== "a+b" || routes[1] !== "") {

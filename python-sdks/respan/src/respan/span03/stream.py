@@ -112,7 +112,8 @@ class Stream:
     ) -> None:
         self._delete_stream = delete_stream
         self._created = (
-            created if isinstance(created, StreamCredentials) else StreamCredentials(created)
+            created if isinstance(created, StreamCredentials)
+            else StreamCredentials(created, created.get("res", 640))
         )
         self.stream_id: str = str(created["id"])
         self._engine = engine

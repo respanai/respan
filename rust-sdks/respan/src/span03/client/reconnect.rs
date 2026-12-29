@@ -88,7 +88,7 @@ impl ReconnectController {
                 let image = log.images.image_base().map(|base| (base, log.elapsed_ms()));
                 (log.replay.client_ack(), image)
             };
-            let url = build_ws_attach_url(&created.ws_url, &created.token, client_ack, image)?;
+            let url = build_ws_attach_url(&created.ws_url, &created.token, session.res, client_ack, image)?;
 
             let (mut ws, seq) = match connect_and_await_ack(url.as_str(), deadline, true).await {
                 Ok(Some(pair)) => pair,

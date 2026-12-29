@@ -220,7 +220,7 @@ public final class SpanClient implements AutoCloseable {
         FilterEngine engine = new FilterEngine(configured, filters);
         Protocol.CreateStreamResponse created = createStream(config);
         try {
-            return SpanStream.attach(this, http, created, config.questions(), engine);
+            return SpanStream.attach(this, http, created, config, engine);
         } catch (RuntimeException | Error err) {
             deleteStreamBestEffort(created.id());
             throw err;

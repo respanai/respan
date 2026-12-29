@@ -125,7 +125,7 @@ final class WebSocketTransport {
         }
     }
 
-    static String buildWsAttachUrl(String wsUrl, String token, long ack, Long imageBase, long elapsedMs) {
+    static String buildWsAttachUrl(String wsUrl, String token, int res, long ack, Long imageBase, long elapsedMs) {
         if (wsUrl == null || (!wsUrl.startsWith("ws://") && !wsUrl.startsWith("wss://"))) {
             throw new SpanException(SpanException.ErrorCode.INVALID_CONFIG,
                     "invalid ws_url: expected ws:// or wss://");
@@ -145,13 +145,13 @@ final class WebSocketTransport {
                     throw new IllegalArgumentException("invalid ws_url");
                 }
                 switch (key) {
-                    case "token", "ack", "image_base", "image_elapsed_ms" -> { }
+                    case "res", "token", "ack", "image_base", "image_elapsed_ms" -> { }
                     default -> url.append(part).append('&');
                 }
             }
         }
         url.append("token=").append(URLEncoder.encode(token != null ? token : "", StandardCharsets.UTF_8)
-                .replace("+", "%20")).append("&ack=").append(ack);
+                .replace("+", "%20")).append("&ack=").append(ack).append("&res=").append(res);
         // An image stream always names its base, 0 included: the gateway then knows the images
         // that follow may be ones it already received.
         if (imageBase != null) {

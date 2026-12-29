@@ -1074,7 +1074,7 @@ class MockServerIntegrationTest {
     void imageDropOnce() throws Exception {
         String id;
         try (var client = new SpanClient("test-key", baseUrl);
-             var stream = client.connect(configFor("image_drop_once", Map.of()))) {
+             var stream = client.connect(configFor("image_drop_once", Map.of()).withRes(854))) {
             id = stream.streamId();
             for (int seq = 0; seq < 2; seq++) {
                 byte[] image = {(byte) 0xff, (byte) 0xd8, (byte) seq, (byte) 0xff, (byte) 0xd9};

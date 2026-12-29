@@ -5,6 +5,7 @@ export const MAX_WS_BUFFERED_BYTES = 16 * 1024 * 1024;
 export function attachWsUrl(
   wsUrl: string,
   token: string,
+  res: number,
   ack: number,
   imageBase?: number,
   imageElapsedMs = 0,
@@ -18,14 +19,14 @@ export function attachWsUrl(
       if (!part) return false;
       const raw = part.split("=", 1)[0]!;
       try {
-        return !["token", "ack", "image_base", "image_elapsed_ms"].includes(
+        return !["res", "token", "ack", "image_base", "image_elapsed_ms"].includes(
           decodeURIComponent(raw),
         );
       } catch {
         return true;
       }
     });
-  const session = new URLSearchParams({ token, ack: String(ack) });
+  const session = new URLSearchParams({ token, ack: String(ack), res: String(res) });
   // An image stream always names its base, 0 included: the gateway then knows the images
   // that follow may be ones it already received.
   if (imageBase !== undefined) {

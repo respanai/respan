@@ -55,6 +55,7 @@ public final class SpanStream implements AutoCloseable {
     private final SpanClient client;
     private final HttpClient http;
     private final Protocol.CreateStreamResponse created;
+    private final int res;
 
     private final Object stateLock = new Object();
     private final Map<String, Long> droppedFrames = new java.util.HashMap<>();
@@ -95,15 +96,16 @@ public final class SpanStream implements AutoCloseable {
             SpanClient client,
             HttpClient http,
             Protocol.CreateStreamResponse created,
-            List<Protocol.Question> questions,
+            Protocol.StreamConfig config,
             FilterEngine engine,
             Attachment initial
     ) {
         this.client = client;
         this.http = http;
         this.created = created;
+        this.res = config.res();
         this.engine = engine;
-        for (var q : questions) kinds.put(q.id(), q.kind());
+        for (var q : config.questions()) kinds.put(q.id(), q.kind());
         this.log.replay.applyServerAck(initial.ack());
         this.workerThread = new Thread(new WsSession(initial), "respan-ws-" + created.id());
         this.workerThread.setDaemon(true);
@@ -113,19 +115,19 @@ public final class SpanStream implements AutoCloseable {
             SpanClient client,
             HttpClient http,
             Protocol.CreateStreamResponse created,
-            List<Protocol.Question> questions,
+            Protocol.StreamConfig config,
             FilterEngine engine
     ) {
-        String url = buildWsAttachUrl(created.wsUrl(), created.token(), 0L, null, 0L);
+        String url = buildWsAttachUrl(created.wsUrl(), created.token(), config.res(), 0L, null, 0L);
         Attachment attachment = connectAndAwaitAck(http, url, System.nanoTime() + SpanClient.WS_CONNECT_TIMEOUT.toNanos(), false);
-        return start(client, http, created, questions, engine, attachment);
+        return start(client, http, created, config, engine, attachment);
     }
 
     // Transfer a fully acknowledged connection to its worker, including staged callbacks.
     static SpanStream start(SpanClient client, HttpClient http, Protocol.CreateStreamResponse created,
-                                 List<Protocol.Question> questions, FilterEngine engine, Attachment attachment) {
+                                 Protocol.StreamConfig config, FilterEngine engine, Attachment attachment) {
         try {
-            SpanStream stream = new SpanStream(client, http, created, questions, engine, attachment);
+            SpanStream stream = new SpanStream(client, http, created, config, engine, attachment);
             attachment.listener().bindTarget(stream.loopQueue);
             stream.workerThread.start();
             return stream;
@@ -481,7 +483,7 @@ public final class SpanStream implements AutoCloseable {
                     imageBase = log.images.imageBase();
                 }
                 String reconnectUrl = buildWsAttachUrl(
-                        created.wsUrl(), created.token(), clientAck, imageBase, log.elapsedMs());
+                        created.wsUrl(), created.token(), res, clientAck, imageBase, log.elapsedMs());
                 Attachment attachment;
                 synchronized (stateLock) {
                     if (isStopping()) return false;

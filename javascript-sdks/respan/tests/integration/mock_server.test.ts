@@ -608,6 +608,7 @@ describe("Shared mock-server scenario conformance (spec/mock-server/server.mjs)"
     const client = new Span({ apiKey: "test", baseUrl });
     const stream = await client.connect({
       questions: [{ id: "door", text: "Open?", type: "yes_no" }],
+      res: 854,
       metadata: { scenario: "image_drop_once" },
     });
     try {

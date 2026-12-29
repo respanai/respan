@@ -517,7 +517,7 @@ class SpanTest {
         var created = new Protocol.CreateStreamResponse("str_mini", ws, "tok", 1);
         var questions = java.util.List.of(Protocol.Question.yesNo("door", "is it open?"));
         var engine = new FilterEngine(questions, java.util.Map.of());
-        return SpanStream.start(client, java.net.http.HttpClient.newHttpClient(), created, questions, engine, attachment);
+        return SpanStream.start(client, java.net.http.HttpClient.newHttpClient(), created, Protocol.StreamConfig.of(questions), engine, attachment);
     }
 
     @Test

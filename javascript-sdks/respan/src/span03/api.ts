@@ -300,9 +300,10 @@ export class Span {
       questions: resolveQuestions(config?.questions),
     });
     const { model, verifierContext } = config;
-    const created = await this.postStream({ ...config, questions });
+    const res = config.res ?? 640;
+    const created = await this.postStream({ ...config, questions, res });
     try {
-      const url = attachWsUrl(created.ws_url, created.token, 0);
+      const url = attachWsUrl(created.ws_url, created.token, res, 0);
       return await openWebSocketAndAwaitAck(
         url,
         this.wsConnectTimeoutMs,
@@ -312,6 +313,7 @@ export class Span {
             {
               id: created.id,
               wsUrl: created.ws_url,
+              res,
               token: created.token,
               holdSeconds: created.hold_seconds ?? TIMEOUTS_S.default_hold_seconds,
               questions,

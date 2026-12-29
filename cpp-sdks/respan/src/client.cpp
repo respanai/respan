@@ -48,6 +48,7 @@ struct LiveStream::Impl {
 
     SpanClient client;
     CreateStreamResponse created;
+    const int resolution;
 
     // Serializes close() and ~Impl()
     std::mutex close_mu;
@@ -123,9 +124,10 @@ struct LiveStream::Impl {
     uint64_t current_gen = 0;
     std::thread worker_thread;
 
-    Impl(SpanClient c, CreateStreamResponse cr, FilterCore eng)
+    Impl(SpanClient c, CreateStreamResponse cr, int res, FilterCore eng)
         : client(std::move(c)),
           created(std::move(cr)),
+          resolution(res),
           engine(std::move(eng)) {}
 
     ~Impl() {
@@ -271,7 +273,7 @@ struct LiveStream::Impl {
     void attach_initial() {
         ensure_net_system();
         try {
-            const auto url = detail::build_ws_attach_url(created.ws_url, created.token, 0);
+            const auto url = detail::build_ws_attach_url(created.ws_url, created.token, resolution, 0);
             const auto deadline = Clock::now() + std::chrono::seconds(WS_CONNECT_TIMEOUT_S);
             const auto ack = connect_and_await_ack(url, deadline, false);
             std::lock_guard<std::mutex> lock(shared_mu);
@@ -305,7 +307,7 @@ struct LiveStream::Impl {
                 image_base = log.images.image_base();
             }
             const auto url = detail::build_ws_attach_url(
-                created.ws_url, created.token, client_ack, image_base, log.elapsed_ms());
+                created.ws_url, created.token, resolution, client_ack, image_base, log.elapsed_ms());
             try {
                 const auto limit = Clock::now() + std::chrono::seconds(WS_CONNECT_TIMEOUT_S);
                 const auto result = connect_and_await_ack(url, std::min(limit, deadline), true);
@@ -881,7 +883,7 @@ LiveStream SpanClient::connect(
     }
     FilterCore engine(configured, flt);
     auto created = post_stream(cfg.dump());
-    auto impl = std::make_unique<LiveStream::Impl>(*this, created, std::move(engine));
+    auto impl = std::make_unique<LiveStream::Impl>(*this, created, cfg.value("res", 640), std::move(engine));
     impl->question_kinds = std::move(kinds);
     impl->attach_initial();
     return LiveStream(std::move(impl));

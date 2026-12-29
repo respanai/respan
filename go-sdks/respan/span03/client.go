@@ -350,7 +350,7 @@ func (c *Client) Connect(ctx context.Context, cfg StreamConfig, filters map[stri
 	if err != nil {
 		return nil, err
 	}
-	stream, err := attachStream(ctx, c, *created, engine, kinds)
+	stream, err := attachStream(ctx, c, *created, cfg.Res, engine, kinds)
 	if err != nil {
 		c.discardStream(created.ID)
 		return nil, err

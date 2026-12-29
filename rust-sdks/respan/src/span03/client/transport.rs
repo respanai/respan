@@ -11,6 +11,7 @@ fn handshake_error(error: tokio_tungstenite::tungstenite::Error) -> SpanError {
 pub(super) fn build_ws_attach_url(
     ws_url: &str,
     token: &str,
+    res: u16,
     ack: u64,
     image: Option<(u64, u64)>,
 ) -> Result<Url> {
@@ -27,7 +28,7 @@ pub(super) fn build_ws_attach_url(
                 && !url::form_urlencoded::parse(raw.as_bytes()).any(|(key, _)| {
                     matches!(
                         key.as_ref(),
-                        "token" | "ack" | "image_base" | "image_elapsed_ms"
+                        "res" | "token" | "ack" | "image_base" | "image_elapsed_ms"
                     )
                 })
         })
@@ -38,7 +39,8 @@ pub(super) fn build_ws_attach_url(
         let mut pairs = url.query_pairs_mut();
         pairs
             .append_pair("token", token)
-            .append_pair("ack", &ack.to_string());
+            .append_pair("ack", &ack.to_string())
+            .append_pair("res", &res.to_string());
         if let Some((base, elapsed)) = image {
             pairs
                 .append_pair("image_base", &base.to_string())
