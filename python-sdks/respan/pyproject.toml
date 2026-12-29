@@ -1,6 +1,6 @@
 [tool.poetry]
 name = "respan-ai"
-version = "5.0.0"
+version = "5.0.1"
 description = "Respan Gateway, Span-03 streaming and opt-in tracing"
 authors = ["Respan <team@respan.ai>"]
 license = "Apache 2.0"
