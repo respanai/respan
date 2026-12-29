@@ -161,7 +161,7 @@ The initial protocol implementation and regression fixtures were ported from
 the Apache-2.0 OpenWatch SDK at commit `bbb2380`. The six Respan clients build
 from the sources here. None imports the OpenWatch SDK. The standalone
 `openwatch-media` runtime is optional. Use `0.1.0-alpha.11`
-(`0.1.0a11` on PyPI). Python and Node also accept the previous alpha.10 worker.
+(`0.1.0a11` on PyPI). Python and Node also accept the alpha.10 and alpha.12 workers.
 
 | Input | Default path | Local media worker |
 |---|---|---|
