@@ -525,6 +525,22 @@ def test_shared_config_and_foreign_restore(runtime, monkeypatch):
     assert not adapter._PATCHES and not adapter._POLICIES
 
 
+def _sdk_contains_on_start_faults() -> bool:
+    """OpenTelemetry SDK 1.46+ logs a processor's on_start error instead of raising it."""
+
+    class Raise(SpanProcessor):
+        def on_start(self, span, parent_context=None):
+            raise RuntimeError("probe")
+
+    provider = TracerProvider()
+    provider.add_span_processor(Raise())
+    try:
+        provider.get_tracer("probe").start_span("probe").end()
+    except RuntimeError:
+        return False
+    return True
+
+
 def test_foreign_startup_fault_native_context_scrub(runtime):
     seen = []
     ambient = context.get_current()
@@ -544,7 +560,40 @@ def test_foreign_startup_fault_native_context_scrub(runtime):
         len(runtime[2].query.fetch_objects().objects) == 3
         and context.get_current() is ambient
     )
+    assert len(seen) == 1 and not seen[0].is_recording()
+    if _sdk_contains_on_start_faults():
+        # The SDK swallows the fault, so the adapter never sees it and the
+        # span is exported as a normal call, foreign event included.
+        exported = last(runtime)
+        assert exported.context == seen[0].context and OUTPUT in exported.attributes
+        assert exported.events
+    else:
+        assert not seen[0].events
+
+
+def test_startup_fault_scrubs_foreign_events(runtime, monkeypatch):
+    seen = []
+    ambient = context.get_current()
+
+    class Recorder(SpanProcessor):
+        def on_start(self, span, parent_context=None):
+            seen.append(span)
+            span.record_exception(ValueError('Bearer "controlled secret"'))
+
+        def on_end(self, span):
+            pass
+
+    def broken_identity(instance):
+        raise RuntimeError("identity")
+
+    runtime[3].add_span_processor(Recorder())
+    monkeypatch.setattr(adapter, "_identity", broken_identity)
+    assert (
+        len(runtime[2].query.fetch_objects().objects) == 3
+        and context.get_current() is ambient
+    )
     assert len(seen) == 1 and not seen[0].is_recording() and not seen[0].events
+    assert INPUT not in last(runtime).attributes
 
 
 def test_mutating_setter_rollback(monkeypatch):
