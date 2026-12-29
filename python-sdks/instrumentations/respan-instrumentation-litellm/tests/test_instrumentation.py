@@ -53,6 +53,11 @@ def completion(**kwargs):
     )
 
 
+# The fixture provider answers 401. Older LiteLLM releases re-raise it as
+# BadRequestError; newer ones keep it as AuthenticationError.
+NATIVE_401_ERRORS = (litellm.BadRequestError, litellm.AuthenticationError)
+
+
 def test_real_chat_source_usage_and_native_result(runtime):
     provider, exporter, _ = runtime
     with provider.get_tracer("caller").start_as_current_span("caller") as parent:
@@ -229,13 +234,13 @@ def test_install_rollback_preserves_foreign_native_hooks(monkeypatch):
 
 def test_actual_error_has_no_invented_completion_usage_or_500(runtime):
     _, exporter, _ = runtime
-    with pytest.raises(litellm.BadRequestError):
+    with pytest.raises(NATIVE_401_ERRORS):
         completion(error=True)
     span = spans(exporter)[0]
     attrs = span.attributes
     assert span.status.status_code is trace.StatusCode.ERROR
-    # The minimum SDK changes its final exception response to400; the retained
-    # original OpenAI AuthenticationError still has the actual provider401.
+    # Older SDKs re-raise as a 400; the retained original OpenAI
+    # AuthenticationError still has the actual provider 401.
     assert attrs["http.response.status_code"] == 401
     assert "traceloop.entity.output" not in attrs and not any(
         k.startswith("gen_ai.completion.") or "usage" in k for k in attrs
@@ -652,12 +657,12 @@ def test_native_error_survives_optional_payload_formatter_failure(runtime, monke
         "safe_json",
         lambda value: (_ for _ in ()).throw(RuntimeError("formatter failure")),
     )
-    with pytest.raises(litellm.BadRequestError):
+    with pytest.raises(NATIVE_401_ERRORS) as raised:
         completion(error=True)
     span = exporter.get_finished_spans()[0]
     assert (
         span.status.status_code is trace.StatusCode.ERROR
-        and span.attributes["error.type"] == "BadRequestError"
+        and span.attributes["error.type"] == type(raised.value).__name__
     )
     assert not plugin.runtime.calls and not plugin.runtime.source
 

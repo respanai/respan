@@ -312,6 +312,7 @@
       "ecosystem": "python",
       "name": "respan-instrumentation-litellm",
       "path": "python-sdks/instrumentations/respan-instrumentation-litellm",
+      "python_tests": true,
       "registry": "pypi"
     },
     {
