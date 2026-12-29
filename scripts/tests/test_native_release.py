@@ -57,3 +57,18 @@ class NativeReleaseTest(unittest.TestCase):
     def test_first_java_release_after_bootstrap(self):
         self.change("java-sdks/respan/pom.xml")
         self.assertEqual(release.plan("HEAD^", "HEAD")[0]["version"], "0.1.0-alpha.2")
+
+    def test_repair_only_when_published_version_is_the_only_change(self):
+        path = self.root / "cpp-sdks/respan/CMakeLists.txt"
+        path.parent.mkdir(parents=True)
+        path.write_text('set(RESPAN_SDK_VERSION "0.1.0-alpha.4")\n')
+        self.git("add", ".")
+        self.git("commit", "-qm", "before")
+        self.git("tag", "cpp-sdks/respan/v0.1.0-alpha.5")
+        path.write_text('set(RESPAN_SDK_VERSION "0.1.0-alpha.5")\n')
+        self.git("commit", "-qam", "sync")
+        self.assertEqual(release.plan("HEAD^", "HEAD"), [])
+        self.assertEqual(len(release.plan("HEAD^", "HEAD", preview=True)), 1)
+        path.write_text(path.read_text() + "add_library(respan client.cpp)\n")
+        self.git("commit", "-qam", "build change")
+        self.assertEqual(release.plan("HEAD~2", "HEAD")[0]["version"], "0.1.0-alpha.6")

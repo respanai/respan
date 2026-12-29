@@ -37,6 +37,23 @@ def published(prefix):
     return versions
 
 
+def only_version_sync(sdk, paths, base, head, published_version):
+    """A version-only repair after partial publication must not publish another build."""
+    root = f"{sdk}-sdks/respan/"
+    files = {"cpp": ["CMakeLists.txt"], "java": ["pom.xml"], "rust": ["Cargo.toml", "Cargo.lock"]}
+    if sdk not in files or {p for p in paths if p.startswith(root)} != {root + f for f in files[sdk]}:
+        return False
+    for name in files[sdk]:
+        path = root + name
+        before = git("show", f"{base}:{path}")
+        after = git("show", f"{head}:{path}")
+        # Use the same uniquely identified package field as the publish job.
+        expected, count = replace_version(sdk, name, before, published_version)
+        if count != 1 or expected != after or before == after:
+            return False
+    return True
+
+
 def plan(base, head, preview=False):
     paths = git("diff", "--name-only", "--no-renames", base, head).splitlines()
     infra = any(p.startswith(("scripts/native_", "tests/models/spec/",
@@ -57,6 +74,8 @@ def plan(base, head, preview=False):
                 continue
             if git("merge-base", previous, head) != git("rev-parse", previous + "^{commit}"):
                 raise ValueError(f"Unexpected history for {previous}")
+            if versions and only_version_sync(sdk, paths, base, head, ALPHA + str(last)):
+                continue
         version = ALPHA + str(last + 1)
         rows.append(dict(sdk=sdk, version=version, tag=prefix + version))
     return rows
@@ -67,25 +86,32 @@ def stamp(sdk, version):
         raise ValueError(version)
     root = Path(f"{sdk}-sdks/respan")
 
-    def replace(name, before, after):
+    for name in VERSION_FIELDS[sdk]:
         path = root / name
-        text = path.read_text()
-        updated, count = re.subn(
-            re.escape(before) + re.escape(ALPHA) + r"\d+" + re.escape(after),
-            before + version + after, text,
-        )
+        updated, count = replace_version(sdk, name, path.read_text(), version)
         if count != 1:
             raise ValueError(f"Expected exactly one SDK version in {path}")
         path.write_text(updated)
 
-    if sdk == "java":
-        replace("pom.xml", "<artifactId>respan</artifactId>\n  <version>", "</version>")
-    if sdk == "cpp":
-        replace("CMakeLists.txt", 'set(RESPAN_SDK_VERSION "', '")')
-    if sdk == "rust":
-        for manifest in ("Cargo.toml", "Cargo.lock"):
-            replace(manifest, 'name = "respanai"\nversion = "', '"')
-        replace("README.md", "cargo add respanai@", "`")
+
+VERSION_FIELDS = {
+    "go": {},
+    "java": {"pom.xml": ("<artifactId>respan</artifactId>\n  <version>", "</version>")},
+    "cpp": {"CMakeLists.txt": ('set(RESPAN_SDK_VERSION "', '")')},
+    "rust": {
+        "Cargo.toml": ('name = "respanai"\nversion = "', '"'),
+        "Cargo.lock": ('name = "respanai"\nversion = "', '"'),
+        "README.md": ("cargo add respanai@", "`"),
+    },
+}
+
+
+def replace_version(sdk, name, text, version):
+    before, after = VERSION_FIELDS[sdk][name]
+    return re.subn(
+        re.escape(before + ALPHA) + r"\d+" + re.escape(after),
+        before + version + after, text,
+    )
 
 
 if __name__ == "__main__":
