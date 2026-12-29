@@ -18,7 +18,7 @@ from ._auto_instrumentation_registry import (
     AutoInstrumentationStatus,
     list_auto_instrumentation_specs,
 )
-from ._core import Respan
+from ._core import Respan as RespanTracing
 from ._otel_instrumentor import OTELInstrumentor
 from ._types import Instrumentation
 
@@ -28,7 +28,7 @@ __all__ = [
     "AutoInstrumentationStatus",
     "Instrumentation",
     "OTELInstrumentor",
-    "Respan",
+    "RespanTracing",
     "RespanClient",
     "agent",
     "get_client",

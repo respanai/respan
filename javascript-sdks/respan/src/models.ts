@@ -1,8 +1,9 @@
+import { Tracing } from "./client-tracing.js";
 import type { Span } from "./span03/index.js";
 
 type Json = Record<string, unknown>;
 type Input = Json & { model: string };
-type Options = { apiKey?: string; gatewayUrl?: string };
+export type RespanOptions = { apiKey?: string; gatewayUrl?: string };
 type CallOptions = { signal?: AbortSignal };
 
 export class GatewayError extends Error {
@@ -47,11 +48,13 @@ export class Respan {
   readonly #key: string;
   readonly #url: string;
   #span?: Promise<Span>;
-  constructor(options: Options = {}) {
+  readonly tracing: Tracing;
+  constructor(options: RespanOptions = {}) {
     const env = typeof process === "undefined" ? {} : process.env;
     this.#key = (options.apiKey ?? env.RESPAN_API_KEY ?? "").trim();
     if (!this.#key || /[\r\n]/.test(this.#key))
       throw new Error("Set RESPAN_API_KEY or pass apiKey");
+    this.tracing = new Tracing(this.#key);
     this.#url = (
       options.gatewayUrl ||
       env.RESPAN_GATEWAY_URL ||

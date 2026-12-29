@@ -269,7 +269,7 @@ jobs:
           python -m pytest tests -q
 
       # A1: respan-ai bundles the native respan-instrumentation-* plugins so a bare
-      # Respan() auto-traces the direct LLM SDKs. The provider SDKs are optional
+      # client.tracing.enable() auto-traces the direct LLM SDKs. The provider SDKs are optional
       # (the app brings them), so this asserts the instrumentors are bundled with no
       # SDK leakage, then installs openai and asserts that instrumentor actually traces.
       - name: respan-ai auto-instrument smoke check
@@ -361,7 +361,8 @@ jobs:
               InMemorySpanExporter,
           )
 
-          Respan(is_batching_enabled=False)
+          client = Respan()
+          client.tracing.enable(is_batching_enabled=False)
           mem = InMemorySpanExporter()
           trace.get_tracer_provider().add_span_processor(SimpleSpanProcessor(mem))
 
@@ -379,6 +380,7 @@ jobs:
           assert any("openai" in n or "chat" in n.lower() for n in names), (
               f"openai not instrumented after install; spans={names}"
           )
+          client.close()
           print("OK: openai instrumented after install ->", names)
           PY
 

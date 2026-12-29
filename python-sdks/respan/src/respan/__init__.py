@@ -3,6 +3,8 @@
 import sys
 from typing import TYPE_CHECKING
 
+from .models import AsyncRespan, Respan
+
 if TYPE_CHECKING:
     from ._tracing_exports import *
 
@@ -13,6 +15,8 @@ __all__ = [
     "Instrumentation",
     "OTELInstrumentor",
     "Respan",
+    "AsyncRespan",
+    "RespanTracing",
     "RespanClient",
     "agent",
     "get_client",
@@ -30,8 +34,7 @@ def __getattr__(name: str):
         raise AttributeError(name)
     if sys.version_info >= (3, 14):
         raise ImportError(
-            "Respan tracing requires Python 3.11–3.13. On Python 3.14, install "
-            "respan-ai[models] and use 'from respan.models import Respan' for inference."
+            "Respan tracing requires Python 3.11–3.13. Use 'from respan import Respan' for inference."
         )
     from . import _tracing_exports
 

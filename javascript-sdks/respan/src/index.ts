@@ -1,6 +1,5 @@
-// Core
-export { Respan } from "./_core.js";
-export type { RespanOptions } from "./_core.js";
+export { Respan, GatewayError, type RespanOptions } from "./models.js";
+export { Respan as RespanTracing, type RespanOptions as TracingOptions } from "./_core.js";
 
 // Plugin protocol
 export type { RespanInstrumentation } from "./_types.js";

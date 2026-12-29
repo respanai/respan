@@ -2,7 +2,7 @@
 
 **[respan.ai](https://respan.ai)** | **[Documentation](https://www.respan.ai/docs)** | **[npm](https://www.npmjs.com/package/@respan/respan)**
 
-`@respan/respan` is the unified TypeScript and JavaScript entry point for Respan tracing, lifecycle management, context propagation, and first-party instrumentation plugins. It automatically discovers eligible direct LLM SDK adapters while keeping frameworks, agents, wrappers, and observability bridges explicit to avoid duplicate spans.
+Use one client for Gateway requests, Span-03 video analysis, and opt-in tracing.
 
 ## Gateway and Span-03
 
@@ -14,7 +14,7 @@ npm install @respan/respan
 ```
 
 ```ts
-import { Respan } from "@respan/respan/models";
+import { Respan } from "@respan/respan";
 
 const client = new Respan();
 for await (const frame of client.watch("wildlife.mp4", "Is an animal visible?")) {
@@ -26,9 +26,9 @@ Replace the filename with a local video or a public HLS playlist URL.
 See [model clients](https://github.com/respanai/respan/blob/main/contribution/model-clients.md)
 for streaming, media options and provider formats.
 
-## Installation
+## Trace a third-party SDK
 
-Install the facade and your provider SDK. For OpenAI:
+Install Respan and your provider SDK. For OpenAI:
 
 ```bash
 npm install @respan/respan openai
@@ -36,17 +36,17 @@ npm install @respan/respan openai
 
 Replace `openai` with the provider SDK your application uses. A normal `@respan/respan` install includes the supported first-party instrumentation adapters as optional dependencies. Do not use `--omit=optional` when you want automatic discovery.
 
-## Automatic Onboarding
+### Enable tracing
 
 Set your Respan credentials:
 
 ```bash
 export RESPAN_API_KEY="your-api-key-here"
-# Optional; this is also the Respan gateway base URL used below.
+# Optional endpoint for the OpenAI adapter example below.
 export RESPAN_BASE_URL="https://api.respan.ai/api"
 ```
 
-Construct and initialize `Respan` before the first provider call. TypeScript initialization is asynchronous and must be awaited:
+Await `client.tracing.enable()` before the first provider call. It returns the initialized tracing handle.
 
 ```typescript
 import OpenAI from "openai";
@@ -56,11 +56,10 @@ const respanBaseURL =
   process.env.RESPAN_BASE_URL ?? "https://api.respan.ai/api";
 
 // Omit `instrumentations` to use curated direct-LLM automatic discovery.
-const respan = new Respan({
+const respan = await new Respan().tracing.enable({
   apiKey: process.env.RESPAN_API_KEY,
   baseURL: respanBaseURL,
 });
-await respan.initialize();
 
 const client = new OpenAI({
   apiKey: process.env.RESPAN_API_KEY,
@@ -78,6 +77,10 @@ await respan.shutdown();
 ```
 
 This example routes inference through the Respan gateway. When calling a provider directly, configure that provider's credentials and endpoint normally; Respan still reads `RESPAN_API_KEY` for telemetry export.
+
+### Migrating from the tracing-only client
+
+The root `Respan` constructor now leaves tracing off. Move instrumentation options to `client.tracing.enable()`. Existing applications can import `RespanTracing` from the package root to keep the previous tracing-only constructor and lifecycle. Existing model subpath imports continue to work.
 
 ## Automatically Supported Providers
 
@@ -116,10 +119,9 @@ The status list describes automatic discovery. Explicit plugins are not currentl
 Disable one automatic adapter by selector:
 
 ```typescript
-const respan = new Respan({
+const respan = await new Respan().tracing.enable({
   disabledInstrumentations: ["openrouter"],
 });
-await respan.initialize();
 ```
 
 Selectors are case-insensitive and can match a registry ID, provider, SDK package, instrumentation package, class name, or alias. Prefer a provider's registry ID. Use `azure-openai` to target Azure specifically; because OpenAI and Azure OpenAI both use the `openai` SDK package, the selector `openai` matches both. Use `OpenAIInstrumentor` when you need to disable only the non-Azure OpenAI adapter.
@@ -127,8 +129,7 @@ Selectors are case-insensitive and can match a registry ID, provider, SDK packag
 Passing an empty explicit list disables all automatic discovery:
 
 ```typescript
-const respan = new Respan({ instrumentations: [] });
-await respan.initialize();
+const respan = await new Respan().tracing.enable({ instrumentations: [] });
 ```
 
 ## Explicit Framework and Agent Integrations
@@ -145,17 +146,16 @@ npm install @respan/respan @respan/instrumentation-openai-agents @openai/agents
 import { Respan } from "@respan/respan";
 import { OpenAIAgentsInstrumentor } from "@respan/instrumentation-openai-agents";
 
-const respan = new Respan({
+const respan = await new Respan().tracing.enable({
   instrumentations: [new OpenAIAgentsInstrumentor()],
 });
-await respan.initialize();
 ```
 
 Supplying `instrumentations`, including an empty array, selects exclusive explicit mode and suppresses automatic discovery. TypeScript currently has no switch for combining explicit plugins with all automatic direct-SDK adapters.
 
 ## Lifecycle and Helpers
 
-- `await respan.initialize()` starts telemetry and activates plugins. Call it before the first provider request.
+- `await client.tracing.enable()` starts telemetry and activates plugins. Call it before the first provider request.
 - `await respan.flush()` exports buffered spans without deactivating plugins.
 - `await respan.shutdown()` deactivates plugins and shuts down telemetry.
 - `getInstrumentationStatus()` returns automatic discovery results.

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { Respan } from "../../javascript-sdks/respan/dist/models.js";
+import { Respan } from "../../javascript-sdks/respan/dist/index.js";
 const c = new Respan();
 for (const [endpoint, input] of [
   [

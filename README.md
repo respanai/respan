@@ -7,7 +7,7 @@
 </a>
 </p>
 <p align="center">
-  <p align="center">Respan SDKs for tracing, evals and prompts.</p>
+  <p align="center">Respan SDKs for Gateway, Span-03 and tracing.</p>
 </p>
 
 <div align="center">
@@ -38,89 +38,43 @@ Respan's library for sending telemetries of LLM applications in [OpenLLMetry](ht
 </div>
 
 
-## Configuration
-
-### 1. Install
-
-#### Python
-
-```bash
-pip install respan-ai openai
-```
-
-#### TypeScript/JavaScript
-
-```bash
-npm install @respan/respan openai
-```
-
-Replace `openai` with the provider SDK your application uses. The facade supplies the eligible first-party instrumentation adapters; TypeScript users should not install with `--omit=optional` because those adapters are optional dependencies of `@respan/respan`.
-
-### 2. Set Environment Variables
-
-| Variable | Required | Description |
-|----------|----------|-------------|
-| `RESPAN_API_KEY` | Yes | Your Respan API key. Authenticates both proxy and tracing. Get it from the [platform](https://platform.respan.ai/platform/api/api-keys). |
-| `RESPAN_BASE_URL` | No | Defaults to `https://api.respan.ai/api`. |
-
-The quickstart below routes OpenAI through the Respan gateway, so `RESPAN_API_KEY` authenticates both inference and telemetry export. When calling a provider directly, configure that provider's credentials and endpoint normally; Respan still uses `RESPAN_API_KEY` for telemetry.
-
 ## Quickstart
 
-### 3. Run Script
+Set `RESPAN_API_KEY` on the server. The default model endpoint is `https://gateway.respan.ai`. Override it with `RESPAN_GATEWAY_URL`.
 
-#### Python
+### Python
+
+```bash
+pip install respan-ai
+```
+
 ```python
-import os
-from openai import OpenAI
 from respan import Respan
 
-# Omit `instrumentations` to auto-discover the matching bundled adapter.
-respan = Respan()
-
-# Respan API key authenticates both proxy and tracing
-respan_api_key = os.environ["RESPAN_API_KEY"]
-respan_base_url = os.getenv("RESPAN_BASE_URL", "https://api.respan.ai/api")
-
-client = OpenAI(api_key=respan_api_key, base_url=respan_base_url)
-
-response = client.chat.completions.create(
-    model="gpt-4.1-nano",
-    messages=[{"role": "user", "content": "Say hello in three languages."}],
-)
-print(response.choices[0].message.content)
-respan.shutdown()
+with Respan() as client:
+    print(client.responses.create(model="gpt-4.1-nano", input="Hello"))
 ```
 
-#### TypeScript/JavaScript
+Use `AsyncRespan` for async applications. Both clients support `watch()` for video and `streams.connect()` for sending frames and reading results independently.
+
+### TypeScript
+
+```bash
+npm install @respan/respan
+```
+
 ```typescript
-import OpenAI from "openai";
 import { Respan } from "@respan/respan";
 
-const respanBaseURL =
-  process.env.RESPAN_BASE_URL ?? "https://api.respan.ai/api";
-
-// Omit `instrumentations` to auto-discover the matching bundled adapter.
-const respan = new Respan({
-  apiKey: process.env.RESPAN_API_KEY,
-  baseURL: respanBaseURL,
-});
-await respan.initialize();
-
-const client = new OpenAI({
-  apiKey: process.env.RESPAN_API_KEY,
-  baseURL: respanBaseURL,
-});
-
-const response = await client.chat.completions.create({
-  model: "gpt-4.1-nano",
-  messages: [{ role: "user", content: "Say hello in three languages." }],
-});
-console.log(response.choices[0].message.content);
-await respan.shutdown();
+const client = new Respan();
+console.log(await client.responses.create({ model: "gpt-4.1-nano", input: "Hello" }));
 ```
 
-### 4. View Dashboard
+See [model clients](contribution/model-clients.md) for all four Gateway formats and Span-03 examples.
+
+### Optional tracing
+
+To instrument supported provider SDKs, call `respan = client.tracing.enable()` in Python or `const respan = await client.tracing.enable()` in Node.js before the first provider call. Configure tracing separately from the model gateway with `RESPAN_BASE_URL`. Applications migrating from the tracing-only constructor can import `RespanTracing` from the same package.
 
 See your traces in the [Respan platform](https://platform.respan.ai).
 
@@ -156,13 +110,13 @@ Install the facade and the provider SDK, omit the `instrumentations` option, and
 
 `respan-ai` bundles the seven eligible Python adapters. A normal `@respan/respan` install includes the nine TypeScript adapters as optional dependencies.
 
-Inspect the result after construction in Python with `respan.get_auto_instrumentation_status()`, or after `await respan.initialize()` in TypeScript with `respan.getInstrumentationStatus()`.
+Inspect the result after enabling tracing in Python with `respan.get_auto_instrumentation_status()`, or after `await client.tracing.enable()` in TypeScript with `respan.getInstrumentationStatus()`.
 
 ### Explicit Framework and Wrapper Integrations
 
 LLM wrappers, agent frameworks, application frameworks, protocol/tooling integrations, observability bridges, and vector databases remain explicit opt-ins to prevent duplicate spans. Supplying `instrumentations` selects explicit mode and disables automatic discovery by default.
 
-Python can intentionally combine explicit plugins with direct-SDK automatic discovery by setting `is_auto_instrument=True`. Use `Respan(is_auto_instrument=False)` to disable automatic discovery entirely.
+Python can intentionally combine explicit plugins with direct-SDK automatic discovery by setting `is_auto_instrument=True`. Use `client.tracing.enable(is_auto_instrument=False)` to disable automatic discovery entirely.
 
 In TypeScript, use `disabledInstrumentations: ["openrouter"]` to disable one automatic adapter, or `instrumentations: []` to disable all automatic discovery. TypeScript explicit mode is currently exclusive and cannot be combined with automatic discovery.
 
