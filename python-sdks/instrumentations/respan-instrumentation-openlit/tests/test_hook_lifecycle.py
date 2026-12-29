@@ -419,3 +419,54 @@ def test_request_hook_partial_install_is_transactional(monkeypatch) -> None:
             max_content_length=1_024,
         )
     assert vars(First)["create"] is first_create
+
+
+_OPENLIT_PROBE_SOURCE = """
+from opentelemetry.instrumentation.utils import unwrap
+
+
+def bound_unwrap(obj, attr):
+    unwrap(obj, attr)
+
+
+def late_unwrap(obj, attr):
+    from opentelemetry.instrumentation.utils import unwrap as late
+
+    late(obj, attr)
+
+
+def openlit_wrapper(wrapped, instance, args, kwargs):
+    return wrapped(*args, **kwargs)
+"""
+
+
+def test_openlit_unwraps_skip_wrappers_that_are_not_openlits(monkeypatch) -> None:
+    import sys
+
+    from opentelemetry.instrumentation import utils
+    from respan_instrumentation_openlit._openai_hooks import only_openlit_unwraps
+    from wrapt import FunctionWrapper
+
+    # Stands in for an OpenLIT instrumentor module calling unwrap in _uninstrument.
+    probe = ModuleType("openlit.instrumentation.respan_probe")
+    exec(_OPENLIT_PROBE_SOURCE, probe.__dict__)  # noqa: S102 - fixed test source.
+    monkeypatch.setitem(sys.modules, probe.__name__, probe)
+    original_unwrap = utils.unwrap
+
+    class Target:
+        def method(self) -> str:
+            return "original"
+
+    method = vars(Target)["method"]
+    foreign = FunctionWrapper(method, lambda wrapped, _, args, kwargs: wrapped())
+    Target.method = foreign
+    with only_openlit_unwraps():
+        probe.bound_unwrap(Target, "method")
+        probe.late_unwrap(Target, "method")
+        assert vars(Target)["method"] is foreign
+        utils.unwrap(Target, "method")
+        assert vars(Target)["method"] is method
+        Target.method = FunctionWrapper(method, probe.openlit_wrapper)
+        probe.bound_unwrap(Target, "method")
+        assert vars(Target)["method"] is method
+    assert utils.unwrap is original_unwrap and probe.unwrap is original_unwrap

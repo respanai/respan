@@ -258,10 +258,10 @@ def test_lifecycle_is_idempotent_and_only_uninstruments_owned_hooks(
     monkeypatch.setattr(lifecycle, "_instrumentors", lambda: {"openai": upstream})
     original_import_module = lifecycle.importlib.import_module
 
-    def import_module(name: str):
+    def import_module(name: str, package: str | None = None):
         if name == "openlit":
             return SimpleNamespace(init=init)
-        return original_import_module(name)
+        return original_import_module(name, package)
 
     monkeypatch.setattr(lifecycle.importlib, "import_module", import_module)
     monkeypatch.setattr(lifecycle.trace, "get_tracer_provider", lambda: provider)

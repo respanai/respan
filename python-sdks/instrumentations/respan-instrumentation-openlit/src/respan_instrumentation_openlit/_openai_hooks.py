@@ -11,7 +11,8 @@ import asyncio
 import importlib
 import logging
 import sys
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterator, Mapping
+from contextlib import contextmanager
 from contextvars import ContextVar
 from functools import wraps
 from types import TracebackType
@@ -175,6 +176,59 @@ def restore_openai_patches(patches: list[OpenAIPatch]) -> None:
                 current.__wrapped__ = previous
                 break
             current = wrapped
+
+
+def _unwrap_target(obj: Any) -> Any | None:
+    """Resolve ``unwrap``'s target like OpenTelemetry, ``None`` where it raises."""
+
+    if not isinstance(obj, str):
+        return obj
+    module_path, _, class_name = obj.rpartition(".")
+    module = sys.modules.get(module_path)
+    return getattr(module, class_name, None) if module is not None else None
+
+
+@contextmanager
+def only_openlit_unwraps() -> Iterator[None]:
+    """Let OpenLIT's ``_uninstrument`` remove only OpenLIT's own wrappers.
+
+    Since OpenLIT 1.45.1 its instrumentors call OpenTelemetry's ``unwrap``,
+    which strips whatever wrapt wrapper is outermost: another library's wrapper
+    added after activation, or one that was there before it once
+    ``restore_openai_patches`` has removed this activation's wrappers. While
+    active, an ``unwrap`` called from an ``openlit.*`` module is skipped unless
+    the target is still an OpenLIT wrapper; every other caller gets the real
+    ``unwrap``.
+    """
+
+    utils = importlib.import_module("opentelemetry.instrumentation.utils")
+    original = utils.unwrap
+
+    def unwrap(obj: Any, attr: str) -> None:
+        caller = sys._getframe(1).f_globals.get("__name__", "")
+        if isinstance(caller, str) and caller.startswith("openlit."):
+            target = _unwrap_target(obj)
+            if not _is_openlit_wrapper(getattr(target, "__dict__", {}).get(attr)):
+                return None
+        return original(obj, attr)
+
+    patched = [utils] + [
+        module
+        for name, module in tuple(sys.modules.items())
+        if name.startswith("openlit.")
+        and module is not None
+        and vars(module).get("unwrap") is original
+    ]
+    # A module first imported in another thread during this window keeps the
+    # replacement; harmless, as non-OpenLIT callers get the real unwrap.
+    for module in patched:
+        module.unwrap = unwrap
+    try:
+        yield
+    finally:
+        for module in patched:
+            if vars(module).get("unwrap") is unwrap:
+                module.unwrap = original
 
 
 def _openlit_span() -> Any | None:

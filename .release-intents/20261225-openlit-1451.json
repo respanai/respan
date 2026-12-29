@@ -1,0 +1,4 @@
+{
+  "summary": "OpenLIT instrumentation: work with OpenLIT 1.45.1, whose uninstrument now unwraps OpenAI, Anthropic and Bedrock methods; deactivating no longer strips wrappers other libraries put on those methods before or after activation.",
+  "packages": {"respan-instrumentation-openlit": "patch"}
+}
