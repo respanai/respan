@@ -1,0 +1,4 @@
+{
+  "summary": "Route Span-03 video uploads and results through /v1/streams/videos and preserve proxy compatibility with older clients.",
+  "packages": {"respan-ai": "patch", "@respan/respan": "patch"}
+}

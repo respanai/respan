@@ -77,10 +77,13 @@ const STREAM_ID = "[A-Za-z0-9_-][A-Za-z0-9_.-]{0,127}";
 
 /** Endpoints the proxy forwards, with the methods each allows. */
 const ROUTES: readonly [RegExp, readonly string[]][] = [
-  [/^v1\/videos(?:\/uploads)?$/, ["POST"]],
-  [/^v1\/videos\/uploads\/[a-zA-Z0-9_-]{1,128}\/parts\/[1-9]\d{0,4}$/, ["PUT"]],
-  [/^v1\/videos\/uploads\/[a-zA-Z0-9_-]{1,128}:complete$/, ["POST"]],
-  [/^v1\/videos\/[a-zA-Z0-9_-]{1,128}(?:\/results)?$/, ["GET"]],
+  // Uploaded videos, on `v1/streams/videos` and on the older `v1/videos`.
+  [/^v1\/(?:streams\/)?videos\/uploads$|^v1\/videos$/, ["POST"]],
+  // The upload, and the reads of a stream whose id is "videos".
+  [/^v1\/streams\/videos$/, ["POST", "GET", "DELETE"]],
+  [/^v1\/(?:streams\/)?videos\/uploads\/[a-zA-Z0-9_-]{1,128}\/parts\/[1-9]\d{0,4}$/, ["PUT"]],
+  [/^v1\/(?:streams\/)?videos\/uploads\/[a-zA-Z0-9_-]{1,128}:complete$/, ["POST"]],
+  [/^v1\/(?:streams\/)?videos\/[a-zA-Z0-9_-]{1,128}(?:\/results)?$/, ["GET"]],
   [/^healthz$/, ["GET"]],
   [/^v1\/streams$/, ["POST"]],
   [new RegExp(`^v1/streams/${STREAM_ID}$`), ["GET", "DELETE"]],
@@ -231,6 +234,7 @@ export function createSpanProxy(options: SpanProxyOptions): SpanProxy {
       // Stream NDJSON as it arrives, and return immediately after deletion.
       // Clients can discard the unused body without waiting for the proxy to read it.
       if (
+        path === "v1/streams/videos" ||
         path === "v1/videos" ||
         (request.method === "DELETE" && (upstream.ok || upstream.status === 404))
       ) {

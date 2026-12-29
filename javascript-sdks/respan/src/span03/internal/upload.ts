@@ -98,7 +98,7 @@ export async function* upload(source: Blob | Response, settings: Settings, gatew
       fps: String(fps),
       questions: JSON.stringify(questions),
     }).toString();
-  const endpoint = gateway.base + "/v1/videos";
+  const endpoint = gateway.base + "/v1/streams/videos";
   // Only known-length Blob bodies are sent, so fetch computes Content-Length in browsers too.
   const request = async (path: string, method: string, body?: Blob) => {
     signal.throwIfAborted();

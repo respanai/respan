@@ -165,7 +165,7 @@ from the sources here. None imports the OpenWatch SDK. The standalone
 
 | Input | Default path | Local media worker |
 |---|---|---|
-| Video file | Upload original bytes to `/v1/videos` for server conversion | No |
+| Video file | Upload original bytes to `/v1/streams/videos` for server conversion | No |
 | Encoded stills or image sequence | Send images to the stream for server conversion | No |
 | HTTP(S) HLS, MPEG-TS or MJPEG | Read locally and forward supported media packets or images | No |
 | RTSP camera | Connect locally and forward supported compressed packets | Yes |

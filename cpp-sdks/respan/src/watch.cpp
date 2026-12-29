@@ -270,7 +270,7 @@ class Upload {
     }
 public:
     Upload(const std::string& base, const std::string& token, const Handler& cb)
-        : url(base + "/v1/videos"), key(token), handler(cb) {}
+        : url(base + "/v1/streams/videos"), key(token), handler(cb) {}
 
     void run(FILE* file, uint64_t length, const Json& config) {
         auto params = query(config);

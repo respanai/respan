@@ -39,9 +39,9 @@ func TestMultipartPartRetry(t *testing.T) {
 			t.Error("missing authorization")
 		}
 		switch r.URL.Path {
-		case "/v1/videos/uploads":
+		case "/v1/streams/videos/uploads":
 			fmt.Fprint(w, `{"id":"test","min_part_bytes":6,"max_parts":2}`)
-		case "/v1/videos/uploads/test/parts/1", "/v1/videos/uploads/test/parts/2":
+		case "/v1/streams/videos/uploads/test/parts/1", "/v1/streams/videos/uploads/test/parts/2":
 			data, err := io.ReadAll(r.Body)
 			if err != nil || int64(len(data)) != r.ContentLength {
 				t.Errorf("bad part %s: %v", r.URL.Path, err)
@@ -53,11 +53,11 @@ func TestMultipartPartRetry(t *testing.T) {
 				return
 			}
 			fmt.Fprint(w, "{}")
-		case "/v1/videos/uploads/test:complete":
+		case "/v1/streams/videos/uploads/test:complete":
 			fmt.Fprint(w, `{"status":"processing"}`)
-		case "/v1/videos/test":
+		case "/v1/streams/videos/test":
 			fmt.Fprint(w, `{"status":"done"}`)
-		case "/v1/videos/test/results":
+		case "/v1/streams/videos/test/results":
 			fmt.Fprint(w, `{"data":[],"next_after":0,"has_more":false}`)
 		default:
 			t.Errorf("unexpected request %s", r.URL.Path)
