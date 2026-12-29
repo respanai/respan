@@ -18,10 +18,26 @@ download() {
 out=$(mktemp -d)
 case "$sdk" in
   go)
-    tag_source
+    # A failed verification may have already published the tag. Never retarget it.
+    if existing=$(gh api "$repo/git/ref/tags/$tag" --jq .object.sha 2>/dev/null); then
+      test "$existing" = "$sha" || { echo "$tag points to another commit" >&2; exit 1; }
+    else
+      tag_source
+    fi
     cd "$out"
     go mod init verify
-    GOPROXY=https://proxy.golang.org,direct go get "github.com/respanai/respan/go-sdks/respan@v$version"
+    module="github.com/respanai/respan/go-sdks/respan@v$version"
+    # The module proxy and checksum database may briefly cache "unknown revision".
+    for attempt in {1..31}; do
+      if GOPROXY=https://proxy.golang.org,direct go get "$module" 2>verify.log; then
+        break
+      fi
+      cat verify.log >&2
+      if (( attempt == 31 )) || ! grep -q 'unknown revision' verify.log; then
+        exit 1
+      fi
+      sleep 30
+    done
     go build github.com/respanai/respan/go-sdks/respan
     ;;
   cpp)
