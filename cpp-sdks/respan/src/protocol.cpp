@@ -44,10 +44,10 @@ static bool session_key(std::string_view key) {
             key.remove_prefix(1);
         }
     }
-    return name == "token" || name == "ack" || name == "image_base" || name == "image_elapsed_ms";
+    return name == "res" || name == "token" || name == "ack" || name == "image_base" || name == "image_elapsed_ms";
 }
 
-std::string build_ws_attach_url(const std::string& ws_url, const std::string& token, uint64_t ack,
+std::string build_ws_attach_url(const std::string& ws_url, const std::string& token, int res, uint64_t ack,
                                 std::optional<uint64_t> image_base, uint64_t elapsed_ms) {
     if (ws_url.rfind("ws://", 0) != 0 && ws_url.rfind("wss://", 0) != 0) {
         throw SpanError(ErrorCode::InvalidConfig, "invalid ws_url: must start with ws:// or wss://");
@@ -68,7 +68,7 @@ std::string build_ws_attach_url(const std::string& ws_url, const std::string& to
             query.remove_prefix(sep + 1);
         }
     }
-    url += "token=" + url_encode_param(token) + "&ack=" + std::to_string(ack);
+    url += "token=" + url_encode_param(token) + "&ack=" + std::to_string(ack) + "&res=" + std::to_string(res);
     // An image stream always names its base, 0 included: the gateway then knows the images
     // that follow may be ones it already received.
     if (image_base) {

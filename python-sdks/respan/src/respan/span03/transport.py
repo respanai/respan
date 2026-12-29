@@ -35,9 +35,9 @@ POST_CREATE_RETRY_STATUSES: frozenset[int] = frozenset({429, 503})
 class StreamCredentials(dict[str, Any]):
     """Validate an attachment once and preserve the HTTP response for create_stream()."""
 
-    __slots__ = ("_token", "_url", "hold_seconds")
+    __slots__ = ("_token", "_url", "_res", "hold_seconds")
 
-    def __init__(self, response: dict[str, Any]) -> None:
+    def __init__(self, response: dict[str, Any], res: int) -> None:
         url = response.get("ws_url")
         token = response.get("token")
         if not (isinstance(url, str) and url.strip() and isinstance(token, str) and token.strip()):
@@ -59,29 +59,31 @@ class StreamCredentials(dict[str, Any]):
         super().__init__(response)
         self.hold_seconds = float(hold)
         self._url = url
+        self._res = res
         self._token = token
 
     def attach_url(self, ack: int, image_base: int | None = None, image_elapsed_ms: int = 0) -> str:
-        return build_ws_attach_url(self._url, self._token, ack, image_base, image_elapsed_ms)
+        return build_ws_attach_url(self._url, self._token, self._res, ack, image_base, image_elapsed_ms)
 
     def __repr__(self) -> str:
         return f"StreamCredentials(id={self.get('id')!r})"
 
 
 def build_ws_attach_url(
-    ws_url: str, token: str, ack: int, image_base: int | None = None, image_elapsed_ms: int = 0
+    ws_url: str, token: str, res: int, ack: int,
+    image_base: int | None = None, image_elapsed_ms: int = 0,
 ) -> str:
     parts = urlsplit(ws_url)
     if parts.scheme not in ("ws", "wss"):
         raise SpanError("invalid ws_url: expected ws:// or wss://", code="invalid_config")
     # Routing values may be opaque bytes. Decode only the names we replace.
-    reserved = ("token", "ack", "image_base", "image_elapsed_ms")
+    reserved = ("res", "token", "ack", "image_base", "image_elapsed_ms")
     routing = [
         part
         for part in parts.query.split("&")
         if part and unquote(part.partition("=")[0]) not in reserved
     ]
-    session = [("token", token), ("ack", str(ack))]
+    session = [("token", token), ("ack", str(ack)), ("res", str(res))]
     # An image stream always names its base, 0 included: the gateway then knows the images
     # that follow may be ones it already received.
     if image_base is not None:

@@ -122,12 +122,12 @@ async def _relay(
     gateway: WatchGateway,
 ) -> AsyncGenerator[FrameResult, None]:
     """Forward compressed units within the negotiated frame and payload limits."""
-    creds = StreamCredentials(await client.create_stream(config))
+    creds = StreamCredentials(await client.create_stream(config), config["res"])
     ws = None
     try:
         url = (
             creds.attach_url(0).partition("#")[0]
-            + f"&encoding={first.encoding}&fps={results.fps}&res={config['res']}"
+            + f"&encoding={first.encoding}&fps={results.fps}"
         )
         async with asyncio.timeout(20):
             ws = await gateway.connector(url)

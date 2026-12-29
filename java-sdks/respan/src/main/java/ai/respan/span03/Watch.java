@@ -400,9 +400,8 @@ final class Watch {
             var created = client.createStream(config);
             id = created.id();
             try {
-                String url = WebSocketTransport.buildWsAttachUrl(created.wsUrl(), created.token(), 0, null, 0);
-                link = WebSocketTransport.connectAndAwaitAck(http, url + "&encoding=" + encoding + "&fps=5&res="
-                        + config.res(), System.nanoTime() + SpanClient.WS_CONNECT_TIMEOUT.toNanos(), false, encoding);
+                String url = WebSocketTransport.buildWsAttachUrl(created.wsUrl(), created.token(), config.res(), 0, null, 0);
+                link = WebSocketTransport.connectAndAwaitAck(http, url + "&encoding=" + encoding + "&fps=5", System.nanoTime() + SpanClient.WS_CONNECT_TIMEOUT.toNanos(), false, encoding);
             } catch (RuntimeException failure) {
                 client.deleteStreamBestEffort(id);
                 throw failure;

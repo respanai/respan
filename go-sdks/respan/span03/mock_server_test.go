@@ -738,7 +738,9 @@ func TestSharedMockServerScenarios(t *testing.T) {
 		ms.reset(t)
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
-		stream, err := newClient(t).Connect(ctx, scenarioCfg("image_drop_once", nil), nil)
+		cfg := scenarioCfg("image_drop_once", nil)
+		cfg.Res = 854
+		stream, err := newClient(t).Connect(ctx, cfg, nil)
 		if err != nil {
 			t.Fatal(err)
 		}

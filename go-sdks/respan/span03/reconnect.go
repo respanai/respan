@@ -27,7 +27,7 @@ func (w *streamWorker) resume(ctx context.Context) (*websocket.Conn, uint64, err
 		clientAck := s.log.replay.ClientAck()
 		imageBase := s.log.images.imageBase()
 		s.mu.Unlock()
-		url, err := buildWSAttachURL(s.created.WSURL, s.created.Token, clientAck, imageBase, s.log.elapsedMS())
+		url, err := buildWSAttachURL(s.created.WSURL, s.created.Token, s.res, clientAck, imageBase, s.log.elapsedMS())
 		if err != nil {
 			return nil, 0, err
 		}

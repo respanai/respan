@@ -572,7 +572,7 @@ async def test_image_drop_once(mock_server_url: str) -> None:
     async with (
         Span(api_key="test", base_url=mock_server_url) as client,
         await client.connect(
-            questions=_default_questions(), metadata={"scenario": "image_drop_once"}
+            questions=_default_questions(), res=854, metadata={"scenario": "image_drop_once"}
         ) as stream,
     ):
         for seq in range(2):

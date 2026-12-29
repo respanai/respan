@@ -218,11 +218,10 @@ impl SpanClient {
             runtime: tokio::runtime::Handle::current(),
         };
         let outcome = async {
-            let mut url = build_ws_attach_url(&created.ws_url, &created.token, 0, None)?;
+            let mut url = build_ws_attach_url(&created.ws_url, &created.token, config.res, 0, None)?;
             url.query_pairs_mut()
                 .append_pair("encoding", encoding)
-                .append_pair("fps", "5")
-                .append_pair("res", &config.res.to_string());
+                .append_pair("fps", "5");
             let (mut ws, _) = timeout(
                 Duration::from_secs(WS_CONNECT_TIMEOUT_S),
                 tokio_tungstenite::connect_async(url.as_str()),

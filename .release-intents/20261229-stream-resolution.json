@@ -1,0 +1,4 @@
+{
+  "summary": "Apply the stream resolution to initial and resumed WebSocket connections, replacing stale hints while preserving opaque routing parameters.",
+  "packages": {"respan-ai": "patch", "@respan/respan": "patch"}
+}

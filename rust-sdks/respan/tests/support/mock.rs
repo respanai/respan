@@ -203,7 +203,7 @@ async fn handle_conn(
                     let n_id = counter.fetch_add(1, Ordering::SeqCst);
                     let id = format!("str_mock_{n_id:04}");
                     let token = format!("wst_mock_{n_id:04}");
-                    let ws_url = format!("ws://{addr}/v1/streams/{id}/ws");
+                    let ws_url = format!("ws://{addr}/v1/streams/{id}/ws?res=111&r%65s=222");
                     let resp = CreateStreamResponse {
                         id: id.clone(),
                         ws_url,
@@ -357,6 +357,12 @@ async fn handle_ws(
             return;
         }
     };
+    // Every initial handshake and replay must replace all stale resolution hints.
+    let resolutions: Vec<_> = url::form_urlencoded::parse(query.as_bytes())
+        .filter(|(key, _)| key == "res")
+        .map(|(_, value)| value.into_owned())
+        .collect();
+    assert_eq!(resolutions, [config.res.to_string()]);
 
     // Optional permanent close on reconnect.
     if dropped.load(Ordering::SeqCst) {

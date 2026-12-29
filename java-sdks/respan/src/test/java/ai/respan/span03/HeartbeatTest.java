@@ -30,29 +30,29 @@ class HeartbeatTest {
     @Test
     void imageReattachPreservesRawRoutingParameters() {
         String url = "wss://example.invalid/ws?tag=%2f&ack&to%6Ben=old&tag=x+y&image_base=7&image_elapsed%5fms=50";
-        assertEquals("wss://example.invalid/ws?tag=%2f&tag=x+y&token=a%2Bb%20%26&ack=4&image_base=5&image_elapsed_ms=100",
-                WebSocketTransport.buildWsAttachUrl(url, "a+b &", 4, 5L, 100));
+        assertEquals("wss://example.invalid/ws?tag=%2f&tag=x+y&token=a%2Bb%20%26&ack=4&res=854&image_base=5&image_elapsed_ms=100",
+                WebSocketTransport.buildWsAttachUrl(url, "a+b &", 854, 4, 5L, 100));
     }
 
     @Test
     void imageReattachNamesBaseZeroAndOmitsItWithoutImages() {
-        assertEquals("wss://example.invalid/ws?token=t&ack=2&image_base=0&image_elapsed_ms=9",
-                WebSocketTransport.buildWsAttachUrl("wss://example.invalid/ws", "t", 2, 0L, 9));
-        assertEquals("wss://example.invalid/ws?token=t&ack=2",
-                WebSocketTransport.buildWsAttachUrl("wss://example.invalid/ws", "t", 2, null, 9));
+        assertEquals("wss://example.invalid/ws?token=t&ack=2&res=854&image_base=0&image_elapsed_ms=9",
+                WebSocketTransport.buildWsAttachUrl("wss://example.invalid/ws", "t", 854, 2, 0L, 9));
+        assertEquals("wss://example.invalid/ws?token=t&ack=2&res=854",
+                WebSocketTransport.buildWsAttachUrl("wss://example.invalid/ws", "t", 854, 2, null, 9));
     }
 
     @Test
     void urlErrorsOmitCredentials() {
         var base = assertThrows(SpanException.class, () -> new SpanClient("", "bad://marker-base"));
         var scheme = assertThrows(SpanException.class, () ->
-                WebSocketTransport.buildWsAttachUrl("https://example.invalid/?token=marker-query", "marker-token", 0, null, 0));
+                WebSocketTransport.buildWsAttachUrl("https://example.invalid/?token=marker-query", "marker-token", 854, 0, null, 0));
         var syntax = assertThrows(IllegalArgumentException.class, () ->
                 WebSocketTransport.connectAndAwaitAck(java.net.http.HttpClient.newHttpClient(),
                         "ws://[bad?token=marker-token", System.nanoTime() + TimeUnit.SECONDS.toNanos(1), false));
         for (String query : new String[]{"token=old#marker-fragment", "marker-%zz=bad"}) {
             var invalid = assertThrows(IllegalArgumentException.class, () -> WebSocketTransport.buildWsAttachUrl(
-                    "wss://example.invalid/ws?" + query, "marker-token", 0, null, 0));
+                    "wss://example.invalid/ws?" + query, "marker-token", 854, 0, null, 0));
             assertFalse(invalid.toString().contains("marker-"));
             assertNull(invalid.getCause());
         }

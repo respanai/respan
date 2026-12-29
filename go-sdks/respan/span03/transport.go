@@ -18,7 +18,7 @@ import (
 
 // imageBase is nil on a stream that sent no image; an image stream names it, 0 included, so
 // the gateway knows the images that follow may be ones it already received.
-func buildWSAttachURL(wsURL, token string, ack uint64, imageBase *uint64, imageElapsedMS uint64) (string, error) {
+func buildWSAttachURL(wsURL, token string, res uint16, ack uint64, imageBase *uint64, imageElapsedMS uint64) (string, error) {
 	u, err := url.Parse(wsURL)
 	if err != nil {
 		return "", fmt.Errorf("%w: invalid ws_url", ErrInvalidConfig)
@@ -29,7 +29,7 @@ func buildWSAttachURL(wsURL, token string, ack uint64, imageBase *uint64, imageE
 		raw, _, _ := strings.Cut(part, "=")
 		key, _ := url.QueryUnescape(raw)
 		switch key {
-		case "token", "ack", "image_base", "image_elapsed_ms":
+		case "res", "token", "ack", "image_base", "image_elapsed_ms":
 			continue
 		}
 		if part != "" {
@@ -38,6 +38,7 @@ func buildWSAttachURL(wsURL, token string, ack uint64, imageBase *uint64, imageE
 		}
 	}
 	query.WriteString("token=" + url.QueryEscape(token) + "&ack=" + strconv.FormatUint(ack, 10))
+	query.WriteString("&res=" + strconv.Itoa(int(res)))
 	if imageBase != nil {
 		query.WriteString("&image_base=" + strconv.FormatUint(*imageBase, 10))
 		query.WriteString("&image_elapsed_ms=" + strconv.FormatUint(imageElapsedMS, 10))
@@ -216,10 +217,11 @@ func attachStream(
 	ctx context.Context,
 	client *Client,
 	created CreateStreamResponse,
+	res uint16,
 	engine *FilterEngine,
 	questionKinds map[string]KindType,
 ) (*Stream, error) {
-	initialURL, err := buildWSAttachURL(created.WSURL, created.Token, 0, nil, 0)
+	initialURL, err := buildWSAttachURL(created.WSURL, created.Token, res, 0, nil, 0)
 	if err != nil {
 		return nil, err
 	}
@@ -237,6 +239,7 @@ func attachStream(
 		client:        client,
 		id:            created.ID,
 		created:       created,
+		res:           res,
 		log:           newSendLog(replay),
 		engine:        engine,
 		questionKinds: questionKinds,

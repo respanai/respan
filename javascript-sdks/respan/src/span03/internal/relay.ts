@@ -101,9 +101,9 @@ export async function* relay(
   try {
     signal.throwIfAborted();
     const url =
-      attachWsUrl(session.ws_url, session.token, 0) +
+      attachWsUrl(session.ws_url, session.token, res, 0) +
       "&" +
-      new URLSearchParams({ encoding, res: String(res), fps: String(fps) }).toString();
+      new URLSearchParams({ encoding, fps: String(fps) }).toString();
     const { socket, window } = await openWebSocketAndAwaitAck(
       url,
       gateway.handshake,

@@ -1740,7 +1740,9 @@ void test_shared_mock_server_scenarios() {
     }
 
     {
-        auto stream = client.connect(make_scenario_config("image_drop_once").dump());
+        auto config = make_scenario_config("image_drop_once");
+        config["res"] = 854;
+        auto stream = client.connect(config.dump());
         for (uint8_t seq : {0, 1}) {
             OW_CHECK(stream.send_image({0xff, 0xd8, seq, 0xff, 0xd9}) == seq);
             auto result = stream.receive_result(3000);
@@ -2726,13 +2728,13 @@ void test_malformed_frame_result_is_rejected() {
 void test_image_reattach_url() {
     const auto url = respan::span03::detail::build_ws_attach_url(
         "wss://example.invalid/ws?tag=%2f&ack&to%6Ben=old&tag=x+y&image_base=7&image_elapsed%5fms=50",
-        "a+b &", 4, 5, 100);
-    OW_CHECK(url == "wss://example.invalid/ws?tag=%2f&tag=x+y&token=a%2Bb%20%26&ack=4&image_base=5&image_elapsed_ms=100");
+        "a+b &", 854, 4, 5, 100);
+    OW_CHECK(url == "wss://example.invalid/ws?tag=%2f&tag=x+y&token=a%2Bb%20%26&ack=4&res=854&image_base=5&image_elapsed_ms=100");
     // An image stream names its base even when it is 0; a stream with no image omits it.
-    OW_CHECK(respan::span03::detail::build_ws_attach_url("wss://example.invalid/ws", "t", 2, 0u, 9)
-             == "wss://example.invalid/ws?token=t&ack=2&image_base=0&image_elapsed_ms=9");
-    OW_CHECK(respan::span03::detail::build_ws_attach_url("wss://example.invalid/ws", "t", 2)
-             == "wss://example.invalid/ws?token=t&ack=2");
+    OW_CHECK(respan::span03::detail::build_ws_attach_url("wss://example.invalid/ws", "t", 854, 2, 0u, 9)
+             == "wss://example.invalid/ws?token=t&ack=2&res=854&image_base=0&image_elapsed_ms=9");
+    OW_CHECK(respan::span03::detail::build_ws_attach_url("wss://example.invalid/ws", "t", 854, 2)
+             == "wss://example.invalid/ws?token=t&ack=2&res=854");
 }
 
 int main() {

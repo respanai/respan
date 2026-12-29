@@ -394,8 +394,8 @@ public:
     Relay(const SpanClient& owner, const Json& cfg, const Handler& cb, const std::string& encoding)
         : client(owner), handler(cb), created(client.create_stream(cfg.dump())) {
         try {
-            auto url = detail::build_ws_attach_url(created.ws_url, created.token, 0) + "&encoding=" + encoding
-                + "&fps=5&res=" + std::to_string(cfg.value("res", 640));
+            auto url = detail::build_ws_attach_url(created.ws_url, created.token, cfg.value("res", 640), 0) + "&encoding=" + encoding
+                + "&fps=5";
             socket.setUrl(url);
             socket.setHandshakeTimeout(15);
             socket.disableAutomaticReconnection();

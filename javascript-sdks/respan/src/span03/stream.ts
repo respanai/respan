@@ -23,6 +23,7 @@ import { BoundedQueue } from "./queue.js";
 interface StreamMetadata {
   id: string;
   wsUrl: string;
+  res: number;
   token: string;
   holdSeconds: number;
   questions?: Question[];
@@ -503,6 +504,7 @@ export class Stream {
           attachWsUrl(
             this.#meta.wsUrl,
             this.#meta.token,
+            this.#meta.res,
             this.log.replay.clientAck,
             this.log.images.imageBase(),
             this.log.elapsedMs(),

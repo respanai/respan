@@ -19,6 +19,7 @@ type Stream struct {
 	client        *Client
 	id            string
 	created       CreateStreamResponse
+	res           uint16
 	mu            sync.Mutex
 	log           sendLog
 	engineMu      sync.RWMutex
