@@ -648,6 +648,7 @@
       "ecosystem": "python",
       "name": "respan-instrumentation-temporal",
       "path": "python-sdks/instrumentations/respan-instrumentation-temporal",
+      "python_tests": true,
       "registry": "pypi"
     },
     {

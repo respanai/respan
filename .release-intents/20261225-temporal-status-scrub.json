@@ -1,0 +1,6 @@
+{
+  "summary": "Temporal instrumentation drops the error description when content tracing is turned off late, on OpenTelemetry SDK 1.46",
+  "packages": {
+    "respan-instrumentation-temporal": "patch"
+  }
+}

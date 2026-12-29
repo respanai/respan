@@ -442,6 +442,12 @@ class _CanonicalSpanProxy(trace.Span):
         if self._denied:
             self._error_message = None
             _attempt(lambda: self._span.set_status(Status(StatusCode.ERROR)))
+            # OpenTelemetry SDK 1.46+ keeps a recorded ERROR description when the
+            # same code is set again without one, so drop it directly.
+            if getattr(getattr(self._span, "status", None), "description", None):
+                _attempt(
+                    lambda: setattr(self._span, "_status", Status(StatusCode.ERROR))
+                )
             attributes = getattr(self._span, "_attributes", None)
             if attributes is not None:
                 _attempt(lambda: attributes.pop(ERROR_MESSAGE, None))
