@@ -18,7 +18,7 @@ func (c *Client) uploadVideo(ctx context.Context, r io.Reader, cfg StreamConfig,
 			attempts = 1
 		}
 		data, err := c.doHTTP(ctx, attempts, IsHTTPRetryStatus, func() (*http.Request, error) {
-			req, err := http.NewRequestWithContext(ctx, method, c.baseURL+"/v1/videos/"+path, bytes.NewReader(body))
+			req, err := http.NewRequestWithContext(ctx, method, c.baseURL+"/v1/streams/videos/"+path, bytes.NewReader(body))
 			if err == nil {
 				c.setAuth(req)
 				if body != nil {

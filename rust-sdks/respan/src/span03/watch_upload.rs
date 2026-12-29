@@ -26,7 +26,7 @@ impl SpanClient {
         query: &str,
         results: &mut Results<impl FnMut(FrameResult) -> bool>,
     ) -> Result<()> {
-        let base = format!("{}/v1/videos", self.base_url);
+        let base = format!("{}/v1/streams/videos", self.base_url);
         let text = self
             .send_http_with_policy(Method::POST, || {
                 self.http.post(format!("{base}/uploads?{query}"))

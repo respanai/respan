@@ -338,7 +338,7 @@ const server = http.createServer(async (req, res) => {
   }
 
   if (pathname.startsWith("/source/")) return source(url, req, res);
-  if (pathname.startsWith("/v1/videos")) {
+  if (pathname === "/v1/streams/videos" || pathname.startsWith("/v1/streams/videos/")) {
     if (!hasBearerAuth(req)) return res.writeHead(401).end();
     try { return await video(url, req, res, buildAnswers); }
     catch { res.destroy(); return; }

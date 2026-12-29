@@ -206,15 +206,19 @@ describe("createSpanProxy", () => {
 });
 
 describe("video proxy", () => {
-  it.each([
-    ["POST", "uploads?fps=4"],
-    ["PUT", "uploads/upload-1/parts/1"],
-    ["POST", "uploads/upload-1:complete"],
-    ["GET", "upload-1"],
-    ["GET", "upload-1/results?after=2&limit=5"],
-  ])("forwards %s %s with server credentials", async (method, path) => {
+  // /v1/streams/videos is what the SDK sends; /v1/videos is still forwarded for older clients.
+  it.each(
+    ["/v1/streams/videos/", "/v1/videos/"].flatMap((base) =>
+      [
+        ["POST", "uploads?fps=4"],
+        ["PUT", "uploads/upload-1/parts/1"],
+        ["POST", "uploads/upload-1:complete"],
+        ["GET", "upload-1"],
+        ["GET", "upload-1/results?after=2&limit=5"],
+      ].map(([method, path]) => [method, base + path]),
+    ),
+  )("forwards %s %s with server credentials", async (method, url) => {
     const { proxy, upstream } = setup();
-    const url = "/v1/videos/" + path;
     const response = await proxy.handle(
       new Request(APP + url, { method, body: method === "PUT" ? JPEG : undefined }),
     );
@@ -223,28 +227,36 @@ describe("video proxy", () => {
     expect(upstream[0]?.headers.get("Authorization")).toBe("Bearer " + API_KEY);
     if (method === "PUT") expect(new Uint8Array(await upstream[0]!.arrayBuffer())).toEqual(JPEG);
   });
-  it("streams video responses immediately and cancels upstream when the browser stops", async () => {
-    const cancel = vi.fn();
-    const { proxy } = setup({
-      fetch: async () =>
-        new Response(
-          new ReadableStream({
-            start(controller) {
-              controller.enqueue(new TextEncoder().encode('{"type":"stream"}\n'));
-            },
-            cancel,
-          }),
-          { headers: { "content-type": "application/x-ndjson" } },
-        ),
-    });
-    const response = await proxy.POST(
-      new Request(APP + "/v1/videos?fps=5", { method: "POST", body: JPEG }),
-    );
-    expect(response.headers.get("Content-Type")).toBe("application/x-ndjson");
-    const reader = response.body!.getReader();
-    expect(new TextDecoder().decode((await reader.read()).value)).toContain("stream");
-    await reader.cancel();
-    expect(cancel).toHaveBeenCalledOnce();
+  it.each(["/v1/streams/videos", "/v1/videos"])(
+    "streams %s responses immediately and cancels upstream when the browser stops",
+    async (endpoint) => {
+      const cancel = vi.fn();
+      const { proxy } = setup({
+        fetch: async () =>
+          new Response(
+            new ReadableStream({
+              start(controller) {
+                controller.enqueue(new TextEncoder().encode('{"type":"stream"}\n'));
+              },
+              cancel,
+            }),
+            { headers: { "content-type": "application/x-ndjson" } },
+          ),
+      });
+      const response = await proxy.POST(
+        new Request(APP + endpoint + "?fps=5", { method: "POST", body: JPEG }),
+      );
+      expect(response.headers.get("Content-Type")).toBe("application/x-ndjson");
+      const reader = response.body!.getReader();
+      expect(new TextDecoder().decode((await reader.read()).value)).toContain("stream");
+      await reader.cancel();
+      expect(cancel).toHaveBeenCalledOnce();
+    },
+  );
+  it("still reaches a stream whose id is videos", async () => {
+    const { proxy, upstream } = setup();
+    expect((await proxy.GET(new Request(APP + "/v1/streams/videos"))).status).toBe(200);
+    expect(upstream[0]?.url).toBe("https://fake.span03/v1/streams/videos");
   });
   it("rejects invalid upload routes and oversized parts", async () => {
     const { proxy, upstream } = setup({ maxBodyBytes: 3 });
@@ -254,7 +266,10 @@ describe("video proxy", () => {
       ["1", 413],
     ] as const) {
       const response = await proxy.PUT(
-        new Request(APP + "/v1/videos/uploads/abc/parts/" + suffix, { method: "PUT", body: JPEG }),
+        new Request(APP + "/v1/streams/videos/uploads/abc/parts/" + suffix, {
+          method: "PUT",
+          body: JPEG,
+        }),
       );
       expect(response.status).toBe(expected);
     }

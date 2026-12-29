@@ -124,7 +124,7 @@ export async function video(url, req, res, answers) {
           latency_ms: 3.5,
           answers: answers(questions, seq, "normal"),
         };
-  if (pathname === "/v1/videos" || pathname === "/v1/videos/uploads") {
+  if (pathname === "/v1/streams/videos" || pathname === "/v1/streams/videos/uploads") {
     let questions;
     try {
       questions = JSON.parse(q.get("questions"));
@@ -176,7 +176,7 @@ export async function video(url, req, res, answers) {
       line({ type: "ended", reason: "client_end", duration_s: 1 });
     return res.end();
   }
-  const m = /^\/v1\/videos\/(uploads\/)?([a-f0-9-]+)(.*)$/.exec(pathname);
+  const m = /^\/v1\/streams\/videos\/(uploads\/)?([a-f0-9-]+)(.*)$/.exec(pathname);
   const job = m && jobs.get(m[2]);
   if (!job || job.authorization !== req.headers.authorization)
     return json(404, { error: "not_found" });

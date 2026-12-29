@@ -161,11 +161,11 @@ The initial protocol implementation and regression fixtures were ported from
 the Apache-2.0 OpenWatch SDK at commit `bbb2380`. The six Respan clients build
 from the sources here. None imports the OpenWatch SDK. The standalone
 `openwatch-media` runtime is optional. Use `0.1.0-alpha.11`
-(`0.1.0a11` on PyPI). Python and Node also accept the previous alpha.10 worker.
+(`0.1.0a11` on PyPI). Python and Node also accept the alpha.10 and alpha.12 workers.
 
 | Input | Default path | Local media worker |
 |---|---|---|
-| Video file | Upload original bytes to `/v1/videos` for server conversion | No |
+| Video file | Upload original bytes to `/v1/streams/videos` for server conversion | No |
 | Encoded stills or image sequence | Send images to the stream for server conversion | No |
 | HTTP(S) HLS, MPEG-TS or MJPEG | Read locally and forward supported media packets or images | No |
 | RTSP camera | Connect locally and forward supported compressed packets | Yes |

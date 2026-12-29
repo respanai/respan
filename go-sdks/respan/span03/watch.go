@@ -145,7 +145,7 @@ func (c *Client) Watch(ctx context.Context, input string, questions any, onResul
 }
 
 func (c *Client) postRecording(ctx context.Context, reader io.Reader, size int64, cfg StreamConfig) (*http.Response, error) {
-	req, err := http.NewRequestWithContext(ctx, "POST", c.baseURL+"/v1/videos?"+videoQuery(cfg), reader)
+	req, err := http.NewRequestWithContext(ctx, "POST", c.baseURL+"/v1/streams/videos?"+videoQuery(cfg), reader)
 	if err != nil {
 		return nil, fmt.Errorf("%w: invalid video URL", ErrInvalidConfig)
 	}

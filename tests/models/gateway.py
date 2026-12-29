@@ -35,7 +35,7 @@ class Gateway(BaseHTTPRequestHandler):
         url = urlsplit(self.path)
         assert self.headers["Authorization"] == "Bearer test-only"
         body = self.rfile.read(int(self.headers["Content-Length"]))
-        if url.path == "/v1/videos":
+        if url.path == "/v1/streams/videos":
             assert body == self.server.video
             params = parse_qs(url.query)
             assert params["model"] == ["span-03"]

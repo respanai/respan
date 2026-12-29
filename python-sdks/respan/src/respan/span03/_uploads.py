@@ -70,7 +70,7 @@ class VideoUpload:
     ):
         self.http, self.base, self.headers, self.request = (
             http,
-            base + "/v1/videos",
+            base + "/v1/streams/videos",
             headers,
             request,
         )
