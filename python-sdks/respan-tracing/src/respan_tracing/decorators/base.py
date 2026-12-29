@@ -133,8 +133,7 @@ def _cleanup_span(span, ctx_token, *, is_root_boundary: bool = False):
 def _handle_generator(span, ctx_token, generator, *, is_root_boundary: bool = False):
     """Handle generator functions"""
     try:
-        for item in generator:
-            yield item
+        return (yield from generator)
     except Exception as e:
         span.set_status(Status(StatusCode.ERROR, str(e)))
         span.record_exception(e)
