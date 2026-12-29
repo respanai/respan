@@ -45,15 +45,15 @@ test("released Respan registry + mature real OpenInference/OpenAI adapter: owner
   const original = OpenAI.OpenAI.Chat.Completions.prototype.create;
   const first = new OpenInferenceInstrumentor(OpenAIInstrumentation, OpenAI);
   const second = new OpenInferenceInstrumentor(OpenAIInstrumentation, OpenAI);
-  const respan = new Respan({
-    apiKey: "local-fixture-only",
-    baseURL: `http://127.0.0.1:${server.address().port}`,
-    instrumentations: [first, second],
-    silenceInitializationMessage: true,
-  });
-  const exporter = new InMemorySpanExporter();
+  let respan;
   try {
-    await respan.initialize();
+    const sdk = new Respan({ apiKey: "local-fixture-only" });
+    respan = await sdk.tracing.enable({
+      baseURL: `http://127.0.0.1:${server.address().port}`,
+      instrumentations: [first, second],
+      silenceInitializationMessage: true,
+    });
+    const exporter = new InMemorySpanExporter();
     second.activate();
     respan.addProcessor({
       name: "capture",
@@ -149,7 +149,10 @@ test("released Respan registry + mature real OpenInference/OpenAI adapter: owner
     await Promise.resolve();
     assert.equal(disables, 2);
   } finally {
-    await respan.shutdown();
-    await new Promise((resolve) => server.close(resolve));
+    try {
+      await respan?.shutdown();
+    } finally {
+      await new Promise((resolve) => server.close(resolve));
+    }
   }
 });
