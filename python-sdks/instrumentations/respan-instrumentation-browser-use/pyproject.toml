@@ -11,12 +11,19 @@ packages = [
 
 [tool.poetry.dependencies]
 python = ">=3.11,<3.14"
-browser-use = ">=0.13.0,<0.14.0"
+# 0.13 (step / action / LLM-call seams) and 1.x (a Pydantic AI agent).
+browser-use = ">=0.13.0,<2.0.0"
+# browser-use 1.x model calls and Python cells are Pydantic AI spans: the `v1`
+# extra. Optional because full pydantic-ai conflicts with browser-use 0.13's pins.
+respan-instrumentation-pydantic-ai = { version = ">=0.1.5,<1.0.0", optional = true }
 respan-tracing = ">=2.24.0,<3.0.0"
 respan-sdk = ">=2.7.6"
 opentelemetry-api = ">=1.45.2,<2.0.0"
 opentelemetry-semantic-conventions-ai = ">=0.4.1"
 opentelemetry-semantic-conventions = ">=0.59b0"
+
+[tool.poetry.extras]
+v1 = ["respan-instrumentation-pydantic-ai"]
 
 [tool.poetry.group.dev.dependencies]
 pytest = ">=8.0.0"

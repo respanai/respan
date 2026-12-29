@@ -1,9 +1,12 @@
 # respan-instrumentation-browser-use
 
-Respan tracing for [browser-use](https://github.com/browser-use/browser-use) agents.
+Respan tracing for [browser-use](https://github.com/browser-use/browser-use) agents:
+browser-use 0.13 and 1.x (`browser-use >=0.13,<2`). The installed version picks
+what is traced; see [browser-use 1.x](#browser-use-1x).
 
 ```bash
-pip install respan-ai respan-instrumentation-browser-use
+pip install respan-ai respan-instrumentation-browser-use          # browser-use 0.13
+pip install respan-ai "respan-instrumentation-browser-use[v1]"    # browser-use 1.x
 ```
 
 ```python
@@ -21,7 +24,7 @@ respan.flush()  # short scripts: send spans before the process exits
 With `respan-tracing` alone, call `BrowserUseInstrumentor().activate()` after
 `RespanTelemetry(...)`.
 
-## What is traced
+## What is traced (browser-use 0.13)
 
 ```
 browser_use.agent          agent   task in; final result, success, steps, usage out
@@ -56,6 +59,51 @@ browser_use.agent          agent   task in; final result, success, steps, usage 
   `browser_use.rerun` agent span, in the same thread as the original run.
 - **Customer context.** `customer_identifier`, `metadata` and the other fields
   set on `Respan(...)` or `propagate_attributes(...)` reach every span.
+
+## browser-use 1.x
+
+browser-use 1.0 is a rewrite: the agent is a
+[Pydantic AI](https://ai.pydantic.dev) agent that writes Python cells against the
+browser, with no steps or browser actions. The same `BrowserUseInstrumentor`
+traces it; install the `v1` extra
+(`pip install "respan-instrumentation-browser-use[v1]"`) for the model-call and
+Python cell spans:
+
+```
+browser_use.agent          agent   task in; status, success, steps, duration, usage, cost, judgement, final result out
+└─ agent                   agent   the Pydantic AI agent run
+   ├─ chat <model>         chat    every model request: prompts, completion, tokens
+   └─ execute_tool <name>  tool    each python cell (code in, cell output out), finish, custom tools
+```
+
+- **Model calls and cells** are traced by
+  [`respan-instrumentation-pydantic-ai`](../respan-instrumentation-pydantic-ai)
+  (the `v1` extra) on the Pydantic AI agent each `Agent` builds, for
+  the duration of each run only. Provider SDK instrumentations that honour the
+  language-model suppression key (and Respan's OpenAI instrumentation) are
+  suppressed during the run, so a model call is logged once.
+- **Without the `v1` extra** only the `browser_use.agent` span is recorded (provider
+  SDK spans are not suppressed), and one warning per process says to install it.
+  The extra is optional because it brings full `pydantic-ai`, which cannot be
+  installed next to browser-use 0.13's pins.
+- **Failures.** browser-use 1.x returns provider, preflight and browser-start
+  failures as `status='error'` instead of raising; the agent span is marked as an
+  error with `result.error` as its message (content capture on). A run the agent
+  itself reports as unsuccessful is marked as an error too.
+- **Grouping.** 1.x Agents have no session id: each `Agent` gets one, so follow-up
+  tasks (`add_new_task` + `run()`) group together as on 0.13. Every span started
+  during the run, Pydantic AI's included, carries it as thread / session / trace
+  group (values set through `propagate_attributes` win).
+- **Secrets.** browser-use 1.x writes `sensitive_data` values as `<secret:name>` in
+  its result, but the model's messages and tool-call arguments can still hold
+  them; every span started during the run is masked (`<secret>name</secret>`).
+- `capture_content=False` drops the task, final result, judgement text, errors,
+  prompts, completions and cell code and output; `capture_screenshots=False` also
+  drops the screenshots cells return to the model.
+- **Not on 1.x yet:** session replay (`record_session` is ignored with a debug log;
+  runs are traced without a replay), and the judge's and context-compaction model
+  requests (their tokens and cost are in the agent span's `usage` / `cost_usd`).
+  See [`docs/GAPS.md`](docs/GAPS.md).
 
 ## Options
 
@@ -99,5 +147,6 @@ replay links.
 ## Not yet covered
 
 - Session replay is a preview: one stream that follows the agent's focused tab, not
-  yet synced to the step timeline in the Respan UI. See `docs/GAPS.md`.
-- `browser_use.beta` agents.
+  yet synced to the step timeline in the Respan UI, and browser-use 0.13 only. See
+  `docs/GAPS.md`.
+- `browser_use.beta` agents (0.13).

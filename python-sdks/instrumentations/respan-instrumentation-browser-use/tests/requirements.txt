@@ -1,0 +1,10 @@
+# The CI Package tests step installs only non-respan dependencies from
+# pyproject.toml, so the `v1` extra (the Pydantic AI instrumentation for
+# browser-use 1.x model calls and Python cells) is installed from this checkout,
+# with its own dependencies (full pydantic-ai, as users get it). pip expands
+# ${GITHUB_WORKSPACE} (the repository root). It does not install next to
+# browser-use 0.13: run the 0.13 suite without this file (see docs/GAPS.md).
+${GITHUB_WORKSPACE}/python-sdks/instrumentations/respan-instrumentation-pydantic-ai
+# The browser-use installed from pyproject.toml, listed again so this separate
+# pip run resolves pydantic-ai against its pins instead of replacing them.
+browser-use

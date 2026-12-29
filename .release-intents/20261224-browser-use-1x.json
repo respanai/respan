@@ -1,0 +1,6 @@
+{
+  "summary": "Trace browser-use 1.x agents (Pydantic AI runs, model calls and Python cells) alongside 0.13",
+  "packages": {
+    "respan-instrumentation-browser-use": "minor"
+  }
+}
