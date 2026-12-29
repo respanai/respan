@@ -1,0 +1,6 @@
+{
+  "summary": "Pipecat instrumentation tests pass with current Pipecat releases and run in CI",
+  "packages": {
+    "respan-instrumentation-pipecat": "none"
+  }
+}
