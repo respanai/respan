@@ -605,6 +605,7 @@
       "ecosystem": "python",
       "name": "respan-instrumentation-milvus",
       "path": "python-sdks/instrumentations/respan-instrumentation-milvus",
+      "python_tests": true,
       "registry": "pypi"
     },
     {

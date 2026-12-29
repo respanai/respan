@@ -1,0 +1,6 @@
+{
+  "summary": "Milvus instrumentation keeps the operation input and output when other processors fill the span attribute limit on OpenTelemetry SDK 1.46",
+  "packages": {
+    "respan-instrumentation-milvus": "patch"
+  }
+}
