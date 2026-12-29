@@ -55,6 +55,7 @@ from respan_instrumentation_microsoft_agent_framework import _policy
 from respan_instrumentation_microsoft_agent_framework._constants import (
     AGENT_FRAMEWORK_SCOPE_PREFIX,
     AGENT_FRAMEWORK_SYSTEM,
+    ATTR_GEN_AI_WORKFLOW_NAME,
     ATTR_WORKFLOW_EDGE_GROUP_ID,
     ATTR_WORKFLOW_EXECUTOR_ID,
     ATTR_WORKFLOW_ID,
@@ -63,6 +64,7 @@ from respan_instrumentation_microsoft_agent_framework._constants import (
     OPERATION_CREATE_AGENT,
     OPERATION_EXECUTE_TOOL,
     OPERATION_INVOKE_AGENT,
+    OPERATION_INVOKE_WORKFLOW,
     TASK_SPAN_PREFIXES,
     TOP_LEVEL_ALIAS_ATTRS,
     WORKFLOW_SPAN_PREFIXES,
@@ -305,8 +307,10 @@ def _log_type(span: ReadableSpan, attrs: Mapping[str, Any]) -> str | None:
     if operation in {OPERATION_INVOKE_AGENT, OPERATION_CREATE_AGENT}:
         return LOG_TYPE_AGENT
     if (
-        _has_any_prefix(span_name, WORKFLOW_SPAN_PREFIXES)
+        operation == OPERATION_INVOKE_WORKFLOW
+        or _has_any_prefix(span_name, WORKFLOW_SPAN_PREFIXES)
         or ATTR_WORKFLOW_NAME in attrs
+        or ATTR_GEN_AI_WORKFLOW_NAME in attrs
     ):
         return LOG_TYPE_WORKFLOW
     if _has_any_prefix(span_name, TASK_SPAN_PREFIXES):
@@ -347,6 +351,7 @@ def _entity_name_for_log_type(
     if log_type == LOG_TYPE_WORKFLOW:
         return str(
             attrs.get(ATTR_WORKFLOW_NAME)
+            or attrs.get(ATTR_GEN_AI_WORKFLOW_NAME)
             or attrs.get(ATTR_WORKFLOW_ID)
             or span_name
             or "workflow"

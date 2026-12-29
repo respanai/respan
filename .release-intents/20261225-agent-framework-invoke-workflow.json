@@ -1,0 +1,6 @@
+{
+  "summary": "Microsoft Agent Framework instrumentation recognizes invoke_workflow spans from current Agent Framework releases as workflows",
+  "packages": {
+    "respan-instrumentation-microsoft-agent-framework": "patch"
+  }
+}

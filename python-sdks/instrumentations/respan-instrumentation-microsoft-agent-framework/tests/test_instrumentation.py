@@ -877,6 +877,13 @@ def test_real_framework_provider_failure_propagates_typed_http_status(monkeypatc
         instrumentor.deactivate()
         provider.shutdown()
 
+    # Newer Agent Framework releases name the run span with the GenAI
+    # convention, "invoke_workflow <name>", instead of "workflow.run".
+    workflow_span_name = next(
+        span.name
+        for span in spans
+        if span.name in {"workflow.run", "invoke_workflow failing_provider_workflow"}
+    )
     assert Counter(
         span.name for span in spans if not span.name.startswith("edge_group.process")
     ) == Counter(
@@ -884,8 +891,14 @@ def test_real_framework_provider_failure_propagates_typed_http_status(monkeypatc
             "chat gpt-4.1-nano": 1,
             "executor.process failing_executor": 1,
             "invoke_agent failing_agent": 1,
-            "workflow.run": 1,
+            workflow_span_name: 1,
         }
+    )
+    workflow_span = next(span for span in spans if span.name == workflow_span_name)
+    assert workflow_span.attributes[RESPAN_LOG_TYPE] == LOG_TYPE_WORKFLOW
+    assert (
+        workflow_span.attributes[SpanAttributes.TRACELOOP_ENTITY_NAME]
+        == "failing_provider_workflow"
     )
     assert len({span.context.span_id for span in spans}) == len(spans)
     failed_spans = [span for span in spans if span.status.status_code.name == "ERROR"]
