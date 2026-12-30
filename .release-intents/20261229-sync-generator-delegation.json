@@ -1,0 +1,6 @@
+{
+  "summary": "Preserve the Python generator protocol in tracing decorators",
+  "packages": {
+    "respan-tracing": "patch"
+  }
+}
