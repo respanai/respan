@@ -21,7 +21,7 @@
 
 # Respan Tracing
 <div align="center">
-<img src="https://cdn.respan.ai/respan_landing/respan/og-home-tracing.png" width="800"></img>
+<img src="https://cdn.respan.ai/landing/respan/og-home-tracing.png" width="800"></img>
 </div>
 
 Respan's library for sending telemetries of LLM applications in [OpenLLMetry](https://github.com/traceloop/openllmetry) format.
