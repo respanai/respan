@@ -442,6 +442,14 @@ def test_native_generator_full_history_schema_vector_false_zero_and_parse(setup)
         == "json_schema"
     )
     assert len(owned(exporter)) == 2
+    # Over the 128-attribute limit, the copies keep the completion and the
+    # newest prompts, whole messages only, on every OpenTelemetry SDK version.
+    assert len(attrs) <= 128
+    assert any(key.startswith("gen_ai.completion.0.") for key in attrs)
+    assert "gen_ai.prompt.74.content" in attrs and "gen_ai.prompt.74.role" in attrs
+    assert "gen_ai.prompt.0.content" not in attrs
+    kept = {int(key.split(".")[2]) for key in attrs if key.startswith("gen_ai.prompt.")}
+    assert kept == set(range(min(kept), 75))
 
 
 def test_native_empty_feedback_not_gated_on_projected_messages(setup):
@@ -472,6 +480,22 @@ def test_native_fragmented_and_quoted_credentials_complete_arguments(setup):
         "zero": 0,
         "flag": False,
     }
+
+
+def test_long_history_error_keeps_diagnostics_and_canonical_input(setup):
+    _, _, exporter = setup
+    runtime = NativeRuntime(error=True)
+    messages = [{"role": "user", "content": f"{i}" + "x" * 100} for i in range(75)]
+    with runtime.client() as client, pytest.raises(RateLimitError):
+        client.chat.chat(model="native-writer", messages=messages)
+    attrs = owned(exporter)[0].attributes
+    assert len(attrs) <= 128 and len(json.loads(attrs[IN])["messages"]) == 75
+    assert (
+        attrs["error.type"] == "RateLimitError"
+        and attrs["http.response.status_code"] == 429
+        and "error.message" in attrs
+    )
+    assert attrs["gen_ai.prompt.74.content"].startswith("74")
 
 
 @pytest.mark.parametrize("kind", ("http", "sse"))
@@ -542,6 +566,22 @@ def test_telemetry_faults_preserve_native_results_cleanup_and_ambient(
     assert context.get_current() is ambient and len(runtime.requests) == 1
 
 
+def _sdk_contains_on_start_faults() -> bool:
+    """OpenTelemetry SDK 1.46+ logs a processor's on_start error instead of raising it."""
+
+    class Raise(SpanProcessor):
+        def on_start(self, span, parent_context=None):
+            raise RuntimeError("probe")
+
+    provider = TracerProvider()
+    provider.add_span_processor(Raise())
+    try:
+        provider.get_tracer("probe").start_span("probe").end()
+    except RuntimeError:
+        return False
+    return True
+
+
 def test_foreign_start_fault_ends_scrubs_owned_partial_span(monkeypatch):
     provider = TracerProvider()
     seen = []
@@ -561,11 +601,20 @@ def test_foreign_start_fault_ends_scrubs_owned_partial_span(monkeypatch):
     try:
         with NativeRuntime().client() as client:
             invoke(client, "chat")
-        assert (
-            seen[0].end_time is not None
-            and not seen[0].events
-            and context.get_current() is ambient
-        )
+        if _sdk_contains_on_start_faults():
+            # The fault never reaches the adapter, so the call is observed normally.
+            assert (
+                seen[0].end_time is not None
+                and seen[0].status.status_code.name == "OK"
+                and IN in seen[0].attributes
+                and OUT in seen[0].attributes
+            )
+        else:
+            assert (
+                seen[0].end_time is not None
+                and not seen[0].events
+                and context.get_current() is ambient
+            )
     finally:
         inst.deactivate()
         provider.shutdown()

@@ -127,16 +127,4 @@ def build_sagemaker_attrs(
                 if field in counts:
                     for key in keys:
                         attrs[key] = counts[field]
-    # Native OTel limits can bound convenience indexed attributes. Write the
-    # complete canonical bodies last so they survive those configured limits.
-    priority = (
-        RESPAN_LOG_TYPE,
-        AI.TRACELOOP_ENTITY_INPUT,
-        AI.TRACELOOP_ENTITY_OUTPUT,
-        AI.LLM_REQUEST_FUNCTIONS,
-        RESPAN_METADATA + ".sagemaker",
-    )
-    for name in priority:
-        if name in attrs:
-            attrs[name] = attrs.pop(name)
     return attrs

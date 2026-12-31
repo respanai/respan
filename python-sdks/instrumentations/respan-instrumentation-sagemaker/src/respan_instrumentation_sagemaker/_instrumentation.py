@@ -23,6 +23,7 @@ from opentelemetry.trace import SpanKind, Status, StatusCode
 from respan_sdk.constants.span_attributes import RESPAN_LOG_TYPE, RESPAN_METADATA
 from respan_tracing.constants.context_constants import ENABLE_CONTENT_TRACING_KEY
 
+from ._attribute_budget import fit_message_copies, is_message_copy
 from ._constants import SUPPORTED_OPERATIONS
 from ._otel_emitter import build_sagemaker_attrs
 from ._policy import Policy, key, permitted, suppressed
@@ -376,6 +377,7 @@ class _Call:
             return
         try:
             allowed = self.check()
+            copies = {}
             if self.span.is_recording():
                 if allowed:
                     attrs = build_sagemaker_attrs(
@@ -400,7 +402,10 @@ class _Call:
                             response_fields=self.fields,
                             streaming=self.streaming,
                         )
-                    self.span.set_attributes(attrs)
+                    copies = {k: v for k, v in attrs.items() if is_message_copy(k)}
+                    self.span.set_attributes(
+                        {k: v for k, v in attrs.items() if k not in copies}
+                    )
                     self.span.set_attributes(self.structural)
                 if self.http is not None:
                     self.span.set_attribute(HTTP_RESPONSE_STATUS_CODE, self.http)
@@ -428,6 +433,10 @@ class _Call:
                         )
                     if allowed and type(message) is str:
                         self.span.set_attribute(ERROR_MESSAGE, safe_text(message))
+                # Indexed copies get only the attribute budget the canonical
+                # attributes above leave over.
+                if copies:
+                    self.span.set_attributes(fit_message_copies(self.span, (), copies))
                 self.check()
         except Exception:  # noqa: BLE001 - telemetry errors never replace native outcomes.
             self.allowed = False

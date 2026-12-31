@@ -29,6 +29,10 @@ from respan_sdk.constants.span_attributes import (
 from respan_tracing.core.tracer import RespanTracer
 from respan_tracing.utils.span_factory import _PROPAGATED_ATTRIBUTES
 
+from respan_instrumentation_writer._attribute_budget import (
+    fit_message_copies,
+    is_message_copy,
+)
 from respan_instrumentation_writer._otel_emitter import (
     base_attributes,
     request_attributes,
@@ -222,19 +226,22 @@ class _Call:
             f"{RESPAN_METADATA}.writer.result",
             RESPAN_LOG_TYPE,
         }
-        for key, value in values.items():
-            if key not in priority:
-                self.content.add(key)
-                self.span.set_attribute(key, value)
-        # Reassert structure/propagation after indexed convenience fields. Full
-        # native JSON is last under the SDK's own attribute-count bounds.
-        for key, value in {**self.base, **self.propagated}.items():
-            self.content.add(key)
-            self.span.set_attribute(key, value)
+        copies = {key: value for key, value in values.items() if is_message_copy(key)}
         self.priority.update(
             {key: value for key, value in values.items() if key in priority}
         )
-        for key, value in self.priority.items():
+        # Structure, propagation and the full native JSON win over the indexed
+        # convenience copies, which only get the attribute budget left over.
+        canonical = {
+            key: value
+            for key, value in values.items()
+            if key not in priority and key not in copies
+        }
+        canonical.update(self.base)
+        canonical.update(self.propagated)
+        canonical.update(self.priority)
+        kept = fit_message_copies(self.span, canonical, copies)
+        for key, value in (*canonical.items(), *kept.items()):
             self.content.add(key)
             self.span.set_attribute(key, value)
 
@@ -251,9 +258,18 @@ class _Call:
             return
         allowed = self.allowed()
         message = safe_exception_message(exc) if allowed else None
+        code = provider_status_code(exc)
+        # Long histories leave no spare slots after the request copies; error
+        # diagnostics displace the lowest-ranked copies instead of being dropped.
+        fit_message_copies(
+            self.span,
+            [ERROR_TYPE]
+            + ([HTTP_RESPONSE_STATUS_CODE] if code is not None else [])
+            + ([ERROR_MESSAGE] if message is not None else []),
+            {},
+        )
         self.span.set_status(Status(StatusCode.ERROR, message))
         self.span.set_attribute(ERROR_TYPE, safe_type_name(exc))
-        code = provider_status_code(exc)
         if code is not None:
             self.span.set_attribute(HTTP_RESPONSE_STATUS_CODE, code)
         if message is not None:

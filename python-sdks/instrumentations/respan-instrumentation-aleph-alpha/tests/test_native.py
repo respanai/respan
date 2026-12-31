@@ -315,6 +315,18 @@ def test_full_history_tools_schema(host, runtime):
     )
     metadata = json.loads(data["respan.metadata.aleph_alpha.request"])
     assert metadata["wire"][0]["parallel_tool_calls"] is False
+    # Over the 128-attribute limit, the copies keep the completion and the
+    # newest prompts, whole messages only, on every OpenTelemetry SDK version.
+    assert AI.TRACELOOP_ENTITY_OUTPUT in data
+    assert len(data) <= 128
+    assert f"{AI.LLM_COMPLETIONS}.0.role" in data
+    assert f"{AI.LLM_PROMPTS}.74.content" in data
+    assert f"{AI.LLM_PROMPTS}.74.role" in data
+    assert f"{AI.LLM_PROMPTS}.0.content" not in data
+    kept = {
+        int(key.split(".")[2]) for key in data if key.startswith(f"{AI.LLM_PROMPTS}.")
+    }
+    assert kept == set(range(min(kept), 75))
 
 
 @pytest.mark.asyncio

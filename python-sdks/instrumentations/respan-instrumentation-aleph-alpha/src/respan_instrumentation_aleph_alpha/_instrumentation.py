@@ -26,6 +26,7 @@ from respan_sdk.constants.span_attributes import RESPAN_LOG_TYPE, RESPAN_METADAT
 from respan_tracing import is_content_tracing_enabled
 from respan_tracing.core.tracer import RespanTracer
 
+from ._attribute_budget import fit_message_copies
 from ._policy import CapturePolicy, PrivacyObserver, suppressed
 from ._serialization import (
     REDACTED,
@@ -308,24 +309,23 @@ class _Call:
         input_value = body.get(
             "messages", body.get("prompt", body.get("prompts", body.get("input", body)))
         )
+        copies = {}
         if self.kind == "chat":
             for index, message in enumerate(body.get("messages") or []):
                 if type(message) is dict:
                     for key in ("role", "content"):
                         if key in message and message[key] is not None:
-                            self.capture(
-                                f"{AI.LLM_PROMPTS}.{index}.{key}",
+                            copies[f"{AI.LLM_PROMPTS}.{index}.{key}"] = (
                                 message[key]
                                 if type(message[key]) is str
-                                else json_string(message[key]),
+                                else json_string(message[key])
                             )
                     if message.get("tool_calls") is not None:
-                        self.capture(
-                            f"{AI.LLM_PROMPTS}.{index}.tool_calls",
-                            json_string(message["tool_calls"]),
+                        copies[f"{AI.LLM_PROMPTS}.{index}.tool_calls"] = json_string(
+                            message["tool_calls"]
                         )
         if self.kind == "text" and input_value is not None:
-            self.capture(f"{AI.LLM_PROMPTS}.0.content", json_string(input_value))
+            copies[f"{AI.LLM_PROMPTS}.0.content"] = json_string(input_value)
         if self.operation in _STREAMS:
             data = self.items if self.items or exhausted else None
             groups = {}
@@ -346,20 +346,18 @@ class _Call:
                             ):
                                 if key in item and item[key] is not None:
                                     item[key] = REDACTED
-                self.capture(f"{AI.LLM_COMPLETIONS}.{index}.content", redacted)
+                copies[f"{AI.LLM_COMPLETIONS}.{index}.content"] = redacted
             for item in self.items:
                 self.usage(item)
                 if type(item) is dict and type(item.get("role")) is str:
-                    self.capture(f"{AI.LLM_COMPLETIONS}.0.role", item["role"])
+                    copies[f"{AI.LLM_COMPLETIONS}.0.role"] = item["role"]
             tool_calls = [
                 item
                 for item in self.items
                 if type(item) is dict and "function" in item and "id" in item
             ]
             if tool_calls:
-                self.capture(
-                    f"{AI.LLM_COMPLETIONS}.0.tool_calls", json_string(tool_calls)
-                )
+                copies[f"{AI.LLM_COMPLETIONS}.0.tool_calls"] = json_string(tool_calls)
         else:
             self.usage(data)
             if type(data) is dict:
@@ -367,23 +365,22 @@ class _Call:
                 if type(message) is dict:
                     for key in ("role", "content"):
                         if type(message.get(key)) is str:
-                            self.capture(f"{AI.LLM_COMPLETIONS}.0.{key}", message[key])
+                            copies[f"{AI.LLM_COMPLETIONS}.0.{key}"] = message[key]
                     if message.get("tool_calls") is not None:
-                        self.capture(
-                            f"{AI.LLM_COMPLETIONS}.0.tool_calls",
-                            json_string(message["tool_calls"]),
+                        copies[f"{AI.LLM_COMPLETIONS}.0.tool_calls"] = json_string(
+                            message["tool_calls"]
                         )
                 for index, completion in enumerate(data.get("completions") or []):
                     if (
                         type(completion) is dict
                         and type(completion.get("completion")) is str
                     ):
-                        self.capture(
-                            f"{AI.LLM_COMPLETIONS}.{index}.content",
-                            completion["completion"],
-                        )
+                        copies[f"{AI.LLM_COMPLETIONS}.{index}.content"] = completion[
+                            "completion"
+                        ]
+        canonical = {}
         if body.get("tools") is not None:
-            self.capture(AI.LLM_REQUEST_FUNCTIONS, json_string(body["tools"]))
+            canonical[AI.LLM_REQUEST_FUNCTIONS] = json_string(body["tools"])
         if self.kind == "embedding" and type(data) is dict:
             envelope = dict(data)
             if "embedding" in envelope:
@@ -402,20 +399,21 @@ class _Call:
                 ]
             else:
                 output = data
-            self.capture(
-                RESPAN_METADATA + ".aleph_alpha.response", json_string(envelope)
-            )
+            canonical[RESPAN_METADATA + ".aleph_alpha.response"] = json_string(envelope)
         else:
             output = data
-        # Indexed histories may exceed the native 128-attribute limit. Complete
-        # canonical content and request configuration are deliberately written last.
-        self.capture(
-            RESPAN_METADATA + ".aleph_alpha.request",
-            json_string({"native": request, "wire": self.wire}),
+        canonical[RESPAN_METADATA + ".aleph_alpha.request"] = json_string(
+            {"native": request, "wire": self.wire}
         )
-        self.capture(AI.TRACELOOP_ENTITY_INPUT, json_string(input_value))
+        canonical[AI.TRACELOOP_ENTITY_INPUT] = json_string(input_value)
         if output is not None:
-            self.capture(AI.TRACELOOP_ENTITY_OUTPUT, json_string(output))
+            canonical[AI.TRACELOOP_ENTITY_OUTPUT] = json_string(output)
+        # Indexed histories may exceed the native 128-attribute limit. Complete
+        # canonical content and request configuration always land; the indexed
+        # copies only get the attribute budget left over.
+        kept = fit_message_copies(self.span, canonical, copies)
+        for key, value in (*canonical.items(), *kept.items()):
+            self.capture(key, value)
 
     def finish(self, exhausted=False):
         if self.done or self.finishing:

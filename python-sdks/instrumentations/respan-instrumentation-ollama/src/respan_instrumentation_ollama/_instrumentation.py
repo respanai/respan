@@ -26,6 +26,7 @@ from respan_sdk.constants.span_attributes import (
 from respan_tracing.core.tracer import RespanTracer
 from respan_tracing.utils.span_factory import _PROPAGATED_ATTRIBUTES
 
+from ._attribute_budget import fit_message_copies, is_message_copy
 from ._otel_emitter import base_attributes, build_attributes
 from ._privacy import (
     _STARTING,
@@ -295,7 +296,12 @@ class _Call:
                     if message is not None:
                         attrs[ERROR_MESSAGE_ATTR] = message
                     self.span.set_status(Status(StatusCode.ERROR, message))
-                self.span.set_attributes(attrs)
+                # Canonical attributes always land; the indexed message copies
+                # only get the attribute budget left over.
+                copies = {k: v for k, v in attrs.items() if is_message_copy(k)}
+                canonical = {k: v for k, v in attrs.items() if k not in copies}
+                kept = fit_message_copies(self.span, canonical, copies)
+                self.span.set_attributes({**canonical, **kept})
         except Exception:
             logger.debug("Ollama telemetry mapping failed")
         finally:

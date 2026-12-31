@@ -220,6 +220,13 @@ def test_native_long_history_schema_zero_settings_and_historical_current_tools(s
         "native-id" in a["gen_ai.completion.0.tool_calls"]
         and r["choices"][0]["message"]["reasoning_content"] == "controlled reasoning"
     )
+    # Over the 128-attribute limit, the copies keep the completion and the
+    # newest prompts, whole messages only, on every OpenTelemetry SDK version.
+    assert OUT in a and len(a) <= 128
+    assert "gen_ai.prompt.74.content" in a and "gen_ai.prompt.74.role" in a
+    assert "gen_ai.prompt.0.role" not in a
+    kept = {int(k.split(".")[2]) for k in a if k.startswith("gen_ai.prompt.")}
+    assert kept == set(range(min(kept), 75))
     close(c)
 
 
@@ -811,6 +818,22 @@ def test_native_parent_attribute_veto_never_widens(setup, key, phase):
     close(c)
 
 
+def _sdk_contains_on_start_faults() -> bool:
+    """OpenTelemetry SDK 1.46+ logs a processor's on_start error instead of raising it."""
+
+    class Raise(SpanProcessor):
+        def on_start(self, span, parent_context=None):
+            raise RuntimeError("probe")
+
+    provider = TracerProvider()
+    provider.add_span_processor(Raise())
+    try:
+        provider.get_tracer("probe").start_span("probe").end()
+    except RuntimeError:
+        return False
+    return True
+
+
 def test_native_foreign_start_fault_owned_span_cleanup_and_context_identity(
     monkeypatch,
 ):
@@ -843,7 +866,11 @@ def test_native_foreign_start_fault_owned_span_cleanup_and_context_identity(
         == "native"
     )
     assert context.get_current() is ambient and observed[0].is_recording() is False
-    assert not observed[0].events and IN not in observed[0].attributes
+    if _sdk_contains_on_start_faults():
+        # The fault never reaches the adapter, so the call is observed normally.
+        assert not observed[0].events and IN in observed[0].attributes
+    else:
+        assert not observed[0].events and IN not in observed[0].attributes
     observer = next(o for p, o in I._OBSERVERS if p is pr)
     assert pr._active_span_processor._span_processors == (observer, foreign, export)
     i.deactivate()

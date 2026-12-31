@@ -59,8 +59,6 @@ def build_attributes(
                         if type(v) is str
                         else v
                     )
-    # Required canonical data is written last, surviving the SDK-owned bound on
-    # indexed convenience fields without limiting histories/vectors ourselves.
     attrs.update(base_attributes(mode))
     attrs[SpanAttributes.TRACELOOP_ENTITY_NAME] = "ollama." + mode
     attrs[SpanAttributes.TRACELOOP_ENTITY_PATH] = ""
