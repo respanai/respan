@@ -1,0 +1,6 @@
+{
+  "summary": "Add optional SHA-256-verified Nytro native VP9 header parser fast path in span03.vp9 with pure-Python fallback",
+  "packages": {
+    "respan-ai": "patch"
+  }
+}
