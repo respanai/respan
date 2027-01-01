@@ -30,7 +30,7 @@ The API key is stored in `.env` as `RESPAN_API_KEY`.
 
 **Before analyzing anything, ask the user which setup they want.** This is the first question — the two branches diverge immediately.
 
-1. **Auto** — the fastest working path. For a supported direct SDK, install the core SDK and add `Respan()` (one line) to capture flat LLM spans. The Vercel AI SDK is an explicit-only exception: Auto must also add `@respan/instrumentation-vercel` and `VercelAIInstrumentor`, but still adds no decorators or manual workflow wrappers. Best for a quick start or a live demo: traces flowing in under two minutes.
+1. **Auto** — the fastest working path. For a supported direct SDK, install the core SDK and add `Respan().tracing.enable()` (one line) to capture flat LLM spans. The Vercel AI SDK is an explicit-only exception: Auto must also add `@respan/instrumentation-vercel` and `VercelAIInstrumentor`, but still adds no decorators or manual workflow wrappers. Best for a quick start or a live demo: traces flowing in under two minutes.
 2. **Full** — structured setup. Adds framework-specific instrumentation and/or workflow structure on top:
    - **Explicit instrumentor** — for agent frameworks (LangChain, CrewAI, OpenAI Agents, Claude Agent SDK, LlamaIndex, Haystack, …) so the framework's agent / tool / chain structure is captured.
    - **Decorators** — wrap the user's own functions with `@workflow` / `@task` for nested spans.
@@ -64,13 +64,12 @@ If the project uses Vercel AI SDK directly, fetch and follow its [integration do
 ```python
 # Python
 from respan import Respan
-Respan()
+Respan().tracing.enable()
 ```
 ```typescript
 // TypeScript
 import { Respan } from "@respan/respan";
-const respan = new Respan();
-await respan.initialize();
+const respan = await new Respan().tracing.enable();
 ```
 
 For a Vercel AI SDK project, use its required explicit instrumentor instead of the core-only TypeScript initialization above:
@@ -79,13 +78,12 @@ For a Vercel AI SDK project, use its required explicit instrumentor instead of t
 import { Respan } from "@respan/respan";
 import { VercelAIInstrumentor } from "@respan/instrumentation-vercel";
 
-const respan = new Respan({
+const respan = await new Respan().tracing.enable({
   instrumentations: [new VercelAIInstrumentor()],
 });
-await respan.initialize();
 ```
 
-If the project already has a `Respan` instance, merge `VercelAIInstrumentor` into its existing `instrumentations` list instead of creating a second instance. Preserve other explicit instrumentors that cover genuinely separate direct-SDK calls; do not add a provider instrumentor solely for calls made through Vercel AI SDK.
+If the project already calls `tracing.enable()`, merge `VercelAIInstrumentor` into its existing `instrumentations` list instead of enabling tracing a second time. Preserve other explicit instrumentors that cover genuinely separate direct-SDK calls; do not add a provider instrumentor solely for calls made through Vercel AI SDK.
 
 If the application already registers its own compatible `@ai-sdk/otel` integration, construct `VercelAIInstrumentor({ autoRegisterAISDKTelemetry: false })` so Respan translates the spans without claiming a second registration. For Next.js, follow the integration doc's root `instrumentation.ts` `register()` placement and `serverExternalPackages` configuration; keep tracing on the server runtime, not an Edge or browser path.
 
@@ -136,15 +134,15 @@ Check higher-priority categories first. If a match is found, use that instrument
 
 If a Priority 1 framework is found, use its instrumentation. Do NOT also add Priority 2 instrumentation for the same provider.
 
-For direct Vercel AI SDK usage, the explicit `VercelAIInstrumentor` and per-operation telemetry option are required in both Auto and Full. Never replace them with core-only `new Respan()` setup, and never stack them with a higher-level integration that already owns AI SDK telemetry.
+For direct Vercel AI SDK usage, the explicit `VercelAIInstrumentor` and per-operation telemetry option are required in both Auto and Full. Never replace them with core-only `new Respan().tracing.enable()` setup, and never stack them with a higher-level integration that already owns AI SDK telemetry.
 
-**LangChain / LangGraph setup differs by language** (one package covers both frameworks: `respan-instrumentation-langchain` / `@respan/instrumentation-langchain`). In **Python**, pass `LangChainInstrumentor()` to `Respan(instrumentations=[...])` — it patches the LangChain and LangGraph callback managers globally on init, so every chain, graph, node, LLM, tool, and retriever run is traced **automatically with no per-call setup**. `add_respan_callback(config=...)` is optional and only labels a run with a name, tags, or metadata. In **TypeScript**, create a `LangChainInstrumentor`, pass it to `new Respan({ instrumentations: [...] })`, **and** attach `instrumentor.addCallback(...)` to the **outermost** chain or graph invocation (`.invoke()` / `.stream()`, not inside a node — LangChain/LangGraph propagate it to nested runs); the TypeScript instrumentor does **not** patch globally, so without the callback no spans are emitted. (The other Priority-1 frameworks use the standard `Respan(instrumentations=[XInstrumentor()])` plugin pattern.)
+**LangChain / LangGraph setup differs by language** (one package covers both frameworks: `respan-instrumentation-langchain` / `@respan/instrumentation-langchain`). In **Python**, pass `LangChainInstrumentor()` to `Respan().tracing.enable(instrumentations=[...])` — it patches the LangChain and LangGraph callback managers globally on init, so every chain, graph, node, LLM, tool, and retriever run is traced **automatically with no per-call setup**. `add_respan_callback(config=...)` is optional and only labels a run with a name, tags, or metadata. In **TypeScript**, create a `LangChainInstrumentor`, pass it to `await new Respan().tracing.enable({ instrumentations: [...] })`, **and** attach `instrumentor.addCallback(...)` to the **outermost** chain or graph invocation (`.invoke()` / `.stream()`, not inside a node — LangChain/LangGraph propagate it to nested runs); the TypeScript instrumentor does **not** patch globally, so without the callback no spans are emitted. (The other Priority-1 frameworks use the standard `Respan().tracing.enable(instrumentations=[XInstrumentor()])` plugin pattern.)
 
-**Pi coding agent (TypeScript only)** has no global patch point, so the instrumentor must be wired into the session. Create `new PiInstrumentor()` from `@respan/instrumentation-pi`, pass it to `new Respan({ instrumentations: [...] })`, and either pass `instrumentor.extension` via `new DefaultResourceLoader({ cwd: process.cwd(), agentDir: getAgentDir(), extensionFactories: [instrumentor.extension] })` (pi requires `cwd` and `agentDir`; `getAgentDir` is exported by `@earendil-works/pi-coding-agent`) before `createAgentSession(...)`, or call `instrumentor.attach(session)` on an existing `AgentSession`. By default every run of a pi session joins one multi-root trace whose id is derived from the pi session id (`traceScope: "session"`), so a session resumed across processes and pauses stays one trace; `traceScope: "run"` makes each agent run its own trace instead. All runs of a pi session share its thread id either way. For always-on agent fleets, pair it with a local OpenTelemetry Collector persistent queue (see Delivery Guarantees below) so spans survive Respan outages and restarts without a local journal. For the interactive `pi` CLI, run `respan integrate pi` instead — it installs the `@respan/instrumentation-pi` pi package (a pi extension) and writes a non-secret `respan.json` (`--trace-scope run` for one trace per prompt instead of one per session).
+**Pi coding agent (TypeScript only)** has no global patch point, so the instrumentor must be wired into the session. Create `new PiInstrumentor()` from `@respan/instrumentation-pi`, pass it to `await new Respan().tracing.enable({ instrumentations: [...] })`, and either pass `instrumentor.extension` via `new DefaultResourceLoader({ cwd: process.cwd(), agentDir: getAgentDir(), extensionFactories: [instrumentor.extension] })` (pi requires `cwd` and `agentDir`; `getAgentDir` is exported by `@earendil-works/pi-coding-agent`) before `createAgentSession(...)`, or call `instrumentor.attach(session)` on an existing `AgentSession`. By default every run of a pi session joins one multi-root trace whose id is derived from the pi session id (`traceScope: "session"`), so a session resumed across processes and pauses stays one trace; `traceScope: "run"` makes each agent run its own trace instead. All runs of a pi session share its thread id either way. For always-on agent fleets, pair it with a local OpenTelemetry Collector persistent queue (see Delivery Guarantees below) so spans survive Respan outages and restarts without a local journal. For the interactive `pi` CLI, run `respan integrate pi` instead — it installs the `@respan/instrumentation-pi` pi package (a pi extension) and writes a non-secret `respan.json` (`--trace-scope run` for one trace per prompt instead of one per session).
 
 **Priority 2 — Direct LLM SDKs** (only if no P1 framework covers this provider):
 
-The integrations listed for each language are **auto-instrumented** with `Respan()` / `new Respan()`. The application still provides the provider SDK; the matching first-party instrumentation adapter is bundled by the Respan facade. A dash means that language currently requires an explicit instrumentation package and instrumentor.
+The integrations listed for each language are **auto-instrumented** with `Respan().tracing.enable()` / `await new Respan().tracing.enable()`. The application still provides the provider SDK; the matching first-party instrumentation adapter is bundled by the Respan facade. A dash means that language currently requires an explicit instrumentation package and instrumentor.
 
 | Library | Python SDK (auto) | JS/TS SDK (auto) | Docs |
 |---------|-------------------|------------------|------|
@@ -264,13 +262,12 @@ For **direct LLM SDKs** (auto-instrumented):
 ```python
 # Python
 from respan import Respan
-Respan()
+Respan().tracing.enable()
 ```
 ```typescript
 // TypeScript
 import { Respan } from "@respan/respan";
-const respan = new Respan();
-await respan.initialize();
+const respan = await new Respan().tracing.enable();
 ```
 
 For **agent frameworks** (explicit instrumentor — fetch the docs URL from the table for the exact pattern):
@@ -278,14 +275,13 @@ For **agent frameworks** (explicit instrumentor — fetch the docs URL from the 
 # Python example (OpenAI Agents)
 from respan import Respan
 from respan_instrumentation_openai_agents import OpenAIAgentsInstrumentor
-Respan(instrumentations=[OpenAIAgentsInstrumentor()])
+Respan().tracing.enable(instrumentations=[OpenAIAgentsInstrumentor()])
 ```
 ```typescript
 // TypeScript example (OpenAI Agents)
 import { Respan } from "@respan/respan";
 import { OpenAIAgentsInstrumentor } from "@respan/instrumentation-openai-agents";
-const respan = new Respan({ instrumentations: [new OpenAIAgentsInstrumentor()] });
-await respan.initialize();
+const respan = await new Respan().tracing.enable({ instrumentations: [new OpenAIAgentsInstrumentor()] });
 ```
 
 **c) Add workflow wrappers** — if the user chose structured traces in the plan.
@@ -322,7 +318,7 @@ Wrap functions to create structured span hierarchies. All decorators share the s
 ```python
 from respan import Respan, workflow, task, agent, tool
 
-Respan()
+Respan().tracing.enable()
 
 @workflow(name="write_article")
 def write_article(topic: str):
@@ -343,8 +339,7 @@ def write_draft(outline: str):
 ```typescript
 import { Respan, withWorkflow, withTask } from "@respan/respan";
 
-const respan = new Respan();
-await respan.initialize();
+const respan = await new Respan().tracing.enable();
 
 const result = await withWorkflow({ name: "write_article" }, async () => {
   const outline = await withTask({ name: "generate_outline" }, async () => {
@@ -385,7 +380,7 @@ Attach attributes to **all spans** within a scope, including auto-instrumented L
 ```python
 from respan import Respan, propagate_attributes
 
-Respan()
+Respan().tracing.enable()
 
 with propagate_attributes(
     customer_identifier="user_123",
@@ -416,8 +411,8 @@ with propagate_attributes(
 ```typescript
 const result = await respan.propagateAttributes(
   {
-    customerIdentifier: "user_123",
-    threadIdentifier: "conv_abc",
+    customer_identifier: "user_123",
+    thread_identifier: "conv_abc",
     metadata: { plan: "pro" },
   },
   async () => {
@@ -523,7 +518,7 @@ def sensitive_step():
 Always call `flush()` before process exit to ensure all spans are exported:
 
 ```python
-respan = Respan()
+respan = Respan().tracing.enable()
 # ... your code ...
 respan.flush()
 ```
